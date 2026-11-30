@@ -937,7 +937,7 @@ function renderMessage(m, agentIdx) {
       return `<div class="product-card"><div class="pc-photo">${photoHtml(p.photo)}</div><div class="pc-body">
         <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}</div>
         <div class="pc-price">দাম ${fmtMoney(p.price)}${p.code ? ' · কোড ' + esc(p.code) : ''}</div>
-        <div class="small muted">Size: ${esc(p.size || '[bracket]')} • Stock: ${p.stock != null ? p.stock : '[bracket]'}</div>
+        <div class="small muted">Size: ${p.size ? esc(p.size) : '—'} • Stock: ${p.stock != null ? p.stock : '—'}</div>
         <div class="btn-row"><button class="btn btn-sm" onclick="window.__ibWant(${p.id})">এটি নিতে চাই</button>
         <button class="btn btn-outline btn-sm" onclick="window.__ibDetails(${p.id})">বিস্তারিত</button></div></div></div>`;
     }
@@ -2886,7 +2886,7 @@ function productCardHtml(p, withBtn) {
     <div class="pc-body">
       <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}${badges}</div>
       <div class="pc-price">${fmtMoney(p.price)}</div>
-      <div class="small muted">${p.code ? 'কোড: ' + esc(p.code) + ' • ' : ''}Size: ${esc(p.size || '[bracket]')} • ${p.stock > 0 ? 'Stock: ' + p.stock + ' ta' : '<span class="stock-out">Stock sesh</span>'}</div>
+      <div class="small muted">${p.code ? 'কোড: ' + esc(p.code) + ' • ' : ''}Size: ${p.size ? esc(p.size) : '—'} • ${p.stock > 0 ? 'Stock: ' + p.stock + ' ta' : '<span class="stock-out">Stock sesh</span>'}</div>
       ${p.deleted ? '<div class="btn-row"><button class="btn btn-sm" data-restore="' + p.id + '">Restore korun</button></div>'
         : withBtn ? '<div class="btn-row"><button class="btn btn-sm" data-buy="' + p.id + '">Buy Now</button><button class="btn btn-outline btn-sm" data-details="' + p.id + '">Bistarito</button></div>' : ''}
     </div></div>`;

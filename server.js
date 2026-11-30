@@ -376,6 +376,11 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
           business_privacy: { url: `${host}/privacy` },
           expires_in_days: 3 } } } }) });
     if (fbRes && fbRes.ok) return fbRes;
+    // Native sheet Meta reject korle karon-ta Render log-e likhe rakho, jate
+    // asol error (code + message) dekhe payload thik kora jay — age log chilo
+    // na bole fallback keno holo bujha jeto na.
+    try { const eb = await fbRes.json(); console.log('[fb-feedback-error]', JSON.stringify(eb).slice(0, 600)); }
+    catch (_) { console.log('[fb-feedback-error] unreadable body, ok=', fbRes && fbRes.ok); }
     return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
         payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',

@@ -1,4 +1,4 @@
-// AI Inbox Flow — AI BRAIN (free tier LLM: Google Gemini API).
+// AI Inbox Flow — AI BRAIN (free tier LLM: Google Gemini API + Groq backup).
 // Siam-er nirdesh (1:07 AM, 1:10 AM voice call): automation noy, ASOL AI
 // brain chai — jekono kotha, jekono vasha-mishron, voice, chobi — Muse-er
 // moto kore bujhbe. Paid API NISIDDHO — tai brain chole Gemini Developer
@@ -171,15 +171,86 @@ function historyParts(db, conversationId) {
   return rows.map(m => `${m.sender === 'customer' ? 'Customer' : 'You'}: ${String(m.text || '').slice(0, 300)}`).join('\n');
 }
 
+// --- Groq (free tier, text-only) — Gemini sob model-e fail korle backup ---
+// Groq-er OpenAI-compatible API: POST /openai/v1/chat/completions.
+// Key sudhu env var GROQ_API_KEY (Render env var-e bosate hobe). Model-er
+// naam guess kora hoy na — /openai/v1/models theke list niye chat model
+// beche neoa hoy (llama versatile/instant age). Chobi/voice-e Groq chole
+// na — sudhu text-e backup.
+const GROQ_BASE = (process.env.GROQ_API_BASE || 'https://api.groq.com').replace(/\/$/, '');
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+let GROQ_MODEL = '';
+function groqConfigured() {
+  if (!GROQ_API_KEY) return false;
+  if (process.env.IB_TEST_MODE === '1' && !process.env.GROQ_API_BASE) return false;
+  return true;
+}
+async function discoverGroqModel() {
+  try {
+    const r = await fetch(`${GROQ_BASE}/openai/v1/models`, { headers: { Authorization: `Bearer ${GROQ_API_KEY}` }, signal: AbortSignal.timeout(10000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(j.data)) return null;
+    const ids = j.data.map(m => String(m.id || '')).filter(id => id && !/whisper|tts|embedding|guard|vision|image|audio/i.test(id));
+    return ids.find(id => /llama.*versatile/i.test(id))
+      || ids.find(id => /llama.*instant/i.test(id))
+      || ids.find(id => /llama/i.test(id))
+      || ids[0] || null;
+  } catch (_) { return null; }
+}
+async function askGroqText(system, userText) {
+  if (!groqConfigured()) return null;
+  if (!GROQ_MODEL) {
+    GROQ_MODEL = (await discoverGroqModel()) || '';
+    if (!GROQ_MODEL) return null;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch(`${GROQ_BASE}/openai/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_API_KEY}` },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: userText },
+        ],
+        temperature: 0.7,
+        max_tokens: 800,
+      }),
+      signal: ctrl.signal,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = (j && j.error) || {};
+      console.log('[brain] Groq error:', r.status, String(err.message || err.code || 'unknown').slice(0, 200));
+      return null;
+    }
+    const text = String((((j.choices || [])[0] || {}).message || {}).content || '').trim();
+    if (!text) return null;
+    return parseBrainJson(text);
+  } catch (e) {
+    console.log('[brain] Groq call fail:', String(e && e.message || e).slice(0, 120));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // --- Text: jekono proshno/suggestion/multi-question ---
 async function askText(db, conversation, userText, ctx) {
-  if (!brainConfigured()) return null;
   const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific);
   const history = historyParts(db, conversation.id);
-  const parts = [{ text: (history ? 'Chat history:\n' + history + '\n\n' : '') + 'Customer now: ' + String(userText || '') }];
-  const out = await callGemini(system, parts);
-  if (!out.ok) return null;
-  return parseBrainJson(out.text);
+  const userMsg = (history ? 'Chat history:\n' + history + '\n\n' : '') + 'Customer now: ' + String(userText || '');
+  if (brainConfigured()) {
+    const parts = [{ text: userMsg }];
+    const out = await callGemini(system, parts);
+    if (out.ok) return parseBrainJson(out.text);
+  }
+  // Gemini sob model-e fail (404/503/timeout) — Groq backup chesta koro.
+  const groq = await askGroqText(system, userMsg);
+  if (groq) return groq;
+  return null;
 }
 
 // --- Vision: chobi dekhe catalog-er kon product? ---

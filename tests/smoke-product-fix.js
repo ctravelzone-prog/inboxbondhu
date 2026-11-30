@@ -165,13 +165,27 @@ const outbox = () => {
   check('outbox: baseline coolingDown false + queue empty', st0.coolingDown === false && st0.queued === 0, JSON.stringify(st0));
   const sends0 = graphSends();
   const sent0 = st0.sent;
+  // Burst batcher (1.2s window, test mode) + event-loop stall-e fixed sleep
+  // bharosa kora jay na — 00:4x-er full run-e 'hi'-r burst 2.5s-eo fire
+  // hoy ni, 'hello' eki burst-e dhuke ek reply hoyeche, tai 6 ta check
+  // ekshathe fail korechilo (code thik chilo, timing chilo na)। Tai ekhane
+  // nirdishto state asha porjonto poll koro (15s timeout), sleep noy।
+  const waitForStatus = async (ok, timeoutMs = 15000) => {
+    const t0 = Date.now();
+    let last = await outboxStatus();
+    while (Date.now() - t0 < timeoutMs) {
+      if (ok(last)) return last;
+      await sleep(250);
+      last = await outboxStatus();
+    }
+    return last;
+  };
   // (a) fail-sends ON: greeting reply-r prothom send-e 1893063 → queue +
   // cooldown. Ektai Graph attempt hobe (prothom item); cooldown-er por
   // ar attempt noy।
   await authed('/api/test/fail-sends', { method: 'POST', body: JSON.stringify({ fail: true }) });
   console.log('webhook statuses:', await sendWebhook('hi'));
-  await sleep(2500);
-  const st1 = await outboxStatus();
+  const st1 = await waitForStatus(s => s.queued >= 1 && s.coolingDown === true);
   check('outbox: failed send queued (never dropped)', st1.queued >= 1, JSON.stringify(st1));
   check('outbox: 1893063 puts app in cooldown', st1.coolingDown === true, JSON.stringify(st1));
   const sends1 = graphSends();
@@ -179,8 +193,7 @@ const outbox = () => {
   // (b) cooldown cholakalin ditiyo message: kono Graph attempt-i hobe na —
   // reply shudhu queue-e jabe।
   console.log('webhook statuses:', await sendWebhook('hello'));
-  await sleep(2500);
-  const st2 = await outboxStatus();
+  const st2 = await waitForStatus(s => s.queued >= 2);
   check('outbox: 2nd message queued during cooldown', st2.queued >= 2, JSON.stringify(st2));
   check('outbox: NO Graph attempt during cooldown (hard stop)', graphSends() === sends1, `sends=${graphSends()} sends1=${sends1}`);
   // (c) fail-sends OFF + force process: queued reply gulo delivered hobe,

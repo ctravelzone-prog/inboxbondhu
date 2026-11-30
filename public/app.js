@@ -1101,11 +1101,13 @@ async function triggerAgentReply(lastText, opts) {
   if (data === null) { toast('Agent reply ante parlam na — backend check korun.', 'err'); return; }
   const reply = pick(data, ['reply', 'text', 'message'], '');
   if (data.blocked) { toast(data.blocked); return; }
-  if (!reply && !data.card && !data.bill) { toast('Agent eibar kono reply dilo na (practice mode / AI off / human takeover hote pare).'); return; }
+  if (!reply && !data.card && !data.cards && !data.bill) { toast('Agent eibar kono reply dilo na (practice mode / AI off / human takeover hote pare).'); return; }
   // Product card age, tarpor bill, tarpor text, tarpor rating (live flow-er krom)
   if (data.card) appendMessage({ sender: 'agent', type: 'product-card', text: data.card.name, product_id: data.card.id, created_at: new Date().toISOString() });
   if (data.bill) appendMessage({ sender: 'agent', type: 'bill', text: JSON.stringify(data.bill), created_at: new Date().toISOString() });
   if (reply) appendMessage({ sender: 'agent', type: 'text', text: reply, created_at: new Date().toISOString() });
+  // Ekadhik option: pasapasi card (carousel) — text-er pore, followUp-er age
+  if (data.cards) data.cards.forEach(c => appendMessage({ sender: 'agent', type: 'product-card', text: c.name, product_id: c.id, created_at: new Date().toISOString() }));
   // Clarify-then-defer: dwitiyo bubble (team-er kache pathano)
   if (data.followUp) appendMessage({ sender: 'agent', type: 'text', text: data.followUp, created_at: new Date().toISOString() });
   if (data.rating) appendMessage({ sender: 'agent', type: 'rating', text: JSON.stringify(data.rating), created_at: new Date().toISOString() });
@@ -1859,7 +1861,7 @@ function renderOrderList() {
       return `<tr>
         <td data-label="Order"><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' 🚩' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
         <td data-label="Customer">${esc(o.customer_name || '')}<br><span class="small muted">${esc(o.phone || '')}</span></td>
-        <td data-label="Product">${p ? esc(p.name) : '[bracket]'} × ${o.quantity || 1}</td>
+        <td data-label="Product">${p ? esc(p.name) : '[bracket]'}${o.size ? ' (size ' + esc(o.size) + ')' : ''} × ${o.quantity || 1}</td>
         <td data-label="Total" class="money">${fmtMoney(o.total)}</td>
         <td data-label="Status">${statusBadge(o.status)}${o.custom_status ? '<br><span class="small muted">' + esc(o.custom_status) + '</span>' : ''}</td>
         <td data-label="Date" class="small">${fmtDate(o.created_at)}</td>
@@ -1874,7 +1876,7 @@ function billHtml(o) {
   const discount = Number(o.discount) || 0;
   const delivery = Number(o.delivery_charge) || 0;
   return `
-    <div class="bill-row"><span>${esc(p ? p.name : '[bracket]')} × ${o.quantity || 1}</span><span>${fmtMoney(subtotal)}</span></div>
+    <div class="bill-row"><span>${esc(p ? p.name : '[bracket]')}${o.size ? ' (size ' + esc(o.size) + ')' : ''} × ${o.quantity || 1}</span><span>${fmtMoney(subtotal)}</span></div>
     ${o.coupon_code ? `<div class="bill-row"><span>Coupon (${esc(o.coupon_code)})</span><span>− ${fmtMoney(discount)}</span></div>` : ''}
     <div class="bill-row"><span>Delivery charge</span><span>${delivery ? fmtMoney(delivery) : 'Free'}</span></div>
     <div class="bill-total"><span>Mot</span><span>${fmtMoney(o.total != null ? o.total : subtotal - discount + delivery)}</span></div>`;
@@ -1883,14 +1885,16 @@ function openOrderDetail(id) {
   const o = state.orders.find(x => Number(x.id) === Number(id));
   if (!o) return;
   const p = productById(o.product_id);
+  // Tracking link: dispatch-er ageo order-er /o/ short link-i tracking link.
+  const trackUrl = o.tracking_link || (o.short_code ? '/o/' + o.short_code : '');
   openModal('📦 Order ' + (o.order_number || ('#' + o.id)), `
     <dl class="kv">
       <dt>Customer</dt><dd><strong>${esc(o.customer_name || '[bracket]')}</strong></dd>
       <dt>Phone</dt><dd>${esc(o.phone || '[bracket]')}</dd>
       <dt>Thikana</dt><dd>${esc(o.address || '[bracket]')}</dd>
       <dt>Status</dt><dd>${statusBadge(o.status)}${o.custom_status ? ' · ' + esc(o.custom_status) : ''}</dd>
-      <dt>Courier</dt><dd>${esc(o.courier || '[bracket]')}</dd>
-      <dt>Tracking</dt><dd>${o.tracking_link ? '<a href="' + esc(o.tracking_link) + '" target="_blank" rel="noopener">Tracking link khulun ↗</a>' : '[bracket]'}</dd>
+      <dt>Courier</dt><dd>${esc(o.courier || '—')}</dd>
+      <dt>Tracking</dt><dd>${trackUrl ? '<a href="' + esc(trackUrl) + '" target="_blank" rel="noopener">Tracking link khulun ↗</a>' : '—'}</dd>
       <dt>Chat</dt><dd>${o.customer_id ? '<button class="btn btn-outline btn-sm" id="odChat">Chat khulun</button>' : '[bracket]'}</dd>
       ${o.note ? '<dt>Note</dt><dd>' + esc(o.note) + '</dd>' : ''}
     </dl>

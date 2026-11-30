@@ -304,7 +304,7 @@ function verifySignature(req, secret) {
   try { return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)); } catch (_) { return false; }
 }
 function publicHost(req) { return baseUrl(req); }
-function sendItemToMessenger(recipientId, pageToken, item, req) {
+async function sendItemToMessenger(recipientId, pageToken, item, req) {
   const host = publicHost(req);
   const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`;
   if (item.kind === 'text') {
@@ -326,6 +326,23 @@ function sendItemToMessenger(recipientId, pageToken, item, req) {
             { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
           ] }] } } } }) });
   }
+  if (item.kind === 'carousel') {
+    // Pasapasi card (Messenger generic template, sorboccho 10 ta element) —
+    // prottek card-e asol chobi + daam + code + "এটি নিতে চাই"/"বিস্তারিত" button.
+    const elements = (item.products || []).slice(0, 10).map(p => {
+      const ph = String((p && p.photo) || '');
+      const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
+      return { title: String(p.name || '').slice(0, 80), subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        buttons: [
+          { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
+          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+        ] };
+    });
+    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
+        payload: { template_type: 'generic', elements } } } }) });
+  }
   if (item.kind === 'bill') {
     const b = item.bill;
     // Bill image thakle (page logo + designed receipt) setai pathao — text
@@ -339,9 +356,26 @@ function sendItemToMessenger(recipientId, pageToken, item, req) {
       body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }) });
   }
   if (item.kind === 'rating') {
-    // "Rate us" button (order page-er rating modal khole) + star quick reply —
-    // duita path-ei review save hoy (button -> modal -> /api/reviews, star -> RATE_ postback).
+    // Meta-r Customer Feedback template — Messenger-er vitorei native rating
+    // sheet khole (AiPraktor-er moto: 5 star + comment, "Your response will
+    // be sent directly to [page] and Facebook"): customer-er uttor-ta
+    // Facebook-e Page review hisebe jay, AR webhook-e messaging_feedback
+    // hoye amader kacheo ashe — ek kaje 2 kaj. business_privacy: amader
+    // /privacy page. Template pathate na parle (Meta error) purono
+    // "Rate us" button + star quick reply fallback.
     const orderNumber = (item.order && item.order.order_number) || '';
+    const fbRes = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
+        payload: { template_type: 'customer_feedback',
+          title: 'আমাদের সাথে অভিজ্ঞতা কেমন ছিল?',
+          subtitle: `Order ${orderNumber} — apnar rating-ta janale khushi hobo.`,
+          button_title: 'Rate us',
+          feedback_screens: [{ questions: [{ id: 'Q1', type: 'csat', title: 'আমাদের সাথে অভিজ্ঞতা কেমন ছিল?',
+            score_option: 'five_stars',
+            follow_up: { type: 'free_form', placeholder: 'কিছু বলতে চান?' } }] }],
+          business_privacy: { url: `${host}/privacy` },
+          expires_in_days: 3 } } } }) });
+    if (fbRes && fbRes.ok) return fbRes;
     return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
         payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
@@ -422,6 +456,45 @@ async function handleMessagingEvent(obj, event, req) {
     }
     return; // ochena postback — kichu korbo na
   }
+  // Native Facebook feedback (Customer Feedback template submit): rating-ta
+  // Facebook-e Page review hisebe geche, webhook-e ekhane ashe — amader
+  // review hisebeo save koro + dhonnobad pathao. Event-er asol shape Meta
+  // docs-e pawa jay ni (404) — tai defensive parse (payload/score/rating)
+  // + raw event log, jate prothom live submit-er por shape-ta miliye neoa jay.
+  if (event.feedback) {
+    try { console.log('[webhook] messaging_feedback:', JSON.stringify(event.feedback).slice(0, 1000)); } catch (_) {}
+    const fb = event.feedback || {};
+    const screens = fb.feedback_screens || fb.feedbackScreens || [];
+    let stars = 0, comment = '';
+    const pickScore = (q) => {
+      if (!q || typeof q !== 'object') return 0;
+      const v = q.payload ?? q.score ?? q.rating ?? q.value;
+      const n = Number(v);
+      return (n >= 1 && n <= 5) ? n : 0;
+    };
+    for (const sc of screens) {
+      for (const q of (sc.questions || sc.question || [])) {
+        const s = pickScore(q);
+        if (s) stars = s;
+        const fu = q.follow_up || q.followUp || q.followup || q.follow_up_response;
+        if (fu && typeof fu === 'object') comment = String(fu.text || fu.payload || fu.answer || '').slice(0, 400);
+        else if (typeof fu === 'string') comment = fu.slice(0, 400);
+      }
+    }
+    if (!stars) stars = pickScore(fb);
+    if (stars) {
+      const ord = db.prepare('SELECT * FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(cust.id);
+      if (ord) {
+        const ex = db.prepare('SELECT * FROM reviews WHERE order_id=?').get(ord.id);
+        if (ex) db.prepare('UPDATE reviews SET stars=?, text=? WHERE id=?').run(stars, comment, ex.id);
+        else db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, stars, comment);
+        const thanks = `Dhonnobad! ⭐${stars} rating-ta page review hisebe save holo.`;
+        addMessage(conv.id, 'agent', 'text', thanks);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req);
+      }
+    }
+    return;
+  }
   if (!event.message) return; // read/delivery receipt — ignore
   const msg = event.message;
   // Quick reply (rating stars) — message hisebeo ashte pare
@@ -499,6 +572,7 @@ async function handleWhatsAppEvent(change, req) {
     for (const item of outbound) {
       const body = item.kind === 'text' ? item.text
         : item.kind === 'card' ? `${item.product.name} — দাম ৳${item.product.price} · কোড ${item.product.code || ''}\nবিস্তারিত: ${publicHost(req)}/product/${encodeURIComponent(item.product.code || item.product.id)}`
+        : item.kind === 'carousel' ? (item.products || []).map(pr => `${pr.name} — ৳${pr.price}`).join('\n')
         : item.kind === 'bill' ? `🧾 Order ${item.bill.order_number} — Total ৳${item.bill.total} (Cash on delivery)\nOrder page: ${publicHost(req)}/order/${encodeURIComponent(item.bill.order_number)}`
         : item.kind === 'rating' ? 'আমাদের সেবা কেমন লেগেছে? 1-5 er moddhe rating din 🙏'
         : '';
@@ -624,7 +698,7 @@ async function finishFacebookConnect(page, req, res) {
   // App-ke page-er subscriber banao (nahole Meta message pathabe na).
   // AGE bug chilo: result kokhono check kora hoto na — subscribe fail korleo
   // UI-te "Real connect" dekhato, kintu Meta kono message pathato na.
-  const subRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
+  const subRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,messaging_feedback&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
   let subJson = {};
   try { subJson = await subRes.json(); } catch (_) { subJson = {}; }
   console.log('[channels] subscribed_apps:', JSON.stringify(subJson).slice(0, 300));
@@ -667,7 +741,7 @@ app.post('/api/public/chat', (req, res) => {
 // ---------- reviews: customer rating (PUBLIC — order page-er "Rate us" modal theke, login chara) ----------
 // Eki order-e age review thakle update hoy (duplicate noy) — page review
 // hisebe landing / product page + Analytics-e dekhano hoy.
-app.post('/api/reviews', (req, res) => {
+app.post('/api/reviews', async (req, res) => {
   const { order_id, stars, text = '' } = req.body || {};
   const s = Number(stars);
   if (!order_id || !(s >= 1 && s <= 5)) return res.status(400).json({ error: 'Order ar 1–5 star dite hobe.' });
@@ -675,13 +749,28 @@ app.post('/api/reviews', (req, res) => {
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
   const clean = String(text).slice(0, 400);
   const existing = db.prepare('SELECT * FROM reviews WHERE order_id=?').get(order_id);
+  let saved;
   if (existing) {
     db.prepare('UPDATE reviews SET stars=?, text=? WHERE id=?').run(s, clean, existing.id);
-    return res.json(db.prepare('SELECT * FROM reviews WHERE id=?').get(existing.id));
+    saved = db.prepare('SELECT * FROM reviews WHERE id=?').get(existing.id);
+  } else {
+    const r = db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)')
+      .run(order_id, o.customer_id, s, clean);
+    saved = db.prepare('SELECT * FROM reviews WHERE id=?').get(Number(r.lastInsertRowid));
   }
-  const r = db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)')
-    .run(order_id, o.customer_id, s, clean);
-  res.json(db.prepare('SELECT * FROM reviews WHERE id=?').get(Number(r.lastInsertRowid)));
+  // Web modal-e rating dileo Messenger-e dhonnobad pathao (star quick-reply
+  // path-er moto) — best-effort, page connect + Messenger conversation thakle.
+  try {
+    const cust = o.customer_id ? db.prepare('SELECT * FROM customers WHERE id=?').get(o.customer_id) : null;
+    const conv = cust ? db.prepare("SELECT * FROM conversations WHERE customer_id=? AND channel='Messenger' ORDER BY id DESC LIMIT 1").get(cust.id) : null;
+    const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+    if (cust && cust.external_id && conv && fb && fb.page_token) {
+      await graphFetch(`https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(fb.page_token)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: { id: cust.external_id }, message: { text: `Dhonnobad! ⭐${s} rating-ta page review hisebe save holo.` } }) });
+    }
+  } catch (_) { /* best-effort — review tobuo save thakbe */ }
+  res.json(saved);
 });
 
 app.use('/api', auth);
@@ -829,6 +918,12 @@ function runAgentReply(conv, texts, opts = {}) {
   if (result.reply) {
     addMessage(conv.id, 'agent', 'text', result.reply);
     outbound.push({ kind: 'text', text: result.reply });
+    // Ekadhik option: pasapasi card (carousel) — text-er pore, followUp-er age.
+    if (result.cards && result.cards.length) {
+      result.cards.forEach(c => addMessage(conv.id, 'agent', 'product-card', c.name, c.id));
+      db.prepare('UPDATE conversations SET last_message=? WHERE id=?').run(`🛍️ ${result.cards.length} ta product option`, conv.id);
+      outbound.push({ kind: 'carousel', products: result.cards });
+    }
     // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
     // (real inbox-er multi-turn behaviour) — dwitiyo bubble hisebe jay.
     if (result.followUp) { addMessage(conv.id, 'agent', 'text', result.followUp); outbound.push({ kind: 'text', text: result.followUp }); }
@@ -1139,10 +1234,26 @@ function customerOrderStatus(internal) {
 }
 // Bill payload — chat-er bill message (JSON) ar public /order page — eki content:
 // header, status progress, placed/item count, deliver-to, item line, totals.
+// Order jodi connected page-er chat theke eshe thake, bill-e sei page-er
+// naam-i dokan-er naam (customer-er kache platform-er naam noy).
+function shopNameForOrder(order) {
+  if (order && order.customer_id) {
+    const conv = db.prepare("SELECT channel FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1").get(order.customer_id);
+    if (conv && conv.channel === 'Messenger') {
+      const fb = db.prepare("SELECT page_name FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+      if (fb && fb.page_name) return fb.page_name;
+    }
+    if (conv && conv.channel === 'Instagram') {
+      const ig = db.prepare("SELECT page_name, ig_username FROM connected_pages WHERE channel='instagram' ORDER BY id DESC LIMIT 1").get();
+      if (ig && (ig.page_name || ig.ig_username)) return ig.page_name || ig.ig_username;
+    }
+  }
+  return shopName();
+}
 function billPayload(order, product) {
   const cust = customerOrderStatus(order.status);
   return {
-    shop: shopName(),
+    shop: shopNameForOrder(order),
     order_number: order.order_number,
     status: order.status, customerStatus: cust.label, steps: cust.steps,
     placed: fmtPlaced(order.created_at),
@@ -1830,6 +1941,11 @@ app.get('/order/:number', (req, res) => {
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(o.product_id);
   const bill = billPayload(o, p);
   const shop = bill.shop;
+  // Order page-er rating modal-eo Facebook review-er link: modal-e rating
+  // dile uttor-ta sudhu amader system-e jay; page-er Reviews tab-er link
+  // thakle customer chaile Facebook-eo review dite pare (ek kaje 2 kaj).
+  const fbPage = db.prepare("SELECT page_id FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  const fbReviewsUrl = (fbPage && shop !== shopName()) ? `https://www.facebook.com/${fbPage.page_id}/reviews` : '';
   const existingReview = db.prepare('SELECT * FROM reviews WHERE order_id=?').get(o.id);
   // Item photo: URL ba /uploads path hole asol chobi, emoji hole emoji-i.
   const photoHtml = (ph) => {
@@ -1880,8 +1996,8 @@ app.get('/order/:number', (req, res) => {
   ${o.tracking_link ? `<p style="font-size:13px">Tracking: <a href="${escHtml(o.tracking_link)}">${escHtml(o.tracking_link)}</a></p>` : ''}
   ${existingReview ? `<p style="text-align:center;font-size:15px">You rated this order: ${'⭐'.repeat(existingReview.stars)} (${existingReview.stars}/5)</p>`
   : `<button class="btn" id="rateBtn" style="border:0;width:100%;cursor:pointer">⭐ Rate us</button>
-  <div id="rateModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);align-items:center;justify-content:center;z-index:50"><div style="background:#fff;border-radius:16px;padding:20px;max-width:340px;width:90%"><h3 style="margin:0 0 4px">Rate us</h3><p style="color:#6B7280;font-size:13px;margin:0 0 12px">Apnar oviggota kemon chilo?</p><div id="rateStars" style="font-size:32px;letter-spacing:4px;cursor:pointer"><span data-star="1">☆</span><span data-star="2">☆</span><span data-star="3">☆</span><span data-star="4">☆</span><span data-star="5">☆</span></div><p id="rateLabel" style="color:#6B7280;font-size:13px">Star beche nin</p><textarea id="rateText" rows="3" maxlength="400" placeholder="Comment (optional)" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #D8D5C8;border-radius:8px"></textarea><button id="rateSubmit" class="btn" style="border:0;width:100%;cursor:pointer;opacity:.5" disabled>Submit</button><button id="rateClose" style="border:0;background:none;width:100%;padding:10px;cursor:pointer;color:#6B7280">Close</button><p id="rateDone" style="display:none;text-align:center;font-weight:700">Dhonnobad! ⭐ Rating-ta page review hisebe save holo.</p></div></div>
-  <script>(function(){var modal=document.getElementById('rateModal');if(!modal)return;var picked=0;function open(){modal.style.display='flex';}function close(){modal.style.display='none';}document.getElementById('rateBtn').addEventListener('click',open);document.getElementById('rateClose').addEventListener('click',close);modal.addEventListener('click',function(e){if(e.target===modal)close();});var labels=['','Poor','Fair','Good','Very good','Great'];var stars=document.querySelectorAll('#rateStars span');stars.forEach(function(s){s.addEventListener('click',function(){picked=Number(s.getAttribute('data-star'));stars.forEach(function(x){x.textContent=Number(x.getAttribute('data-star'))<=picked?'★':'☆';});document.getElementById('rateLabel').textContent=labels[picked];var b=document.getElementById('rateSubmit');b.disabled=false;b.style.opacity='1';});});document.getElementById('rateSubmit').addEventListener('click',function(){if(!picked)return;fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:${o.id},stars:picked,text:document.getElementById('rateText').value})}).then(function(r){return r.json();}).then(function(d){if(d&&d.id){document.getElementById('rateDone').style.display='block';document.getElementById('rateSubmit').style.display='none';}else{alert((d&&d.error)||'Rating save hoy ni.');}});});if(new URLSearchParams(location.search).get('rate')==='1')open();})();</script>`}
+  <div id="rateModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);align-items:center;justify-content:center;z-index:50"><div style="background:#fff;border-radius:16px;padding:20px;max-width:340px;width:90%"><h3 style="margin:0 0 4px">Rate us</h3><p style="color:#6B7280;font-size:13px;margin:0 0 12px">Apnar oviggota kemon chilo?</p><div id="rateStars" style="font-size:32px;letter-spacing:4px;cursor:pointer"><span data-star="1">☆</span><span data-star="2">☆</span><span data-star="3">☆</span><span data-star="4">☆</span><span data-star="5">☆</span></div><p id="rateLabel" style="color:#6B7280;font-size:13px">Star beche nin</p><textarea id="rateText" rows="3" maxlength="400" placeholder="Comment (optional)" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #D8D5C8;border-radius:8px"></textarea><button id="rateSubmit" class="btn" style="border:0;width:100%;cursor:pointer;opacity:.5" disabled>Submit</button><button id="rateClose" style="border:0;background:none;width:100%;padding:10px;cursor:pointer;color:#6B7280">Close</button><p id="rateDone" style="display:none;text-align:center;font-weight:700">Dhonnobad! ⭐ Rating-ta page review hisebe save holo.${fbReviewsUrl ? `<br><a href="${escHtml(fbReviewsUrl)}" target="_blank" rel="noopener" style="font-weight:400">Facebook page-eo review din ↗</a>` : ''}</p></div></div>
+  <script>(function(){var modal=document.getElementById('rateModal');if(!modal)return;var picked=0;function open(){modal.style.display='flex';}function close(){modal.style.display='none';}document.getElementById('rateBtn').addEventListener('click',open);document.getElementById('rateClose').addEventListener('click',close);modal.addEventListener('click',function(e){if(e.target===modal)close();});var labels=['','Poor','Fair','Good','Very good','Great'];var stars=document.querySelectorAll('#rateStars span');stars.forEach(function(s){s.addEventListener('click',function(){picked=Number(s.getAttribute('data-star'));stars.forEach(function(x){x.textContent=Number(x.getAttribute('data-star'))<=picked?'★':'☆';});document.getElementById('rateLabel').textContent=labels[picked];var b=document.getElementById('rateSubmit');b.disabled=false;b.style.opacity='1';});});document.getElementById('rateSubmit').addEventListener('click',function(){if(!picked)return;fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:${o.id},stars:picked,text:document.getElementById('rateText').value})}).then(function(r){return r.json();}).then(function(d){if(d&&d.id){document.getElementById('rateDone').style.display='block';document.getElementById('rateSubmit').style.display='none';setTimeout(function(){close();var b=document.getElementById('rateBtn');if(b)b.outerHTML='<p style="text-align:center;font-size:15px">You rated this order: '+'⭐'.repeat(picked)+' ('+picked+'/5)</p>';},1200);}else{alert((d&&d.error)||'Rating save hoy ni.');}});});if(new URLSearchParams(location.search).get('rate')==='1')open();})();</script>`}
   <a class="btn" href="/app">Ask the shop in chat</a>
   <div class="dotted"></div>
   <div class="thanks"><p>Thank you for shopping with ${escHtml(shop)}</p><p class="q">Questions? Just reply in this chat.</p><p class="pw">◆ Powered by ${escHtml(config.brandName)}</p></div>

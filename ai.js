@@ -58,8 +58,11 @@ function findSaveReplies(db, text) {
 }
 
 // Banglish banan-er variant (sharee/saree/shari, punjabi/panjabi...) —
-// customer jevabei likhuk, catalogue-er sathe milte hobe.
-const SPELL_VARIANTS = { sharee: 'saree', shari: 'saree', sari: 'saree', punjabi: 'panjabi', kurtee: 'kurti', tshirt: 'tshirt', tee: 'tshirt' };
+// customer jevabei likhuk, catalogue-er sathe milte hobe. Bangla color
+// (Roman + Bangla script) -> English, jate "lal panjabi" bolle Red product-i mile.
+const SPELL_VARIANTS = { sharee: 'saree', shari: 'saree', sari: 'saree', punjabi: 'panjabi', kurtee: 'kurti', tshirt: 'tshirt', tee: 'tshirt',
+  lal: 'red', sada: 'white', kalo: 'black', nil: 'blue', holud: 'yellow', sobuj: 'green', komola: 'orange', golapi: 'pink', beguni: 'purple', badami: 'brown', merun: 'maroon',
+  'লাল': 'red', 'সাদা': 'white', 'কালো': 'black', 'নীল': 'blue', 'হলুদ': 'yellow', 'সবুজ': 'green', 'কমলা': 'orange', 'গোলাপি': 'pink', 'বেগুনি': 'purple', 'বাদামি': 'brown' };
 function canonicalize(s) {
   return String(s || '').toLowerCase().replace(/-/g, '')
     .split(/[^a-z\u0980-\u09FF0-9]+/).map(w => SPELL_VARIANTS[w] || w).join(' ');
@@ -270,10 +273,17 @@ function photoCardReply(db, conversation, p) {
 // catalogue-er product-er naam — notun kore na jigges kore oi product-ei uttor.
 function lastProductInConversation(db, conversationId) {
   const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 15').all(conversationId);
-  for (const m of msgs) {
-    if (m.type === 'product-card' && m.product_id) {
-      const p = db.prepare('SELECT * FROM products WHERE id=?').get(m.product_id);
+  // Carousel: pasapasi card-gulo ektana ase — group-er prothom (top-scored)
+  // product-tai context dhore; ekok card hole setai. (DESC order-e group-er
+  // sesh element-i prothom card.) Timestamp-e group kora jay na — card-gulo
+  // second-er ghor par hoye gele vag hoye jeto.
+  for (let i = 0; i < msgs.length; i++) {
+    if (msgs[i].type === 'product-card' && msgs[i].product_id) {
+      let j = i;
+      while (j + 1 < msgs.length && msgs[j + 1].type === 'product-card' && msgs[j + 1].product_id) j++;
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(msgs[j].product_id);
       if (p) return p;
+      i = j;
     }
   }
   for (const m of msgs) {
@@ -472,8 +482,13 @@ function agentReply(db, conversation, text, opts = {}) {
         // list-e dhukbe na) — page-er asol product-i asol.
         const show = tied.some(x => (x.source || 'demo') === 'catalog')
           ? tied.filter(x => (x.source || 'demo') === 'catalog') : tied;
-        const lines = show.map(x => `${x.name} — ৳${x.price}`).join('\n');
-        return { card: p, reply: `${greet}${lines}\nKonta lagbe bolun — naam-ta bollei hobe, order korte chaile COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+        // Ekadhik option: lomba text list noy — pasapasi card (carousel) +
+        // color/type jigges; customer ja bolbe sei onujayi option bodle jabe
+        // (jemon "lal" bolle sudhu lal product-er card asbe).
+        return { cards: show.slice(0, 10),
+          reply: `${greet}Ei option-gulo dekhun:`,
+          followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Naam-ta bollei hobe, order korte chaile COD available.',
+          source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
       }
       const bn = p.name_bn ? ` (${p.name_bn})` : '';
       const sizePart = p.size ? `, size ${p.size}` : '';

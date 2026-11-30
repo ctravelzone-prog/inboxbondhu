@@ -3,3 +3,5 @@ data/*.db
 data/*.db-journal
 public/uploads/*
 !public/uploads/.gitkeep
+AIPRAKTOR_COPY_SPEC.md
+AIPRAKTOR_DASHBOARD_CAPTURE.md

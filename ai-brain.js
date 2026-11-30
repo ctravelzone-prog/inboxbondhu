@@ -4,8 +4,10 @@
 // moto kore bujhbe. Paid API NISIDDHO — tai brain chole Gemini Developer
 // API-r FREE tier-e (Google AI Studio key, kono credit card lage na, kono
 // trial/expiry nei). Free tier-er sima (2026-11-30-e verify kora):
-//   Gemini 2.5 Flash: ~10 RPM, 250K TPM, 500-1,500 req/day (per project;
-//   thik songkha aistudio.google.com/rate-limit-e dekhay)
+//   Gemini 3.0 Flash (default): free-tier limits aistudio.google.com/
+//   rate-limit-e dekhay (thik songkha okhanei). Gemini 2.5 Flash notun
+//   key-r jonno AR NEI (1 Dec 2026: API 404 "no longer available to
+//   new users") — tai default ekhon 3.0 Flash.
 //   Gemini 2.0 Flash: ~15 RPM, 1M TPM, aro boro daily allowance
 //   Gemini 2.5 Flash-Lite: ~30 RPM, 1,500 req/day
 // Groq free tier (30 RPM / 1,000 req/day) sudhu TEXT — chobi/voice pare na.
@@ -20,9 +22,9 @@
 // Key kokhono code/chat/repo-te thakbe na — sudhu env var GEMINI_API_KEY
 // (Render env var-e bosate hobe). Key na thakle brain chup — rule branches-i
 // cholbe (fallback). 429/quota/down holeo brain null fire — rule fallback.
-// Model env var GEMINI_MODEL (default gemini-2.5-flash), base URL env var
+// Model env var GEMINI_MODEL (default gemini-3.0-flash), base URL env var
 // GEMINI_API_BASE (default Google; test-e local mock server-e point kora jay).
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.0-flash';
 const API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
 const API_KEY = process.env.GEMINI_API_KEY || '';
 

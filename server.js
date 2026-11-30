@@ -795,6 +795,12 @@ async function handlePhotoAttachment(conv, url) {
 // chalao, uttor-ta Send API diye ferot pathao.
 // Burst batching buffer (audit P1-16): per-conversation pending texts + timer.
 const burstBuffers = new Map();
+// Per-conversation reply chain (1 Dec live bug): naam-er brain call cholte
+// choltei phone-er message ele duita agentReply ekshathe cholto — duitai
+// purono draft dekhe alada alada reply dito. Ekhon eki conversation-er
+// reply-gulo ek-er por ek cholbe — porer reply ager reply-r update kora
+// draft/history dekhbe.
+const replyChains = new Map();
 
 // Ek reply-e jekhane somvob EKTA message: age ek reply-e 3-6 ta alada send
 // jeto (text + card + text...) — Meta-r spam filter-er chokhe eta bot-er
@@ -1053,10 +1059,14 @@ async function handleMessagingEvent(obj, event, req) {
     const buf = burstBuffers.get(bkey) || { texts: [], timer: null };
     buf.texts.push(msg.text);
     if (buf.timer) clearTimeout(buf.timer);
-    buf.timer = setTimeout(async () => {
+    buf.timer = setTimeout(() => {
       burstBuffers.delete(bkey);
-      try { await handleTextReply(buf.texts); }
-      catch (e) { console.log('[webhook] burst reply fail:', String(e && e.message || e).slice(0, 120)); }
+      // Chain: ager reply sesh na howa porjonto ei reply shuru hobe na.
+      const prev = replyChains.get(bkey) || Promise.resolve();
+      const next = prev.then(() => handleTextReply(buf.texts))
+        .catch(e => console.log('[webhook] burst reply fail:', String(e && e.message || e).slice(0, 120)));
+      replyChains.set(bkey, next);
+      next.finally(() => { if (replyChains.get(bkey) === next) replyChains.delete(bkey); });
     }, burstMs);
     burstBuffers.set(bkey, buf);
     return;
@@ -1095,6 +1105,13 @@ async function handleMessagingEvent(obj, event, req) {
         else if (item.kind === 'carousel') item.products.forEach(p => addMessage(conv.id, 'agent', 'product-card', p.name, p.id));
         else if (item.kind === 'text') addMessage(conv.id, 'agent', 'text', item.text);
       }
+      // Chobi theke product chena gele draft kholo — nahole porer
+      // naam/phone/thikana message-gulo order-collect branch-e porto na,
+      // brain-e giye hariye jeto (1 Dec live bug: photo-r por draft chilo
+      // na, tai naam/phone diteo AI abar phone chaito). Carousel
+      // (koyta candidate) hole draft noy — konta ta age nishchit hote hobe.
+      const photoCard = photoOut.items.find(i => i.kind === 'card');
+      if (photoCard && photoCard.product) ai.saveDraft(db, conv.id, { product_id: photoCard.product.id, stage: 'awaiting-details' });
       await sendAll(photoOut.items);
       return;
     }
@@ -1517,6 +1534,10 @@ async function runAgentReply(conv, texts, opts = {}) {
         const pr = ai.photoCardReply(db, conv, hit);
         recordAgent('product-card', hit.name, hit.id);
         recordAgent('text', pr.reply);
+        // Chobi theke product chena gele draft kholo (webhook photo
+        // path-er eki niyom) — porer naam/phone/thikana deterministic
+        // order-collect-e jabe, brain-e hariye jabe na.
+        ai.saveDraft(db, conv.id, { product_id: hit.id, stage: 'awaiting-details' });
         clearUnread();
         return { result: { ...pr, display_steps: pr.steps }, outbound: [{ kind: 'card', product: hit }, { kind: 'text', text: pr.reply }] };
       }
@@ -1546,6 +1567,23 @@ async function runAgentReply(conv, texts, opts = {}) {
         }
       }
     } catch (_) { /* purono DB-te table na thakle skip */ }
+  }
+  // SEND-BOUNDARY SAFETY NET (1 Dec live bug): brain-er uttor-e "order
+  // successfully neya hoyeche" lekha thakleo kono order row toiri hoy ni —
+  // emon mithya confirm customer-er kache kokhono jabe na. Order adou
+  // confirm hoy ni (result.confirmOrder nei) othocho reply-ta order
+  // hoyeche bole ba raw JSON diye shuru hole, uttor-ta fele diye draft /
+  // history theke deterministic collect text pathao.
+  if (!result.confirmOrder && result.reply) {
+    const raw = String(result.reply || '').trim();
+    if (raw.startsWith('{') || raw.includes('"reply"') || ai.claimsOrderSuccess(raw)) {
+      const merged = ai.collectOrderDetails(db, conv.id, '');
+      const askText = ai.missingDetailsText(merged);
+      result.reply = askText || 'Order-ta ekhono confirm hoy ni — naam, phone ar sampurno thikana dilei confirm kore dicchi.';
+      result.followUp = undefined;
+      result.source = 'order-safety-net';
+      console.log('[order-safety-net] false order-success reply blocked for conv', conv.id);
+    }
   }
   const outbound = [];
   // Order confirm (postback flow): card 3rd time + bill + confirm text +
@@ -1608,8 +1646,20 @@ async function runAgentReply(conv, texts, opts = {}) {
       order_number: order.order_number, total: order.total,
       display_steps: ['seen', 'typing'], cost: 0 }, outbound };
   }
+  // Ek order attempt-e eki product-er EKA card ekbar-er beshi jabe na
+  // (1 Dec live bug: eki product card 4 bar geche). Scope sudhu ei
+  // attempt: draft-er created_at (saveDraft-e product bodle gele refresh
+  // hoy, eki attempt-e naam/phone jomle bodlay na) — tar por theke oi
+  // product-er card gelei dhora hobe. Ag-er browsing carousel-er card
+  // (draft kholar age) count hobe na — nahole postback-er card ba
+  // "ar kono product nei?"-r carousel bhul kore kete jeto. Carousel
+  // (result.cards) ekhane filter hobe na — customer option dekhte
+  // chaile puro list-i jabe; sudhu eka card-ei dedupe.
+  const draftOpen = ai.getDraft(db, conv.id);
+  const attemptSince = draftOpen && draftOpen.created_at;
+  const alreadyCarded = (pid) => attemptSince && db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND sender='agent' AND type='product-card' AND product_id=? AND created_at >= ?").get(conv.id, pid, attemptSince);
   // Product card (prothom): card age, tarpor bornona/daam/shipping-er text.
-  if (result.card) { recordAgent('product-card', result.card.name, result.card.id); outbound.push({ kind: 'card', product: result.card }); }
+  if (result.card && !alreadyCarded(result.card.id)) { recordAgent('product-card', result.card.name, result.card.id); outbound.push({ kind: 'card', product: result.card }); }
   if (result.reply) {
     recordAgent('text', result.reply);
     outbound.push({ kind: 'text', text: result.reply });

@@ -166,12 +166,29 @@ async function callGemini(systemPrompt, parts) {
 }
 
 // LLM-er uttor theke JSON ber koro (code fence thakleo). Parse na hole
-// puro text-tai reply hisebe nao — kokhono crash noy.
+// kokhono RAW JSON reply hisebe ferot dio na — 1 Dec live bug: brain-er
+// majh-pothe kata JSON (`{"reply": "Dhonnobad ... White Printed Cotton T`)
+// puro text hisebei customer-ke pathano hoyechilo, ar order-o hoy ni.
+// Tai: parse fail hole "reply" value-ta sohoj regex-e tule nao (kata
+// string holeo); setao na pele reply: null — caller rule fallback-e jabe.
+// truncated=true mane JSON-ta kata chilo — caller (tryBrainReply) emon
+// uttor bebohar korbe na, fole adha-kotha / mithya order-confirm kokhono
+// customer-er kache jabe na.
 function parseBrainJson(text) {
   const t = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
   const m = t.match(/\{[\s\S]*\}/);
-  if (!m) return { reply: t || null };
-  try { return JSON.parse(m[0]); } catch (_) { return { reply: t }; }
+  if (m) {
+    try {
+      const parsed = JSON.parse(m[0]);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) { /* niche salvage koro */ }
+  }
+  const rm = t.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+  if (rm) {
+    const reply = rm[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').replace(/\\\\/g, '\\').trim();
+    return { reply: reply || null, truncated: true };
+  }
+  return { reply: null, truncated: true };
 }
 
 // Chat history (sesh 10 ta message) — brain jeno context dhore kotha bole.
@@ -296,11 +313,21 @@ async function askAudio(db, conversation, audioBuffer, mimeType, ctx) {
 // Thikana sompurno kina (ai.js-er isCompleteAddress-er eki niyom —
 // circular require erate ekhane alada rakha): bari/flat/road ullekh lagbe.
 const ADDR_DETAIL_WORDS = ['house', 'basha', 'basa', 'bari', 'road', 'rasta', 'lane', 'goli', 'sector', 'block', 'flat', 'apartment', 'holding', 'হাউস', 'বাসা', 'বাড়ি', 'রোড', 'রাস্তা', 'লেন', 'গলি', 'সেক্টর', 'ব্লক', 'ফ্ল্যাট', 'হোল্ডিং'];
+const AREA_WORDS = ['dhaka', 'badda', 'mirpur', 'uttara', 'banani', 'dhanmondi', 'chittagong', 'sylhet', 'khulna', 'rajshahi', 'barisal', 'rangpur', 'mymensingh', 'cumilla', 'gazipur', 'narayanganj', 'nagar', 'bazar', 'thana', 'zilla'];
 function isCompleteAddress(addr) {
+  const low = String(addr || '').toLowerCase();
+  const hasDigit = /\d/.test(low);
+  const hasDetail = ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+  const hasArea = AREA_WORDS.some(w => low.includes(w));
+  // Comma charao sampurno thikana hote pare: "Middle Badda link road
+  // Adharsha nagar Badda dhaka 1212" — kono comma nei, tobuo digit +
+  // road + elaka ache (1 Dec live bug: comma na thakay ei thikana-ke
+  // osampurno dhore order confirm hoy ni). Kintu sudhu "Dhaka" ba
+  // "Dhanmondi, Dhaka" (digit/detail nei) ekhono osampurno.
+  if (hasDigit && (hasDetail || hasArea)) return true;
   const segs = String(addr || '').split(',').map(s => s.trim()).filter(Boolean);
   if (segs.length < 2) return false;
-  const low = String(addr || '').toLowerCase();
-  return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+  return hasDigit || hasDetail;
 }
 
 module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };

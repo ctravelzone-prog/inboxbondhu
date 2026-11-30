@@ -132,21 +132,38 @@ function getDraft(db, conversationId) {
   return d;
 }
 function saveDraft(db, conversationId, fields) {
-  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage,coupon_code)
+  const cur = getDraft(db, conversationId) || {};
+  // Khali string ('') mane "notun tottho nei" — ager jana naam/phone/
+  // thikana MUCHE fela noy. 1 Dec live bug: brain-er ek call-e phone
+  // khali thakay saveDraft draft-er naam + phone '' diye overwrite kore
+  // diyechilo, porer message-e AI abar phone chaite thake.
+  const keep = (v, old) => (v != null && String(v).trim() !== '' ? v : (old || ''));
+  const resolvedProduct = fields.product_id != null && fields.product_id !== 0 ? fields.product_id : (cur.product_id || 0);
+  // created_at = ei order attempt-er shuru. Eki product-er draft-e
+  // naam/phone/thikana jomle created_at bodlay na — nahole card-dedupe
+  // (server.js) purono card-gulo ar chinte parto na. Product bodle
+  // gele (notun attempt) created_at ekhon-e refresh hobe.
+  const sameAttempt = cur.product_id && resolvedProduct === cur.product_id;
+  const upsert = sameAttempt
+    ? db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage,coupon_code)
+    VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
+    product_id=excluded.product_id, customer_name=excluded.customer_name,
+    address=excluded.address, phone=excluded.phone, size=excluded.size, stage=excluded.stage,
+    coupon_code=excluded.coupon_code`)
+    : db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage,coupon_code)
     VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
     product_id=excluded.product_id, customer_name=excluded.customer_name,
     address=excluded.address, phone=excluded.phone, size=excluded.size, stage=excluded.stage,
     coupon_code=excluded.coupon_code,
     created_at=datetime('now','localtime')`);
-  const cur = getDraft(db, conversationId) || {};
   upsert.run(conversationId,
-    fields.product_id != null ? fields.product_id : (cur.product_id || 0),
-    fields.customer_name != null ? fields.customer_name : (cur.customer_name || ''),
-    fields.address != null ? fields.address : (cur.address || ''),
-    fields.phone != null ? fields.phone : (cur.phone || ''),
-    fields.size != null ? fields.size : (cur.size || ''),
+    resolvedProduct,
+    keep(fields.customer_name, cur.customer_name),
+    keep(fields.address, cur.address),
+    keep(fields.phone, cur.phone),
+    keep(fields.size, cur.size),
     fields.stage || cur.stage || 'awaiting-details',
-    fields.coupon_code != null ? fields.coupon_code : (cur.coupon_code || ''));
+    keep(fields.coupon_code, cur.coupon_code));
   return getDraft(db, conversationId);
 }
 function deleteDraft(db, conversationId) {
@@ -344,6 +361,45 @@ function bkashCheck(text) {
   return { ok: true };
 }
 
+// Draft / order-collect: ekta product context + naam/phone/thikana-r
+// tukro theke deterministic uttor — brain-e noy. Tottho draft +
+// ager customer message + ei message — tin jayga theke miliye nao.
+// Returns result, ba null (null = ei message order-collect noy,
+// normal handling-e jao). Card kokhono pathay na — collect-er somoy
+// card abar pathalei duplicate card-er bonna hoy (live thread-e 4 bar).
+function draftCollectResult(db, conversation, prod, text) {
+  // Proshno (daam/charge/stock/jante chaoa) naam-thikana noy — draft-e na
+  // dhukiye normal uttor-e pathao; draft porer message-er jonno khola thakbe.
+  const det = parseOrderDetails(text);
+  const looksLikeQuestion = !det.phone && (isQuestionLike(text) || priceAsked(text) || stockAsked(text) || findSaveReplies(db, text).length > 0);
+  if (looksLikeQuestion) return null;
+  const hasProductRequest = findProducts(db, text).length > 0 && wantKeywords(text) &&
+    !findProducts(db, text).some(x => x.id === prod.id);
+  // Customer onno product chaile purono draft MUCHE dao — nahole draft
+  // porer message-eo hijack korbe (audit P1-5)।
+  if (hasProductRequest) { deleteDraft(db, conversation.id); return null; }
+  const merged = collectOrderDetails(db, conversation.id, text);
+  const addressOk = isCompleteAddress(merged.address);
+  const onlyPhoneMissing = merged.customer_name && merged.address && addressOk && !merged.phone;
+  saveDraft(db, conversation.id, { product_id: prod.id, ...merged, stage: onlyPhoneMissing ? 'awaiting-phone' : 'awaiting-details' });
+  if (merged.customer_name && merged.address && merged.phone && addressOk) {
+    return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
+      source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
+  }
+  // Thikana ache kintu osompurno (sudhu "Dhaka" / "Dhanmondi, Dhaka") —
+  // order confirm noy, age puro thikana chao (bari/flat + road soho).
+  if (merged.customer_name && merged.phone && merged.address && !addressOk) {
+    return { reply: 'ঠিকানাটা আরেকটু বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ (যেমন: House 12, Road 5, Dhanmondi, Dhaka)। তাহলেই অর্ডারটা কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+  }
+  // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
+  if (!merged.phone && merged.customer_name && merged.address && addressOk) {
+    return { reply: 'ফোন নম্বরটা দিলে অর্ডারটা এখনই কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+  }
+  const askText = missingDetailsText(merged);
+  if (askText) return { reply: askText, source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+  return null;
+}
+
 // --- Main agent reply. Returns {reply, source, steps, cost:0, notifyTeam} ---
 // Chobi theke product chena gele (hubhu chobi mil ba naam mil) — card +
 // bornona/daam/shipping + phone/thikana chao (4b-r eki format).
@@ -410,10 +466,74 @@ function cartPreview(settings, product, size, address) {
 // "Dhanmondi, Dhaka" dile order confirm hobe na — AI age puro thikana chaibe.
 const ADDR_DETAIL_WORDS = ['house', 'basha', 'basa', 'bari', 'road', 'rasta', 'lane', 'goli', 'sector', 'block', 'flat', 'apartment', 'holding', 'হাউস', 'বাসা', 'বাড়ি', 'রোড', 'রাস্তা', 'লেন', 'গলি', 'সেক্টর', 'ব্লক', 'ফ্ল্যাট', 'হোল্ডিং'];
 function isCompleteAddress(addr) {
+  const low = String(addr || '').toLowerCase();
+  const hasDigit = /\d/.test(low);
+  const hasDetail = ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+  const hasArea = AREA_WORDS.some(w => low.includes(w));
+  // Comma charao sampurno thikana hote pare: "Middle Badda link road
+  // Adharsha nagar Badda dhaka 1212" — kono comma nei, tobuo digit +
+  // road + elaka ache (1 Dec live bug: comma na thakay ei thikana-ke
+  // osampurno dhore order confirm hoy ni). Kintu sudhu "Dhaka" ba
+  // "Dhanmondi, Dhaka" (digit/detail nei) ekhono osampurno.
+  if (hasDigit && (hasDetail || hasArea)) return true;
   const segs = String(addr || '').split(',').map(s => s.trim()).filter(Boolean);
   if (segs.length < 2) return false;
-  const low = String(addr || '').toLowerCase();
-  return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+  return hasDigit || hasDetail;
+}
+
+// Brain-er uttor jeno kokhono order hoyeche bole mithya na bole: order
+// confirm hoy ni (kono order row toiri hoy ni) othocho uttor-e "order
+// successfully neya hoyeche" / "order confirm hoyeche" thakle seta
+// customer-er kache jete parbe na — server/agent-reply duijaygatei
+// ei regex diye dhora hoy.
+const ORDER_SUCCESS_RE = /(order\s*(ti|ta)?\s*(successfully\s*)?(neya|niyechi|neoa|confirm|complete|hoyeche|holo|kora hoyeche|korechi))|(successfully\s*neya\s*hoyeche)|(order\s*confirm\s*hoyeche)|(অর্ডার\s*(টি)?\s*(কনফার্ম|সফলভাবে|নেওয়া|হয়ে))/i;
+function claimsOrderSuccess(text) {
+  return ORDER_SUCCESS_RE.test(String(text || ''));
+}
+
+// --- Order details: draft + ei chat-er ager customer message + notun
+// message — tin jayga theke ek kore nao. Naam/phone/thikana alada alada
+// message-e ashle (live thread: naam, tarpor phone, tarpor thikana) prottek
+// message-er reply shudhu oi ek message diye bichar korle cholbe na —
+// ager message-gulo thekeo jana tottho dhorte hobe, nahole AI barbar
+// eki jinish chaite thake.
+function collectOrderDetails(db, conversationId, text) {
+  const merged = { customer_name: '', address: '', phone: '', size: '' };
+  const d = getDraft(db, conversationId);
+  if (d) {
+    merged.customer_name = d.customer_name || '';
+    merged.address = d.address || '';
+    merged.phone = d.phone || '';
+    merged.size = d.size || '';
+  }
+  // Ager customer message-gulo (purno krome): prothom jana tottho-i rakho.
+  const prev = db.prepare("SELECT text FROM messages WHERE conversation_id=? AND sender='customer' ORDER BY id ASC LIMIT 20").all(conversationId);
+  for (const m of prev) {
+    const det = parseOrderDetails(m.text || '');
+    if (!merged.customer_name && det.name) merged.customer_name = det.name;
+    if (!merged.address && det.address) merged.address = det.address;
+    if (!merged.phone && det.phone) merged.phone = det.phone;
+    if (!merged.size && det.size) merged.size = det.size;
+  }
+  const det = parseOrderDetails(text);
+  if (det.name) merged.customer_name = det.name;
+  if (det.address) merged.address = det.address;
+  if (det.phone) merged.phone = det.phone;
+  if (det.size) merged.size = det.size;
+  return merged;
+}
+// Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
+// Missing kichu na thakle null (confirm-er somoy).
+function missingDetailsText(merged) {
+  const missing = [];
+  if (!merged.customer_name) missing.push('নামটা');
+  if (!merged.address || !isCompleteAddress(merged.address)) missing.push('সম্পূর্ণ ঠিকানাটা');
+  if (!merged.phone) missing.push('ফোন নম্বরটা');
+  if (!missing.length) return null;
+  const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
+  const detailHint = merged.address && !isCompleteAddress(merged.address)
+    ? ' ঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ।' : '';
+  return `অর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।${detailHint}`;
 }
 
 // --- Brain-ke dako (ek jayga theke — small-talk + 2b, duitotei eki niyom) ---
@@ -428,30 +548,48 @@ async function tryBrainReply(db, conversation, text, ctx) {
   if (!brain.brainConfigured()) return null;
   const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific });
   if (!parsed || !parsed.reply) return null;
+  // Kata / raw JSON uttor kokhono customer-er kache jabe na (1 Dec live
+  // bug: majh-pothe kata JSON-i agent reply hisebe store hoyechilo).
+  // Truncated hole puro uttor-ta fele dao — rule fallback (draft/history
+  // theke deterministic collect) tokhon dayitto nebe.
+  if (parsed.truncated) return null;
+  const rawReply = String(parsed.reply || '').trim();
+  if (!rawReply || rawReply.startsWith('{') || rawReply.includes('"reply"')) return null;
   if (parsed.order && parsed.order.product_code) {
     const op = findProductByCode(db, parsed.order.product_code) || null;
-    const oname = String(parsed.order.name || '').trim();
-    const ophone = String(parsed.order.phone || '').replace(/[^0-9]/g, '');
-    const oaddr = String(parsed.order.address || '').trim();
+    // Brain sudhu EI message-ta dekhe order sajay — naam/phone/thikana
+    // alada message-e ashle brain-er field khali thake. Tai draft + ager
+    // customer message (history) thekeo tottho miliye nao; khali field diye
+    // jana tottho kokhono muche fela jabe na (1 Dec live bug).
+    const merged = collectOrderDetails(db, conversation.id, text);
+    const oname = String(parsed.order.name || '').trim() || merged.customer_name;
+    const ophone = (String(parsed.order.phone || '').replace(/[^0-9]/g, '') || merged.phone).replace(/[^0-9]/g, '');
+    const oaddr = String(parsed.order.address || '').trim() || merged.address;
+    const osize = String(parsed.order.size || '').trim() || merged.size;
     const phoneOk = /^01[3-9]\d{8}$/.test(ophone);
     const addrOk = brain.isCompleteAddress(oaddr);
     if (op && oname && phoneOk && addrOk) {
-      return { confirmOrder: { product_id: op.id, customer_name: oname, phone: ophone, address: oaddr, size: String(parsed.order.size || '') },
+      return { confirmOrder: { product_id: op.id, customer_name: oname, phone: ophone, address: oaddr, size: osize },
         source: 'ai-brain-order', steps: ['seen', 'typing'], cost: 0 };
     }
     if (op) {
       // Kichu missing — draft-e jomao, sudhu missing-tai chao.
-      saveDraft(db, conversation.id, { product_id: op.id, customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '', size: String(parsed.order.size || ''), stage: 'awaiting-details' });
-      const missing = [];
-      if (!oname) missing.push('নামটা');
-      if (!phoneOk) missing.push('ফোন নম্বরটা');
-      if (!oaddr || !addrOk) missing.push('সম্পূর্ণ ঠিকানাটা');
-      const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
-      const detailHint = oaddr && !addrOk ? ' ঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ।' : '';
-      return { card: op, reply: `${parsed.reply}\n\nঅর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।${detailHint}`, source: 'ai-brain-collect', steps: ['seen', 'typing'], cost: 0 };
+      saveDraft(db, conversation.id, { product_id: op.id, customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '', size: osize, stage: 'awaiting-details' });
+      const merged2 = { customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '' };
+      const askText = missingDetailsText(merged2);
+      // Brain jodi order hoyeche bole fele (kintu order adou confirm hoy
+      // ni — 1 Dec live bug), tahole brain-er kotha-ta fele diye
+      // deterministic collect text pathao — mithya confirm kokhono jabe na.
+      const reply = claimsOrderSuccess(rawReply)
+        ? askText
+        : `${rawReply}\n\n${askText}`;
+      return { card: op, reply, source: 'ai-brain-collect', steps: ['seen', 'typing'], cost: 0 };
     }
     // Product-i nei — brain-er order ignore, niche fallback (kokhono banabe na).
   }
+  // Brain order dey ni kintu uttor-e order hoyeche boleche — mithya confirm.
+  // Emon uttor fele dao, rule fallback dayitto nebe.
+  if (claimsOrderSuccess(rawReply)) return null;
   let cards = null, card = null;
   if (Array.isArray(parsed.product_codes) && parsed.product_codes.length) {
     const found = parsed.product_codes.map(c => findProductByCode(db, c)).filter(Boolean);
@@ -517,54 +655,28 @@ async function agentReply(db, conversation, text, opts = {}) {
     return clarifyAndDefer(db, conversation, customer, greet, text);
   }
 
-  // 0b) Draft cholche (postback-er por): naam + thikana -> phone chao; phone pele
-  // order confirm (server order banay, card + bill + rating pathay).
+  // 0b) Draft cholche (postback-er por) BA chobi theke product chena
+  // geche: naam + thikana -> phone chao; phone pele order confirm
+  // (server order banay, card + bill + rating pathay). Draft na thakleo,
+  // ei chat-e sesh je product niye kotha hoyeche seta + message-e
+  // naam/phone/thikana-r tukro thakle eki deterministic path-e jao —
+  // brain-e noy (1 Dec live bug: chobi-r por kono draft chilo na, tai
+  // naam/phone brain-e giye hariye jeto, ar AI barbar phone chaito).
   const draft = getDraft(db, conversation.id);
   if (draft && draft.product_id) {
     const prod = db.prepare('SELECT * FROM products WHERE id=?').get(draft.product_id);
     if (prod) {
-      // Proshno (daam/charge/stock/jante chaoa) naam-thikana noy — draft-e na
-      // dhukiye normal uttor-e pathao; draft porer message-er jonno khola thakbe.
-      const det = parseOrderDetails(text);
-      const looksLikeQuestion = !det.phone && (isQuestionLike(text) || priceAsked(text) || stockAsked(text) || findSaveReplies(db, text).length > 0);
-      if (looksLikeQuestion) { /* fall through to normal handling below */ }
-      else {
-      const hasProductRequest = findProducts(db, text).length > 0 && wantKeywords(text) &&
-        !findProducts(db, text).some(x => x.id === prod.id);
-      // Customer onno product chaile purono draft MUCHE dao — nahole draft
-      // porer message-eo hijack korbe (audit P1-5)।
-      if (hasProductRequest) deleteDraft(db, conversation.id);
-      if (!hasProductRequest) {
-        const merged = {
-          customer_name: det.name || draft.customer_name || '',
-          address: det.address || draft.address || '',
-          phone: det.phone || draft.phone || '',
-          size: det.size || draft.size || '',
-        };
-        const addressOk = isCompleteAddress(merged.address);
-        const onlyPhoneMissing = merged.customer_name && merged.address && addressOk && !merged.phone;
-        saveDraft(db, conversation.id, { ...merged, stage: onlyPhoneMissing ? 'awaiting-phone' : 'awaiting-details' });
-        if (merged.customer_name && merged.address && merged.phone && addressOk) {
-          return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
-            source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
-        }
-        // Thikana ache kintu osompurno (sudhu "Dhaka" / "Dhanmondi, Dhaka") —
-        // order confirm noy, age puro thikana chao (bari/flat + road soho).
-        if (merged.customer_name && merged.phone && merged.address && !addressOk) {
-          return { reply: 'ঠিকানাটা আরেকটু বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ (যেমন: House 12, Road 5, Dhanmondi, Dhaka)। তাহলেই অর্ডারটা কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
-        }
-        // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
-        const missing = [];
-        if (!merged.customer_name) missing.push('নামটা');
-        if (!merged.address || !addressOk) missing.push('সম্পূর্ণ ঠিকানাটা');
-        if (!merged.phone) missing.push('ফোন নম্বরটা');
-        if (missing.length === 1 && !merged.phone) {
-          return { reply: 'ফোন নম্বরটা দিলে অর্ডারটা এখনই কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
-        }
-        const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
-        return { reply: `অর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।`, source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+      const out = draftCollectResult(db, conversation, prod, text);
+      if (out) return out;
+    }
+  } else {
+    const det0 = parseOrderDetails(text);
+    if ((det0.name || det0.address || det0.phone) && !findProducts(db, text).length) {
+      const pending = lastProductInConversation(db, conversation.id);
+      if (pending) {
+        const out = draftCollectResult(db, conversation, pending, text);
+        if (out) return out;
       }
-      } // end else (not a question)
     }
   }
 
@@ -908,4 +1020,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };
+module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords, isCompleteAddress, collectOrderDetails, missingDetailsText, claimsOrderSuccess, draftCollectResult, lastProductInConversation };

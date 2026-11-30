@@ -356,7 +356,7 @@ async function handleMessagingEvent(obj, event, req) {
   // Instagram-e recipient holo IG business account id; Messenger-e page id.
   const page = db.prepare('SELECT * FROM connected_pages WHERE channel=? AND (page_id=? OR ig_id=?)')
     .get('facebook', recipientId, recipientId);
-  if (!page) return; // amader connect kora page noy — ignore
+  if (!page) { console.log('[webhook] event for unconnected page:', recipientId); return; } // amader connect kora page noy — ignore
   const cust = findOrCreateChannelCustomer(channel, senderId, channel === 'Instagram' ? 'Instagram user' : 'Messenger user');
   const conv = findOrCreateChannelConv(cust, channel);
   // Postback (button tap): payload theke text banao, tarpor eki AI path.
@@ -467,6 +467,7 @@ app.post('/webhook/facebook', async (req, res) => {
   const body = req.body || {};
   if (body.object !== 'page' && body.object !== 'instagram') return res.status(404).json({ error: 'Unknown object.' });
   res.status(200).send('EVENT_RECEIVED');
+  console.log('[webhook] facebook event:', body.object, 'entries:', (body.entry || []).length);
   for (const entry of (body.entry || [])) {
     for (const ev of (entry.messaging || [])) {
       try { await handleMessagingEvent(body.object, ev, req); } catch (e) { console.log('[webhook] event fail:', String(e && e.message || e).slice(0, 120)); }
@@ -557,11 +558,23 @@ app.post('/auth/facebook/pick', express.urlencoded({ extended: false }), async (
   const page = (pick.pages || []).find(p => String(p.id) === String(pageId));
   if (!page) return res.status(400).send(metaSetupPage('Connect hoy ni', '<h1>Connect hoy ni</h1><p>Page-ta khuje paoa jay ni।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
   oauthPicks.delete(String(pickToken));
-  await finishFacebookConnect(page, req, res);
+  try {
+    await finishFacebookConnect(page, req, res);
+  } catch (e) {
+    return res.status(500).send(metaSetupPage('Connect hoy ni', `<h1>Facebook connect hoy ni</h1><p>${escHtml(String(e && e.message || e).slice(0, 200))}</p><a class="btn" href="/app">Dashboard-e firun</a>`));
+  }
 });
 async function finishFacebookConnect(page, req, res) {
-  // App-ke page-er subscriber banao (nahole Meta message pathabe na)
-  await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
+  // App-ke page-er subscriber banao (nahole Meta message pathabe na).
+  // AGE bug chilo: result kokhono check kora hoto na — subscribe fail korleo
+  // UI-te "Real connect" dekhato, kintu Meta kono message pathato na.
+  const subRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
+  let subJson = {};
+  try { subJson = await subRes.json(); } catch (_) { subJson = {}; }
+  console.log('[channels] subscribed_apps:', JSON.stringify(subJson).slice(0, 300));
+  if (!subRes.ok || (subJson && subJson.error)) {
+    throw new Error('Page subscribe hoy ni: ' + ((subJson && subJson.error && subJson.error.message) || 'Meta-r kache subscribe kora jay ni — abar chesta korun.'));
+  }
   const ig = page.instagram_business_account || {};
   db.prepare(`INSERT INTO connected_pages (channel,page_id,page_name,page_token,ig_id,ig_username,connected_at)
     VALUES ('facebook',?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).run(
@@ -1466,6 +1479,22 @@ app.get('/api/channels/status', (req, res) => {
       ? { configured: true }
       : { configured: false, needs: ['WhatsApp Business number', 'WABA (WhatsApp Business Account)', 'Meta approval', 'Env var: WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID'] },
   });
+});
+// Asol check: Meta-r kache page-ta amader app-e subscribe ache kina.
+// (UI-te "Real connect" dekhaleo subscribe fail hole kono message asbe na.)
+app.get('/api/channels/fb-check', async (req, res) => {
+  const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  if (!fb) return res.json({ connected: false, subscribed: false, note: 'Kono Facebook page connect kora nei.' });
+  try {
+    const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(fb.page_id)}/subscribed_apps?access_token=${encodeURIComponent(fb.page_token)}`);
+    const j = await r.json();
+    if (!r.ok || (j && j.error)) return res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: false, error: (j && j.error && j.error.message) || 'Meta check kora jay ni.' });
+    const apps = (j && j.data) || [];
+    const mine = apps.some(a => String(a.id) === String(FB_APP_ID));
+    res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: mine, subscribedApps: apps.map(a => ({ id: a.id, name: a.name, subscribed_fields: a.subscribed_fields })) });
+  } catch (e) {
+    res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: false, error: String(e && e.message || e).slice(0, 200) });
+  }
 });
 app.post('/api/channels/facebook/disconnect', async (req, res) => {
   const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();

@@ -4,12 +4,14 @@
 // moto kore bujhbe. Paid API NISIDDHO — tai brain chole Gemini Developer
 // API-r FREE tier-e (Google AI Studio key, kono credit card lage na, kono
 // trial/expiry nei). Free tier-er sima (2026-11-30-e verify kora):
-//   Gemini 3.0 Flash (default): free-tier limits aistudio.google.com/
-//   rate-limit-e dekhay (thik songkha okhanei). Gemini 2.5 Flash notun
-//   key-r jonno AR NEI (1 Dec 2026: API 404 "no longer available to
-//   new users") — tai default ekhon 3.0 Flash.
-//   Gemini 2.0 Flash: ~15 RPM, 1M TPM, aro boro daily allowance
-//   Gemini 2.5 Flash-Lite: ~30 RPM, 1,500 req/day
+//   Default model: 'gemini-flash-latest' alias — Google nijei etake
+//   bortoman Flash model-e point kore. Model-er naam ghono ghono bodlay
+//   (1 Dec 2026: 2.5 Flash notun key-te 404 "no longer available";
+//   Google-er bola 3.0 Flash v1beta-te NEI — "not found for API
+//   version v1beta"). Tai 404 hole brain nijei Google-er kachhe model-er
+//   list cheye (ListModels) kaj kore emon Flash model beche niye abar
+//   chesta kore — haat-e model-er naam guess korte hoy na. Free-tier
+//   limit aistudio.google.com/rate-limit-e dekhay.
 // Groq free tier (30 RPM / 1,000 req/day) sudhu TEXT — chobi/voice pare na.
 // OpenRouter :free sudhu 50 req/day — shop-er jonno kom. Hugging Face
 // Inference API-r free tier 2026-er sharot thekei NEI (free account-e
@@ -22,9 +24,9 @@
 // Key kokhono code/chat/repo-te thakbe na — sudhu env var GEMINI_API_KEY
 // (Render env var-e bosate hobe). Key na thakle brain chup — rule branches-i
 // cholbe (fallback). 429/quota/down holeo brain null fire — rule fallback.
-// Model env var GEMINI_MODEL (default gemini-3.0-flash), base URL env var
+// Model env var GEMINI_MODEL (default gemini-flash-latest), base URL env var
 // GEMINI_API_BASE (default Google; test-e local mock server-e point kora jay).
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.0-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 const API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
 const API_KEY = process.env.GEMINI_API_KEY || '';
 
@@ -75,8 +77,32 @@ Reply ONLY as JSON, no other text:
 }
 
 // --- Gemini generateContent call (text / vision / audio — eki endpoint) ---
-async function callGemini(systemPrompt, parts) {
-  const url = `${API_BASE}/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(API_KEY)}`;
+// Model-er naam Google ghono ghono retire kore (2.5 Flash, tarpor 3.0 Flash
+// — duitai notun key-te 404). Tai 404 hole brain ListModels-e Google-er
+// kachhe jante chay kon model kaj kore, sekhan theke Flash beche niye
+// ekbar abar chesta kore, ar mone rakhe — porer call-e sarasari setai.
+let ACTIVE_MODEL = MODEL;
+async function discoverModel() {
+  try {
+    const r = await fetch(`${API_BASE}/v1beta/models?key=${encodeURIComponent(API_KEY)}&pageSize=100`, { signal: AbortSignal.timeout(10000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(j.models)) return null;
+    const usable = j.models
+      .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map(m => String(m.name || '').replace(/^models\//, ''))
+      .filter(n => /flash/i.test(n) && !/image|tts|audio|video|embed|preview/i.test(n));
+    // Versioned stable flash (gemini-3.8-flash) age — version boro-ta age.
+    const versioned = usable.filter(n => /^gemini-\d+\.\d+-flash$/.test(n))
+      .sort((a, b) => {
+        const pa = a.match(/(\d+)\.(\d+)/), pb = b.match(/(\d+)\.(\d+)/);
+        return (+pb[1] - +pa[1]) || (+pb[2] - +pa[2]);
+      });
+    const lite = usable.filter(n => /^gemini-\d+\.\d+-flash-lite$/.test(n));
+    return versioned[0] || lite[0] || (usable.includes('gemini-flash-latest') ? 'gemini-flash-latest' : usable[0] || null);
+  } catch (_) { return null; }
+}
+async function callGeminiOnce(systemPrompt, parts, model) {
+  const url = `${API_BASE}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(API_KEY)}`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
@@ -106,6 +132,15 @@ async function callGemini(systemPrompt, parts) {
   } finally {
     clearTimeout(timer);
   }
+}
+async function callGemini(systemPrompt, parts) {
+  const first = await callGeminiOnce(systemPrompt, parts, ACTIVE_MODEL);
+  if (first.ok || first.status !== 404) return first;
+  const alt = await discoverModel();
+  if (!alt || alt === ACTIVE_MODEL) return first;
+  console.log('[brain] model 404 — switching to discovered model:', alt);
+  ACTIVE_MODEL = alt;
+  return callGeminiOnce(systemPrompt, parts, alt);
 }
 
 // LLM-er uttor theke JSON ber koro (code fence thakleo). Parse na hole

@@ -47,7 +47,7 @@ function initDb() {
     stars INTEGER, text TEXT DEFAULT '', is_page_review INTEGER DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE, customer_id INTEGER,
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE, short_code TEXT DEFAULT '', customer_id INTEGER,
     product_id INTEGER, quantity INTEGER DEFAULT 1, total INTEGER, customer_name TEXT,
     phone TEXT, address TEXT, size TEXT DEFAULT '', status TEXT DEFAULT 'Pending', courier TEXT DEFAULT '',
     tracking_link TEXT DEFAULT '', note TEXT DEFAULT '', coupon_code TEXT DEFAULT '',
@@ -147,6 +147,8 @@ function initDb() {
    ['deleted', 'INTEGER DEFAULT 0'], ['edited_in_panel', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE products ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
   });
+  // Orders: short_code — tracking link /o/XXXXXXX (AiPraktor-er /o/7Q4YgSc2-er moto).
+  try { db.exec(`ALTER TABLE orders ADD COLUMN short_code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").
   try { db.exec(`ALTER TABLE products ADD COLUMN code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: source — 'demo' (seed/website) na 'catalog' (Facebook page catalog sync).
@@ -199,7 +201,28 @@ function initDb() {
     try { seed(db); db.exec('COMMIT'); }
     catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} throw e; }
   }
+  // Short-code backfill: purono order-eo /o/ link thakbe; track.example
+  // placeholder thakle nijer order page-er link-e bodle dao.
+  for (const row of db.prepare("SELECT id FROM orders WHERE short_code IS NULL OR short_code=''").all()) {
+    const code = makeShortCode(db);
+    db.prepare('UPDATE orders SET short_code=? WHERE id=?').run(code, row.id);
+  }
+  for (const row of db.prepare("SELECT id, short_code FROM orders WHERE tracking_link LIKE 'https://track.example/%'").all()) {
+    db.prepare('UPDATE orders SET tracking_link=? WHERE id=?').run('/o/' + (row.short_code || ''), row.id);
+  }
   return db;
+}
+
+// Tracking short code — 7 okkhor, unambiguous (0/O/1/I/L bad).
+function makeShortCode(db) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let code = '';
+    for (let i = 0; i < 7; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    const hit = db.prepare('SELECT id FROM orders WHERE short_code=?').get(code);
+    if (!hit) return code;
+  }
+  return 'X' + Date.now().toString(36).toUpperCase().slice(-6);
 }
 
 function seed(db) {
@@ -443,4 +466,4 @@ function seed(db) {
   rv.run(10, 2, 5, 'Hijab-gulo soft ar rong thik motoi. Abar kinbo inshaAllah.', 1, '2026-11-29 05:30:00');
 }
 
-module.exports = { initDb };
+module.exports = { initDb, makeShortCode };

@@ -392,6 +392,23 @@ body[data-theme="dark"] .risk-box{color:#FCA5A5}
   .first-visit{bottom:140px}
 }
 
+/* ---------- Orders table as stacked cards on phones (<=640px) ---------- */
+/* Desktop table untouched: thead + 7 columns stay as-is above 640px. */
+@media (max-width:640px){
+  #orderList .orders-table thead{display:none}
+  #orderList .orders-table,
+  #orderList .orders-table tbody,
+  #orderList .orders-table tr,
+  #orderList .orders-table td{display:block;width:100%}
+  #orderList .orders-table tr{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px 14px 10px;margin-bottom:12px;box-shadow:var(--shadow)}
+  #orderList .orders-table td{padding:8px 0;border-bottom:1px solid var(--border);text-align:left}
+  #orderList .orders-table td:last-child{border-bottom:none}
+  #orderList .orders-table td::before{content:attr(data-label);display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+  #orderList .orders-table td.order-actions::before{display:none}
+  #orderList .orders-table td.order-actions{padding-top:10px}
+  #orderList .orders-table td.order-actions .btn{width:100%}
+}
+
 /* ---------- Real-inbox reskin (1:44 PM screenshot) + Notifications/Channels ---------- */
 .banner-cream{background:#FFFBEB;border-color:#FDE68A;color:#78350F}
 .inbox-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}

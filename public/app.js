@@ -1836,18 +1836,17 @@ function renderOrderList() {
       : emptyState('📦', 'No orders yet', 'Orders taken by the AI, the site or your team will appear here.');
     return;
   }
-  box.innerHTML = `<table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>` +
+  box.innerHTML = `<table class="orders-table"><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>` +
     list.map(o => {
       const p = productById(o.product_id);
-      const statusTxt = orderStatusLabel(o.status) + (o.custom_status ? ' · ' + esc(o.custom_status) : '');
       return `<tr>
-        <td><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' 🚩' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
-        <td>${esc(o.customer_name || '')}<br><span class="small muted">${esc(o.phone || '')}</span></td>
-        <td>${p ? esc(p.name) : '[bracket]'} × ${o.quantity || 1}</td>
-        <td class="money">${fmtMoney(o.total)}</td>
-        <td>${statusBadge(o.status)}<br><span class="small muted">${statusTxt}</span></td>
-        <td class="small">${fmtDate(o.created_at)}</td>
-        <td><button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></td>
+        <td data-label="Order"><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' 🚩' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
+        <td data-label="Customer">${esc(o.customer_name || '')}<br><span class="small muted">${esc(o.phone || '')}</span></td>
+        <td data-label="Product">${p ? esc(p.name) : '[bracket]'} × ${o.quantity || 1}</td>
+        <td data-label="Total" class="money">${fmtMoney(o.total)}</td>
+        <td data-label="Status">${statusBadge(o.status)}${o.custom_status ? '<br><span class="small muted">' + esc(o.custom_status) + '</span>' : ''}</td>
+        <td data-label="Date" class="small">${fmtDate(o.created_at)}</td>
+        <td class="order-actions"><button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></td>
       </tr>`;
     }).join('') + '</tbody></table>';
   $$('[data-order]', box).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.order))));

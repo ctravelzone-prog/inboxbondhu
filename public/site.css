@@ -330,4 +330,10 @@ textarea{min-height:84px;resize:vertical}
   .header-cta .btn-outline{display:none}
   .phone{width:290px}
   .phone-screen{height:560px}
+  /* Hero floating chips: keep them inside the viewport on phones.
+     f2 used to sit flush at the wrap's right edge (right:0), so at ~500px it
+     touched the viewport edge and slid under the fixed help button. */
+  .phone-float.f2{right:12px;top:46%;max-width:calc(100% - 24px)}
+  .phone-float.f3{left:0}
+  .help-fab{width:48px;height:48px;font-size:22px;right:14px;bottom:14px}
 }

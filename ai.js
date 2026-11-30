@@ -91,22 +91,59 @@ function saveDraft(db, conversationId, fields) {
 function deleteDraft(db, conversationId) {
   db.prepare('DELETE FROM order_drafts WHERE conversation_id=?').run(conversationId);
 }
-// Customer-er deoa text theke naam / thikana / phone ber koro (burst: "MD Siam |
-// middle badda, ... dhaka 1212" — prothom-ta naam, porer-ta thikana).
+// Customer-er deoa text theke naam / thikana / phone ber koro.
+// Real message-er rokom: ek message-ei naam+phone+thikana thakte pare — label
+// soho ("নাম: Nusrat Jahan, ঠিকানা: House 12, ..., ফোন: 01..." / "Name: ...,
+// Address: ...") ba label chara ("Nusrat Jahan, House 12, Road 5, Dhanmondi,
+// Dhaka"), abar burst ("MD Siam | middle badda, ... dhaka 1212" — prothom-ta
+// naam, porer-ta thikana). Ager code sudhu '|' diye vag korto — comma diye
+// jora message-e naam kokhono ber hoto na, tai order-collect loop-e atke jeto.
 const AREA_WORDS = ['dhaka', 'badda', 'mirpur', 'uttara', 'banani', 'dhanmondi', 'chittagong', 'sylhet', 'khulna', 'rajshahi', 'barisal', 'rangpur', 'mymensingh', 'cumilla', 'gazipur', 'narayanganj', 'basa', 'basha', 'road', 'house', 'flat', 'sector', 'nagar', 'bazar', 'thana', 'zilla', 'goli', 'lane', 'block'];
+const ACK_WORDS = new Set(['ok', 'okay', 'accha', 'achha', 'thik', 'thik ache', 'ha', 'haan', 'haa', 'yes', 'ji', 'hmm', 'dhonnobad', 'thanks', 'thank you', 'shukriya']);
+const NAME_LABEL = 'আমার\\s+নাম|amar\\s+naam|my\\s+name\\s+is|নাম|name';
+const ADDR_LABEL = 'আমার\\s+ঠিকানা|amar\\s+thikana|my\\s+address\\s+is|ঠিকানা|thikana|address';
+const PHONE_LABEL = 'ফোন(?:\\s+নম্বর)?|phone(?:\\s+number)?|মোবাইল|mobile';
 function parseOrderDetails(text) {
   const joined = String(text || '');
   const phone = (joined.match(/01[3-9]\d{8}/) || [null])[0];
+  // Ack-only message ("ok", "accha") — naam/thikana noy.
+  if (ACK_WORDS.has(normalize(joined))) return { name: '', address: '', phone };
   let name = '', address = '';
-  joined.split('|').map(s => s.trim()).filter(Boolean).forEach(seg => {
-    const clean = seg.replace(/01[3-9]\d{8}/g, '').replace(/[,\s]+/g, ' ').trim();
+  let rest = joined;
+
+  // --- Pass 1: label diye lekha value (Bangla + English, colon thakuk ba na) ---
+  // naam: "নাম: X" / "Name: X" / "আমার নাম X" — porer label/comma/pipe-e thambe.
+  const nm = rest.match(new RegExp(`(?:^|[,\\s|])(?:${NAME_LABEL})\\s*[:：]?\\s*([A-Za-z\\u0980-\\u09FF.]+(?:\\s+[A-Za-z\\u0980-\\u09FF.]+){0,3}?)(?=\\s*(?:,|\\||ঠিকানা|thikana|address|ফোন|phone|মোবাইল|mobile|$))`, 'i'));
+  if (nm) { name = nm[1].replace(/[.,\s]+$/g, '').trim(); rest = rest.replace(nm[0], ' '); }
+  // thikana: "ঠিকানা: X" / "Address: X" — vitore comma thakte pare, porer label porjonto.
+  // (JS-er \b ASCII-only — Bangla label-er pore kaj kore na, tai label-er pore
+  // whitespace/colon/comma/end diye thamte hoy.)
+  const am = rest.match(new RegExp(`(?:^|[,\\s|])(?:${ADDR_LABEL})\\s*[:：]?\\s*(.+?)(?=\\s*(?:${PHONE_LABEL}|নাম|name)(?:\\s|[:：,|]|$)|$)`, 'is'));
+  if (am) { address = am[1].replace(/[\s,|]+$/g, '').trim(); rest = rest.replace(am[0], ' '); }
+
+  // --- Pass 2: baki tukro (',' ba '|' diye vag) — purono heuristic ---
+  rest = rest.replace(/01[3-9]\d{8}/g, ' ');
+  rest.split(/[|,]/).map(s => s.trim()).filter(Boolean).forEach(seg => {
+    const clean = seg.replace(/\s+/g, ' ').trim();
     if (!clean) return;
     const low = clean.toLowerCase();
+    if (ACK_WORDS.has(low)) return;
+    // Tukro-r surute label thakle (pass 1-e dhora pore ni) — label sorao.
+    const nl = clean.match(new RegExp(`^(?:${NAME_LABEL})\\s*[:：]?\\s*(.+)$`, 'i'));
+    if (nl) {
+      const v = nl[1].trim(), vLow = v.toLowerCase();
+      if (!/\d/.test(v) && !AREA_WORDS.some(w => vLow.includes(w)) && v.split(' ').length <= 4 && !name) { name = v; return; }
+      if (!address) address = v; else if (!address.includes(v)) address += ', ' + v;
+      return;
+    }
+    const al = clean.match(new RegExp(`^(?:${ADDR_LABEL})\\s*[:：]?\\s*(.+)$`, 'i'));
+    if (al) { const v = al[1].trim(); if (!address) address = v; else if (!address.includes(v)) address += ', ' + v; return; }
+    if (new RegExp(`^(?:${PHONE_LABEL})\\s*[:：]?\\s*$`, 'i').test(clean)) return;
     const hasDigit = /\d/.test(clean);
     const hasArea = AREA_WORDS.some(w => low.includes(w));
     if (!hasDigit && !hasArea && clean.split(' ').length <= 4 && !name) name = clean;
     else if (!address) address = clean;
-    else address += ', ' + clean;
+    else if (!address.includes(clean)) address += ', ' + clean;
   });
   return { name, address, phone };
 }
@@ -248,23 +285,22 @@ function agentReply(db, conversation, text, opts = {}) {
           address: det.address || draft.address || '',
           phone: det.phone || draft.phone || '',
         };
+        const onlyPhoneMissing = merged.customer_name && merged.address && !merged.phone;
+        saveDraft(db, conversation.id, { ...merged, stage: onlyPhoneMissing ? 'awaiting-phone' : 'awaiting-details' });
         if (merged.customer_name && merged.address && merged.phone) {
           return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address },
             source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
         }
-        if (merged.customer_name && merged.address) {
-          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-phone' });
+        // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
+        const missing = [];
+        if (!merged.customer_name) missing.push('নামটা');
+        if (!merged.address) missing.push('সম্পূর্ণ ঠিকানাটা');
+        if (!merged.phone) missing.push('ফোন নম্বরটা');
+        if (missing.length === 1 && !merged.phone) {
           return { reply: 'ফোন নম্বরটা দিলে অর্ডারটা এখনই কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
         }
-        if (merged.phone && (!merged.customer_name || !merged.address)) {
-          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-details' });
-          return { reply: 'অর্ডারটা কনফার্ম করতে আপনার নাম আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
-        }
-        if (merged.customer_name || merged.address) {
-          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-details' });
-          return { reply: 'অর্ডারটা কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
-        }
-        return { reply: 'অর্ডারটা কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+        const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
+        return { reply: `অর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।`, source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
       }
       } // end else (not a question)
     }

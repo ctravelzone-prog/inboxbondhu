@@ -327,14 +327,14 @@ function seed(db) {
     ['IB-1001',1,1,1,2320,'Rahim Uddin','01711111111','Mirpur 10, Dhaka','Delivered','Steadfast','https://track.example/IB-1001','','',0,70,'2026-11-27 10:30:00'],
     ['IB-1002',2,3,1,1520,'Farzana Rahman','01722222222','Basa 14, Road 7, Dhanmondi, Dhaka','In Transit','Pathao','https://track.example/IB-1002','','',0,70,'2026-11-30 10:10:00'],
     ['IB-1003',5,5,1,1220,'Sakib Ahmed','01755555555','Uttara, Dhaka','In Transit','Steadfast','https://track.example/IB-1003','','',0,70,'2026-11-29 08:00:00'],
-    ['IB-1004',4,2,1,2970,'Nusrat Jahan','01744444444','Chittagong','Ready to Ship','Pathao','','','',0,120,'2026-11-30 09:20:00'],
+    ['IB-1004',4,2,1,2950,'Nusrat Jahan','01744444444','Chittagong','Ready to Ship','Pathao','','','',0,100,'2026-11-30 09:20:00'],
     ['IB-1005',6,1,1,2250,'Ayesha Siddika','01766666666','Banani, Dhaka','Approved','','','','WELCOME10',225,0,'2026-11-30 11:50:00'],
     ['IB-1006',1,4,2,1370,'Rahim Uddin','01711111111','Mirpur 10, Dhaka','Processing','','','','',0,70,'2026-11-29 07:30:00'],
-    ['IB-1007',8,3,1,1570,'Tania Akter','01788888888','Sylhet','Pending','','','','',0,120,'2026-11-30 11:56:00'],
-    ['IB-1008',3,7,1,3070,'Karim Hossain','01733333333','Khulna','On Hold','','','Customer daam shune chup — follow-up baki','',0,120,'2026-11-29 06:45:00'],
+    ['IB-1007',8,3,1,1550,'Tania Akter','01788888888','Sylhet','Pending','','','','',0,100,'2026-11-30 11:56:00'],
+    ['IB-1008',3,7,1,3050,'Karim Hossain','01733333333','Khulna','On Hold','','','Customer daam shune chup — follow-up baki','',0,100,'2026-11-29 06:45:00'],
     ['IB-1009',7,10,1,2470,'Mizanur Rahman','01777777777','Rajshahi','Processing','','Ragi customer — ticket khula','','',0,70,'2026-11-30 02:15:00'],
     ['IB-1010',2,9,2,1170,'Farzana Rahman','01722222222','Dhanmondi, Dhaka','Delivered','Steadfast','https://track.example/IB-1010','','FREEDEL',0,0,'2026-11-28 04:00:00'],
-    ['IB-1011',4,8,1,2070,'Nusrat Jahan','01744444444','Chittagong','Pending','','','','FLAT100',100,120,'2026-11-30 09:25:00'],
+    ['IB-1011',4,8,1,2050,'Nusrat Jahan','01744444444','Chittagong','Pending','','','','FLAT100',100,100,'2026-11-30 09:25:00'],
     ['IB-1012',5,6,1,1870,'Sakib Ahmed','01755555555','Uttara, Dhaka','Approved','','','Return risk — phone record check kora hoyeche','',0,70,'2026-11-29 08:05:00'],
   ];
   orders.forEach(r => o.run(...r));

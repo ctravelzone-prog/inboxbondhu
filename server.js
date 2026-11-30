@@ -617,7 +617,7 @@ async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {})
   }
   if (item.kind === 'rating') {
     // Meta-r Customer Feedback template — Messenger-er vitorei native rating
-    // sheet khole (AiPraktor-er moto: 5 star + comment, "Your response will
+    // sheet khole (5 star + comment, "Your response will
     // be sent directly to [page] and Facebook"): customer-er uttor-ta
     // Facebook-e Page review hisebe jay, AR webhook-e messaging_feedback
     // hoye amader kacheo ashe — ek kaje 2 kaj. business_privacy: amader
@@ -1580,7 +1580,7 @@ async function runAgentReply(conv, texts, opts = {}) {
     const { order, calc } = created;
     const bill = billPayload(order, calc.product);
     addMessage(conv.id, 'agent', 'product-card', calc.product.name, calc.product.id);
-    // Tracking link (alada message, bill image-er age — AiPraktor-er moto):
+    // Tracking link (alada message, bill image-er age):
     // "অর্ডারের বিস্তারিত ও বর্তমান অবস্থা দেখুন: /o/XXXXXXX".
     const host = (opts && opts.host) || '';
     let trackingText = '';
@@ -2963,7 +2963,7 @@ app.get('/api/analytics', (req, res) => {
 });
 
 // ---------- public order-status page (live order page link) ----------
-// Short tracking link — /o/XXXXXXX (AiPraktor-er /o/7Q4YgSc2-er moto):
+// Short tracking link — /o/XXXXXXX (7 okkhor-er short link):
 // order-er live status page-e niye jay (short code na mille order number-eo khole).
 app.get('/o/:code', (req, res) => {
   const code = String(req.params.code || '').trim();

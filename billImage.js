@@ -1,4 +1,4 @@
-// Bill image — Messenger-e pathano designed bill (AiPraktor-er bill image-er moto):
+// Bill image — Messenger-e pathano designed bill:
 // page-er logo + naam, ORDER #, status progress, deliver-to, item, totals,
 // "Thank you for shopping", "Powered by AI Inbox Flow". SVG -> sharp -> PNG.
 // Best-effort: sharp na thakle ba kichu fail korle null fire (tokhon text bill jabe).

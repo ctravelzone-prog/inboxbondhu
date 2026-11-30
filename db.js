@@ -169,7 +169,7 @@ function initDb() {
    ['deleted', 'INTEGER DEFAULT 0'], ['edited_in_panel', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE products ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
   });
-  // Orders: short_code — tracking link /o/XXXXXXX (AiPraktor-er /o/7Q4YgSc2-er moto).
+  // Orders: short_code — tracking link /o/XXXXXXX (7 okkhor-er short link).
   try { db.exec(`ALTER TABLE orders ADD COLUMN short_code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").
   try { db.exec(`ALTER TABLE products ADD COLUMN code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }

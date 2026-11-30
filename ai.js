@@ -316,6 +316,17 @@ function cartPreview(settings, product, size, address) {
     text: `🛒 Order summary:\n• ${product.name}${sizePart} — ৳${subtotal}\n🚚 Delivery${address ? ' (' + address + ')' : ''}: ${delPart}${delivery === 0 && threshold > 0 ? ` (৳${threshold}+ order-e Free)` : ''}\n💰 Total: ${totalPart} (Cash on delivery)` };
 }
 
+// Thikana sompurno kina — courier-e pathate hole shudhu sohor/er naam
+// jothesto noy: bari/flat/road-er ullekh thakte hobe. "Dhaka" ba
+// "Dhanmondi, Dhaka" dile order confirm hobe na — AI age puro thikana chaibe.
+const ADDR_DETAIL_WORDS = ['house', 'basha', 'basa', 'bari', 'road', 'rasta', 'lane', 'goli', 'sector', 'block', 'flat', 'apartment', 'holding', 'হাউস', 'বাসা', 'বাড়ি', 'রোড', 'রাস্তা', 'লেন', 'গলি', 'সেক্টর', 'ব্লক', 'ফ্ল্যাট', 'হোল্ডিং'];
+function isCompleteAddress(addr) {
+  const segs = String(addr || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (segs.length < 2) return false;
+  const low = String(addr || '').toLowerCase();
+  return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+}
+
 function agentReply(db, conversation, text, opts = {}) {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
@@ -380,16 +391,22 @@ function agentReply(db, conversation, text, opts = {}) {
           phone: det.phone || draft.phone || '',
           size: det.size || draft.size || '',
         };
-        const onlyPhoneMissing = merged.customer_name && merged.address && !merged.phone;
+        const addressOk = isCompleteAddress(merged.address);
+        const onlyPhoneMissing = merged.customer_name && merged.address && addressOk && !merged.phone;
         saveDraft(db, conversation.id, { ...merged, stage: onlyPhoneMissing ? 'awaiting-phone' : 'awaiting-details' });
-        if (merged.customer_name && merged.address && merged.phone) {
+        if (merged.customer_name && merged.address && merged.phone && addressOk) {
           return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
             source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
+        }
+        // Thikana ache kintu osompurno (sudhu "Dhaka" / "Dhanmondi, Dhaka") —
+        // order confirm noy, age puro thikana chao (bari/flat + road soho).
+        if (merged.customer_name && merged.phone && merged.address && !addressOk) {
+          return { reply: 'ঠিকানাটা আরেকটু বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ (যেমন: House 12, Road 5, Dhanmondi, Dhaka)। তাহলেই অর্ডারটা কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
         }
         // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
         const missing = [];
         if (!merged.customer_name) missing.push('নামটা');
-        if (!merged.address) missing.push('সম্পূর্ণ ঠিকানাটা');
+        if (!merged.address || !addressOk) missing.push('সম্পূর্ণ ঠিকানাটা');
         if (!merged.phone) missing.push('ফোন নম্বরটা');
         if (missing.length === 1 && !merged.phone) {
           return { reply: 'ফোন নম্বরটা দিলে অর্ডারটা এখনই কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
@@ -419,7 +436,8 @@ function agentReply(db, conversation, text, opts = {}) {
         phone: det.phone || (existing && existing.phone) || '',
         size: det.size || (existing && existing.size) || '',
       };
-      const complete = merged.customer_name && merged.address && merged.phone;
+      const addressOk = isCompleteAddress(merged.address);
+      const complete = merged.customer_name && merged.address && merged.phone && addressOk;
       saveDraft(db, conversation.id, { ...merged, stage: complete ? 'awaiting-confirm' : 'awaiting-details' });
       if (complete) {
         return { confirmOrder: { product_id: p.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
@@ -429,9 +447,10 @@ function agentReply(db, conversation, text, opts = {}) {
       const missing = [];
       if (!merged.customer_name) missing.push('নামটা');
       if (!merged.phone) missing.push('ফোন নম্বরটা');
-      if (!merged.address) missing.push('সম্পূর্ণ ঠিকানাটা');
+      if (!merged.address || !addressOk) missing.push('সম্পূর্ণ ঠিকানাটা');
       const ask = `অর্ডারটা কনফার্ম করতে আপনার ${missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1')} দিন।`;
-      return { card: p, reply: `${cp.text}\n\n${ask}`, source: 'order-intent', steps: ['seen', 'typing'], cost: 0 };
+      const detailHint = merged.address && !addressOk ? '\nঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ (যেমন: House 12, Road 5, Dhanmondi, Dhaka)।' : '';
+      return { card: p, reply: `${cp.text}\n\n${ask}${detailHint}`, source: 'order-intent', steps: ['seen', 'typing'], cost: 0 };
     }
     // Product-er naam milche na — kokhono banano product dhoro na.
     return clarifyAndDefer(db, conversation, customer, greet, text);

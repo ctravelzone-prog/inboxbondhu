@@ -83,7 +83,11 @@ const outbox = () => {
   await sleep(1500);
   console.log('webhook statuses:', await sendWebhook('Red Panjabi order korte chai, size L. Delivery address Dhaka.'));
   await sleep(2500);
-  console.log('webhook statuses:', await sendWebhook('Amar naam Siam, phone 01712345678, thikana Dhanmondi, Dhaka'));
+  // Osompurno thikana ("Dhaka" sudhu) — order confirm hobe na, AI age puro
+  // thikana chaibe; tarpor puro thikana dilei confirm hobe (stepwise merge).
+  console.log('webhook statuses:', await sendWebhook('Amar naam Siam, phone 01712345678, thikana Dhaka'));
+  await sleep(2500);
+  console.log('webhook statuses:', await sendWebhook('House 12, Road 5, Dhanmondi, Dhaka'));
   await sleep(12000);
   // Postback tap ("এটি নিতে চাই" button on a carousel card) — 30 Nov 10:32 PM-e
   // ei tap-er reply dashboard-e toiri hoyeo Messenger-e jay ni. Tap Light
@@ -107,6 +111,10 @@ const outbox = () => {
   check('size ki alone does NOT return size chart', !texts.some(t => /Size chart/.test(t)));
   check('lal panjabi -> single Red Handloom card (not full list)', templates.some(t => JSON.stringify(t).includes('Red Handloom')) && !texts.some(t => /Light Olive.*Beige.*Dark Brown/s.test(t)));
   check('order confirm IB-1013 sent', texts.some(t => /অর্ডার IB-1013 কনফার্ম হয়েছে/.test(t)));
+  check('incomplete address "Dhaka" -> asks for full address (house/road)', texts.some(t => /ঠিকানাটা আরেকটু বিস্তারিত দিন/.test(t)));
+  const askIdx = texts.findIndex(t => /ঠিকানাটা আরেকটু বিস্তারিত দিন/.test(t));
+  const confirmIdx = texts.findIndex(t => /অর্ডার IB-1013 কনফার্ম হয়েছে/.test(t));
+  check('order confirms ONLY after full address given', askIdx >= 0 && confirmIdx > askIdx, 'askIdx=' + askIdx + ' confirmIdx=' + confirmIdx);
   check('bill sent as IMAGE attachment', images.length >= 1, JSON.stringify(images.map(i => i.message.attachment.payload.url)));
   check('tracking text with /o/ short link', texts.some(t => /অর্ডারের বিস্তারিত ও বর্তমান অবস্থা দেখুন/.test(t) && /\/o\/[A-Z0-9]{7}/.test(t)));
   const ratingMsg = bodies.find(b => b.message && b.message.attachment && b.message.attachment.payload && b.message.attachment.payload.template_type === 'customer_feedback');

@@ -1,0 +1,16 @@
+# Render blueprint — InboxBondhu preview (free plan, no card needed).
+# NOTE: Render free tier has an ephemeral filesystem, so data/inboxbondhu.db
+# (SQLite) resets on redeploy/restart. db.js auto-seeds demo data on boot
+# when the users table is empty, so the app always comes back with the
+# demo shop — but real user data will NOT persist. For permanent data,
+# use a paid Render disk or a managed Postgres later.
+services:
+  - type: web
+    name: inboxbondhu
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production

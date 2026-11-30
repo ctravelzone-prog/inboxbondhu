@@ -1,5 +1,9 @@
 /* Frontend stylesheet — vanilla CSS, no build step.
    Design: dark sidebar, light content, ONE accent everywhere. */
+/* FIX 30 Nov: [hidden] must beat display:flex/grid rules — otherwise the
+   empty modal AND the app shell both show on the login screen, and the
+   modal ✕ can never dismiss it (display:flex overrides hidden). */
+[hidden]{display:none !important}
 :root{
   --accent:#6d28d9;
   --accent-dark:#5b21b6;

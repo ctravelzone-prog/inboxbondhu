@@ -97,7 +97,11 @@ const outbox = () => {
   // "Ar kono product nei?" (30 Nov 11:56 PM) — age clarify-defer-e jeto
   // ("টিমের কাছে কনফার্ম করে..."), ekhon sob product-er carousel ashar kotha.
   console.log('webhook statuses:', await sendWebhook('apnader ar kono product nei?'));
-  await sleep(3000);
+  // Webhook route 200 age pathay, handler pore chole — sesh webhook-er
+  // send-gulo (text + carousel + followUp) log-e aste ektu somoy lage,
+  // tai 3s noy, 6s opekkha (nahole outbox pore 3 ta check-e fail dekhay,
+  // jodio code thik-i kaaj koreche — 00:24-er run-e tai hoyechilo)।
+  await sleep(6000);
   const box = outbox();
   console.log('outbox entries:', box.length);
   const bodies = box.map(e => { try { return JSON.parse(e.body); } catch (_) { return {}; } }).filter(b => b && typeof b === 'object');

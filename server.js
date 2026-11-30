@@ -471,7 +471,16 @@ async function handleMessagingEvent(obj, event, req) {
   // Ekta item-er send fail/throw korleo baki-gulo jabe — age ekta send-e
   // throw hole loop theme jeto (10:32 PM-e card-e atke gele text-o jeto na)।
   const sendAll = async (items) => {
+    // Meta-r spam filter-e ekbare onek send gele temporary restriction
+    // (code 10 / subcode 1893063) ashte pare — 10:32 PM + 11:56 PM-e
+    // duibar-i hoyeche। Tai prottek send-er majhe 700ms gap — manush-er
+    // moto aste aste jay, ek second-e 6 ta call jay na। Test mode-e gap
+    // choto (50ms), jate test slow na hoy।
+    const gapMs = process.env.IB_TEST_MODE ? 50 : 700;
+    let first = true;
     for (const item of items) {
+      if (!first) await new Promise(r => setTimeout(r, gapMs));
+      first = false;
       try { await sendItemToMessenger(senderId, page.page_token, item, req); }
       catch (e) { console.log('[webhook] send fail:', item.kind, String(e && e.message || e).slice(0, 120)); }
     }

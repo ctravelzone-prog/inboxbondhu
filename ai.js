@@ -35,11 +35,21 @@ function findSaveReplies(db, text) {
   const rows = db.prepare('SELECT * FROM saved_replies').all();
   const matched = [];
   for (const r of rows) {
-    const triggers = r.trigger_text.split('|').map(t => normalize(t)).filter(Boolean);
-    for (const trig of triggers) {
+    const variants = String(r.trigger_text || '').split('|').filter(Boolean);
+    for (const rawTrig of variants) {
+      const origWords = rawTrig.trim().split(/\s+/).filter(Boolean).length;
+      const trig = normalize(rawTrig);
       if (!trig) continue;
-      // exact trigger phrase OR all trigger words present
+      // Multi-word trigger normalize-e 1 shobde neme gele ("size ki" -> "size",
+      // "ki" filler bole muche jay) — seta diye jekono message milto ("size L"
+      // thaklei size-chart reply jite jeto). Emon variant sudhu puro message
+      // oi ek shobdo holei milbe.
       const trigWords = trig.split(' ').filter(Boolean);
+      if (origWords > 1 && trigWords.length < 2) {
+        if (norm === trig) { matched.push(r); break; }
+        continue;
+      }
+      // exact trigger phrase OR all trigger words present
       const allWords = trigWords.length > 0 && trigWords.every(w => norm.includes(w));
       if (norm === trig || norm.includes(trig) || allWords) { matched.push(r); break; }
     }
@@ -75,16 +85,17 @@ function getDraft(db, conversationId) {
   return db.prepare('SELECT * FROM order_drafts WHERE conversation_id=?').get(conversationId) || null;
 }
 function saveDraft(db, conversationId, fields) {
-  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,stage)
-    VALUES (?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
+  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
     product_id=excluded.product_id, customer_name=excluded.customer_name,
-    address=excluded.address, phone=excluded.phone, stage=excluded.stage`);
+    address=excluded.address, phone=excluded.phone, size=excluded.size, stage=excluded.stage`);
   const cur = getDraft(db, conversationId) || {};
   upsert.run(conversationId,
     fields.product_id != null ? fields.product_id : (cur.product_id || 0),
     fields.customer_name != null ? fields.customer_name : (cur.customer_name || ''),
     fields.address != null ? fields.address : (cur.address || ''),
     fields.phone != null ? fields.phone : (cur.phone || ''),
+    fields.size != null ? fields.size : (cur.size || ''),
     fields.stage || cur.stage || 'awaiting-details');
   return getDraft(db, conversationId);
 }
@@ -106,10 +117,17 @@ const PHONE_LABEL = 'ফোন(?:\\s+নম্বর)?|phone(?:\\s+number)?|ম�
 function parseOrderDetails(text) {
   const joined = String(text || '');
   const phone = (joined.match(/01[3-9]\d{8}/) || [null])[0];
+  // size: "size L" / "Size: XL" / "L size" — order-er size (draft + order-e jabe).
+  const sizeM = joined.match(/size\s*[:：]?\s*(xxl|xl|free size|\d{2}(?:\s*[,/]\s*\d{2})*|[sml])\b/i)
+    || joined.match(/\b(xxl|xl|free size|[sml]|\d{2})\s+size\b/i);
+  const size = sizeM ? sizeM[1].replace(/\s+/g, ' ').trim().toUpperCase() : '';
   // Ack-only message ("ok", "accha") — naam/thikana noy.
-  if (ACK_WORDS.has(normalize(joined))) return { name: '', address: '', phone };
+  if (ACK_WORDS.has(normalize(joined))) return { name: '', address: '', phone, size };
   let name = '', address = '';
   let rest = joined;
+  // Size phrase-ta soriye dao — na hole pass 2-e "size L" naam hoye jeto.
+  rest = rest.replace(/size\s*[:：]?\s*(xxl|xl|free size|\d{2}(?:\s*[,/]\s*\d{2})*|[sml])\b/i, ' ')
+    .replace(/\b(xxl|xl|free size|[sml]|\d{2})\s+size\b/i, ' ');
 
   // --- Pass 1: label diye lekha value (Bangla + English, colon thakuk ba na) ---
   // naam: "নাম: X" / "Name: X" / "আমার নাম X" — porer label/comma/pipe-e thambe.
@@ -119,7 +137,7 @@ function parseOrderDetails(text) {
   // (JS-er \b ASCII-only — Bangla label-er pore kaj kore na, tai label-er pore
   // whitespace/colon/comma/end diye thamte hoy.)
   const am = rest.match(new RegExp(`(?:^|[,\\s|])(?:${ADDR_LABEL})\\s*[:：]?\\s*(.+?)(?=\\s*(?:${PHONE_LABEL}|নাম|name)(?:\\s|[:：,|]|$)|$)`, 'is'));
-  if (am) { address = am[1].replace(/[\s,|]+$/g, '').trim(); rest = rest.replace(am[0], ' '); }
+  if (am) { address = am[1].replace(/[\s,.|]+$/g, '').trim(); rest = rest.replace(am[0], ' '); }
 
   // --- Pass 2: baki tukro (',' ba '|' diye vag) — purono heuristic ---
   rest = rest.replace(/01[3-9]\d{8}/g, ' ');
@@ -128,6 +146,9 @@ function parseOrderDetails(text) {
     if (!clean) return;
     const low = clean.toLowerCase();
     if (ACK_WORDS.has(low)) return;
+    // Order/proshno-r tukro ("Panjabi order korte chai", "size L", "Delivery")
+    // naam/thikana noy — bad dao, na hole egulo naam hoye jeto.
+    if (/(order|lagbe|chai|kinte|kinbo|size|delivery|daam|price|stock|ache|koto|dite|parben|nibo|dekhte|kobe|pathao)\b/.test(low)) return;
     // Tukro-r surute label thakle (pass 1-e dhora pore ni) — label sorao.
     const nl = clean.match(new RegExp(`^(?:${NAME_LABEL})\\s*[:：]?\\s*(.+)$`, 'i'));
     if (nl) {
@@ -145,7 +166,7 @@ function parseOrderDetails(text) {
     else if (!address) address = clean;
     else if (!address.includes(clean)) address += ', ' + clean;
   });
-  return { name, address, phone };
+  return { name, address, phone, size };
 }
 function wantKeywords(text) {
   return /lagbe|chai|nibo|kinte|kinbo|need|want|dekhte|order korte|dite parben/.test(normalize(text));
@@ -231,6 +252,47 @@ function photoCardReply(db, conversation, p) {
     source: 'photo-match', steps: ['seen', 'typing'], cost: 0 };
 }
 
+// --- Conversation context: ei chat-e sesh kon product niye kotha hoyeche.
+// (1) agent-er product-card message (product_id thake), (2) jekono message-e
+// catalogue-er product-er naam — notun kore na jigges kore oi product-ei uttor.
+function lastProductInConversation(db, conversationId) {
+  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 15').all(conversationId);
+  for (const m of msgs) {
+    if (m.type === 'product-card' && m.product_id) {
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(m.product_id);
+      if (p) return p;
+    }
+  }
+  for (const m of msgs) {
+    const found = findProducts(db, m.text || '');
+    if (found.length) return found[0];
+  }
+  return null;
+}
+
+// --- Order cart preview: product + size + daam + delivery + total — confirm-er
+// age customer jeno dekhte pay ki kinche. calcTotal-er niyom-i (server.js):
+// Dhaka hole inside charge, na hole outside; subtotal threshold-er upor hole Free.
+function cartPreview(settings, product, size, address) {
+  const inside = Number(settings.delivery_inside_charge || 70);
+  const outside = Number(settings.delivery_outside_charge || 100);
+  const threshold = Number(settings.delivery_free_threshold || 2000);
+  const subtotal = Number(product.price || 0);
+  let delivery = null;
+  if (address) {
+    delivery = /dhaka/i.test(address) ? inside : outside;
+    if (threshold > 0 && subtotal >= threshold) delivery = 0;
+  }
+  const total = delivery == null ? null : subtotal + delivery;
+  const sizePart = size ? ` (size ${size})` : '';
+  const delPart = delivery == null
+    ? `Dhaka-r vitore ৳${inside}, baire ৳${outside}`
+    : (delivery === 0 ? 'Free' : `৳${delivery}`);
+  const totalPart = total == null ? `৳${subtotal} + delivery charge` : `৳${total}`;
+  return { delivery, total,
+    text: `🛒 Order summary:\n• ${product.name}${sizePart} — ৳${subtotal}\n🚚 Delivery${address ? ' (' + address + ')' : ''}: ${delPart}${delivery === 0 && threshold > 0 ? ` (৳${threshold}+ order-e Free)` : ''}\n💰 Total: ${totalPart} (Cash on delivery)` };
+}
+
 function agentReply(db, conversation, text, opts = {}) {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
@@ -293,11 +355,12 @@ function agentReply(db, conversation, text, opts = {}) {
           customer_name: det.name || draft.customer_name || '',
           address: det.address || draft.address || '',
           phone: det.phone || draft.phone || '',
+          size: det.size || draft.size || '',
         };
         const onlyPhoneMissing = merged.customer_name && merged.address && !merged.phone;
         saveDraft(db, conversation.id, { ...merged, stage: onlyPhoneMissing ? 'awaiting-phone' : 'awaiting-details' });
         if (merged.customer_name && merged.address && merged.phone) {
-          return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address },
+          return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
             source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
         }
         // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.
@@ -315,7 +378,43 @@ function agentReply(db, conversation, text, opts = {}) {
     }
   }
 
-  // 0c) Code diye khonja (\"IB-SAR-0002\") — code mille oi product-er card
+  // 0b2) Notun order intent (mukhe bola: "Panjabi order korte chai, size L"):
+  // postback charao order shuru hobe — product + size + thikana dhore draft
+  // kholo, cart summary + card dekhiye baki naam/phone chao. Save Reply-er
+  // agei cholbe, jate "size L"-er jonno size-chart reply na jite jay.
+  const orderIntent = /order\s+(korte|korbo|dite|chai|confirm)/.test(normalize(text));
+  if (orderIntent) {
+    const named = findProducts(db, text);
+    const p = named.length ? named[0] : lastProductInConversation(db, conversation.id);
+    if (p) {
+      const det = parseOrderDetails(text);
+      const existing = getDraft(db, conversation.id);
+      const merged = {
+        product_id: p.id,
+        customer_name: det.name || (existing && existing.customer_name) || '',
+        address: det.address || (existing && existing.address) || '',
+        phone: det.phone || (existing && existing.phone) || '',
+        size: det.size || (existing && existing.size) || '',
+      };
+      const complete = merged.customer_name && merged.address && merged.phone;
+      saveDraft(db, conversation.id, { ...merged, stage: complete ? 'awaiting-confirm' : 'awaiting-details' });
+      if (complete) {
+        return { confirmOrder: { product_id: p.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address, size: merged.size },
+          source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
+      }
+      const cp = cartPreview(settings, p, merged.size, merged.address);
+      const missing = [];
+      if (!merged.customer_name) missing.push('নামটা');
+      if (!merged.phone) missing.push('ফোন নম্বরটা');
+      if (!merged.address) missing.push('সম্পূর্ণ ঠিকানাটা');
+      const ask = `অর্ডারটা কনফার্ম করতে আপনার ${missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1')} দিন।`;
+      return { card: p, reply: `${cp.text}\n\n${ask}`, source: 'order-intent', steps: ['seen', 'typing'], cost: 0 };
+    }
+    // Product-er naam milche na — kokhono banano product dhoro na.
+    return clarifyAndDefer(db, conversation, customer, greet, text);
+  }
+
+  // 0c) Code diye khonja ("IB-SAR-0002") — code mille oi product-er card
   // pathao; code pattern thakleo list-e na thakle kokhono banabe na.
   const codeM = String(text || '').match(/IB-[A-Za-z]+-\d+/i);
   if (codeM) {
@@ -342,6 +441,19 @@ function agentReply(db, conversation, text, opts = {}) {
           'Check the price/stock with the team and reply in this chat');
         return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader টিম check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
       }
+    }
+  }
+
+  // 0d) Daam/stock proshno — context dhore: message-e product-er naam thakle
+  // sei product, na thakle ei chat-e sesh je product niye kotha hoyeche seta.
+  // Card soho uttor jabe. Save Reply-er generic daam-list (5 product) jeno
+  // age jite na jay — tai Save Reply-er agei.
+  if (priceAsked(text) || stockAsked(text)) {
+    const named = findProducts(db, text);
+    const p = named.length ? named[0] : lastProductInConversation(db, conversation.id);
+    if (p) {
+      const line = `${p.name} (${p.name_bn}) — ৳${p.price}, size ${p.size}, stock ${p.stock > 0 ? p.stock + ' ta ache' : 'sesh'}`;
+      return { card: p, reply: `${greet}${line}\nOrder korte chaile bolun — COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
     }
   }
 

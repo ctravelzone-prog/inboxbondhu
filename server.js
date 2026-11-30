@@ -309,9 +309,14 @@ function sendItemToMessenger(recipientId, pageToken, item, req) {
   }
   if (item.kind === 'card') {
     const p = item.product;
+    // Product-er asol chobi thakle (uploaded /uploads/... ba URL) card-e chobi
+    // dekhabe; emoji photo hole image_url deoa jay na — card tao asbe.
+    const ph = String((p && p.photo) || '');
+    const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
     return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
         payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+          ...(imageUrl ? { image_url: imageUrl } : {}),
           buttons: [
             { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
             { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
@@ -358,6 +363,15 @@ async function handleMessagingEvent(obj, event, req) {
     .get('facebook', recipientId, recipientId);
   if (!page) { console.log('[webhook] event for unconnected page:', recipientId); return; } // amader connect kora page noy — ignore
   const cust = findOrCreateChannelCustomer(channel, senderId, channel === 'Instagram' ? 'Instagram user' : 'Messenger user');
+  // Facebook profile theke asol naam nao (na pele fallback-i thakbe) — na hole
+  // AI "Messenger Sir" bole daake. Best-effort: fail korle kichu hobe na.
+  if (cust && (cust.name === 'Messenger user' || cust.name === 'Instagram user')) {
+    try {
+      const pr = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(senderId)}?fields=name&access_token=${encodeURIComponent(page.page_token)}`);
+      const pj = await pr.json();
+      if (pj && pj.name) { db.prepare('UPDATE customers SET name=? WHERE id=?').run(pj.name, cust.id); cust.name = pj.name; }
+    } catch (_) { /* naam na pele fallback-i thakbe */ }
+  }
   const conv = findOrCreateChannelConv(cust, channel);
   // Postback (button tap): payload theke text banao, tarpor eki AI path.
   if (event.postback && event.postback.payload) {
@@ -997,7 +1011,7 @@ function billPayload(order, product) {
     itemCount: order.quantity || 1,
     deliverTo: { name: order.customer_name, phone: order.phone, address: order.address },
     items: [{ photo: product ? (product.photo || '🛍️') : '🛍️', name: product ? product.name : '',
-      code: product ? (product.code || '') : '', qty: order.quantity || 1, price: product ? product.price : 0 }],
+      code: product ? (product.code || '') : '', size: order.size || '', qty: order.quantity || 1, price: product ? product.price : 0 }],
     subtotal: (product ? product.price : 0) * (order.quantity || 1),
     discount: order.discount || 0,
     delivery: order.delivery_charge || 0, deliveryFree: (order.delivery_charge || 0) === 0,
@@ -1007,7 +1021,7 @@ function billPayload(order, product) {
   };
 }
 // Order toiri (chat + dashboard + public page — eki niyom: phone/stock/threshold).
-function createOrderInternal({ customer_id = null, product_id, quantity = 1, customer_name, phone, address, coupon_code = '', note = '' }) {
+function createOrderInternal({ customer_id = null, product_id, quantity = 1, customer_name, phone, address, size = '', coupon_code = '', note = '' }) {
   if (!product_id || !customer_name || !phone || !address) return { error: 'Product, naam, phone ar thikana dite hobe.' };
   if (!/^01[3-9]\d{8}$/.test(phone)) return { error: 'Phone number-ta 11 digit hote hobe (01XXXXXXXXX).' };
   const calc = calcTotal(product_id, quantity, coupon_code, address);
@@ -1015,8 +1029,8 @@ function createOrderInternal({ customer_id = null, product_id, quantity = 1, cus
   if (calc.product.stock < quantity) return { error: `Stock sesh — ${calc.product.name}-e matro ${calc.product.stock} ta ache.`, status: 400 };
   const num = nextOrderNumber();
   const isTest = getSetting('practice_mode') === '1' ? 1 : 0;
-  const r = db.prepare(`INSERT INTO orders (order_number,customer_id,product_id,quantity,total,customer_name,phone,address,status,note,coupon_code,discount,delivery_charge,is_test,created_at)
-    VALUES (?,?,?,?,?,?,?,?,'Pending',?,?,?,?,?,?)`).run(num, customer_id || null, product_id, quantity, calc.total, customer_name, phone, address, note, coupon_code, calc.discount, calc.delivery, isTest, nowLocal());
+  const r = db.prepare(`INSERT INTO orders (order_number,customer_id,product_id,quantity,total,customer_name,phone,address,size,status,note,coupon_code,discount,delivery_charge,is_test,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,'Pending',?,?,?,?,?,?)`).run(num, customer_id || null, product_id, quantity, calc.total, customer_name, phone, address, size, note, coupon_code, calc.discount, calc.delivery, isTest, nowLocal());
   db.prepare('UPDATE products SET stock = stock - ? WHERE id=?').run(quantity, product_id);
   if (calc.coupon) db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id=?').run(calc.coupon.id);
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(r.lastInsertRowid));
@@ -1042,8 +1056,8 @@ app.get('/api/orders/:id', (req, res) => {
     billText: `Bill — ${product ? product.name : ''} x${o.quantity}\nMot: ৳${o.total} (char ৳${o.discount}, delivery ৳${o.delivery_charge})\nNaam: ${o.customer_name}\nPhone: ${o.phone}\nThikana: ${o.address}` });
 });
 app.post('/api/orders', (req, res) => {
-  const { customer_id, product_id, quantity = 1, customer_name, phone, address, coupon_code = '', note = '' } = req.body || {};
-  const created = createOrderInternal({ customer_id, product_id, quantity, customer_name, phone, address, coupon_code, note });
+  const { customer_id, product_id, quantity = 1, customer_name, phone, address, size = '', coupon_code = '', note = '' } = req.body || {};
+  const created = createOrderInternal({ customer_id, product_id, quantity, customer_name, phone, address, size, coupon_code, note });
   if (created.error) return res.status(created.status || 400).json({ error: created.error });
   const { order, calc } = created;
   // Bill chat-e pathano (styled bill card — public order page-er sathe eki content)

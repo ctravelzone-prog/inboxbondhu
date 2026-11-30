@@ -38,7 +38,7 @@ function initDb() {
   -- customer-er naam/thikana/phone jomano hoy (live flow: name+address -> phone).
   CREATE TABLE IF NOT EXISTS order_drafts (
     conversation_id INTEGER PRIMARY KEY, product_id INTEGER, customer_name TEXT DEFAULT '',
-    address TEXT DEFAULT '', phone TEXT DEFAULT '', stage TEXT DEFAULT 'awaiting-details',
+    address TEXT DEFAULT '', phone TEXT DEFAULT '', size TEXT DEFAULT '', stage TEXT DEFAULT 'awaiting-details',
     created_at TEXT DEFAULT (datetime('now','localtime')));
   -- Reviews: order confirm-er por "Rate us" (1-5 star + comment) ekhane jome.
   -- Page review: public page-e (landing / product page) dekhano hoy.
@@ -49,7 +49,7 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE, customer_id INTEGER,
     product_id INTEGER, quantity INTEGER DEFAULT 1, total INTEGER, customer_name TEXT,
-    phone TEXT, address TEXT, status TEXT DEFAULT 'Pending', courier TEXT DEFAULT '',
+    phone TEXT, address TEXT, size TEXT DEFAULT '', status TEXT DEFAULT 'Pending', courier TEXT DEFAULT '',
     tracking_link TEXT DEFAULT '', note TEXT DEFAULT '', coupon_code TEXT DEFAULT '',
     discount INTEGER DEFAULT 0, delivery_charge INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now','localtime')),
@@ -137,6 +137,10 @@ function initDb() {
   [['flagged', 'INTEGER DEFAULT 0'], ['exported', 'INTEGER DEFAULT 0'],
    ['custom_status', "TEXT DEFAULT ''"], ['is_test', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE orders ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
+  // Order size ("size L"): draft + order — duitatei thakbe (purono DB-teo).
+  [['order_drafts', 'size'], ['orders', 'size']].forEach(([tbl, col]) => {
+    try { db.exec(`ALTER TABLE ${tbl} ADD COLUMN ${col} TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   });
   // Products: featured/hidden/deleted/edited-in-panel flags (Products page stat cards)
   [['featured', 'INTEGER DEFAULT 0'], ['hidden', 'INTEGER DEFAULT 0'],
@@ -357,7 +361,7 @@ function seed(db) {
   const replies = [
     ['delivery charge|delivery koto|delivery fee','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available.','text',1,24,0],
     ['cod|cash on delivery','Ji, Cash on Delivery (COD) available ache. Product hate peye taka diben.','text',1,18,0],
-    ['size chart|size ki|size gulo','Size chart: Panjabi M, L, XL | T-shirt M, L, XL | Jeans 30, 32, 34 | Kurti S, M, L. Kon product-er size lagbe?','text',1,15,0],
+    ['size chart|size gulo','Size chart: Panjabi M, L, XL | T-shirt M, L, XL | Jeans 30, 32, 34 | Kurti S, M, L. Kon product-er size lagbe?','text',1,15,0],
     ['daam koto|price|dam koto','Daam jante kon product-ta bolun — Panjabi ৳2,250, Saree ৳2,850, Kurti ৳1,450, T-shirt ৳650, Shirt ৳1,150.','text',1,31,0],
     ['stock ache|stock-e ache|available','Ji, stock-e ache. Kon product-ta lagbe bolun, stock check kore dicchi.','text',1,12,0],
     ['offer|discount|char ache','Ekhon WELCOME10 code-e 10% char, ar FREEDEL code-e free delivery!','text',1,9,0],

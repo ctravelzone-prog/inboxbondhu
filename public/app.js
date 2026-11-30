@@ -431,7 +431,7 @@ function productById(id) { return state.products.find(p => Number(p.id) === Numb
 /* ================= INBOX ================= */
 async function renderInbox() {
   const view = $('#view');
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   view.innerHTML = `
     <div class="inbox-head">
       <h1 style="margin:0">Inbox</h1>
@@ -978,8 +978,8 @@ function renderMessage(m, agentIdx) {
 // Bill card — chat-er bill message (JSON payload) + public order page-er sathe eki
 // content: header band, 4-step status, placed/item, deliver-to, item, totals.
 function billCardHtml(b) {
-  const shop = esc(b.shop || ((state.brand && state.brand.shopName) || 'InboxBondhu'));
-  const brand = esc((state.brand && state.brand.brandName) || 'InboxBondhu');
+  const shop = esc(b.shop || ((state.brand && state.brand.shopName) || 'AI Inbox Flow'));
+  const brand = esc((state.brand && state.brand.brandName) || 'AI Inbox Flow');
   const st = b.steps || {};
   const step = (done, label) => `<div style="flex:1;text-align:center"><div style="height:6px;border-radius:3px;background:${done ? '#C3F53C' : '#E4E2D8'}"></div><div style="font-size:10px;margin-top:5px;color:${done ? '#17181A' : '#9AA0A6'};font-weight:${done ? 700 : 400}">${label}</div></div>`;
   const items = (b.items || []).map(it => `<div class="bill-item-row"><div class="bill-item-ph">${photoHtml(it.photo, 'bill-img')}</div>
@@ -1011,8 +1011,8 @@ window.__ibRate = function (orderId, orderNumber) {
   openRatingModal(orderId, orderNumber);
 };
 function openRatingModal(orderId, orderNumber) {
-  const shop = (state.brand && state.brand.shopName) || 'InboxBondhu';
-  const brand = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const shop = (state.brand && state.brand.shopName) || 'AI Inbox Flow';
+  const brand = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   let stars = 0;
   openModal('', `
     <div style="text-align:center">
@@ -2512,7 +2512,7 @@ async function renderProducts() {
   const deleted = all.filter(x => x.deleted);
   state.products = live;
   state.deletedProducts = deleted;
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const tab = state.prodTab || 'catalog';
   const withPhoto = live.filter(x => x.photo && x.photo !== '🛍️').length;
   const cards = [
@@ -2593,7 +2593,7 @@ async function drawProdTab(tab, live, deleted) {
   // ---- Sync: kotha theke product ashe (upload/template/export/history) ----
   if (tab === 'sync') {
     box.innerHTML = `<div class="card"><h3>🔄 Sync</h3>
-      <p class="muted small">Where the products come from · ${esc((state.brand && state.brand.brandName) || 'InboxBondhu')}, last sync: never</p>
+      <p class="muted small">Where the products come from · ${esc((state.brand && state.brand.brandName) || 'AI Inbox Flow')}, last sync: never</p>
       <p class="muted">The catalog is read from here on every sync. A sync always shows a preview first; nothing changes until you approve it.</p>
       <label>Source</label>
       <div>
@@ -3472,7 +3472,7 @@ function renderPartner() {
 /* ================= HELP (dashboard) ================= */
 async function renderHelp() {
   const view = $('#view');
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const questions = asList(await api('/api/help-questions', { quiet: true }));
   view.innerHTML = `
     ${pageHead('HELP', brandName + ' এজেন্ট', 'Help — proshno korun, uttor paben.')}
@@ -3669,7 +3669,7 @@ function initShellExtras() {
   if (fab) fab.addEventListener('click', () => switchView('help'));
 }
 function openAgentPill() {
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   openModal('🤖 ' + brandName + ' এজেন্ট', `
     <p class="muted small">Agent-ke kichu jiggasha korun — chat-er summary, ager uttor, ba porer reply. Eta customer-ke kichu pathay na.</p>
     <div class="test-chat" id="pillChat"><div class="chat-bubble bubble-in">👋 Ami ${esc(brandName)} এজেন্ট — ki jante chan?</div></div>
@@ -3743,7 +3743,7 @@ async function renderOverview() {
       <div class="card"><h3>📄 Your pages</h3>
         <div class="list-row">
           <span style="font-size:28px">📘</span>
-          <div class="list-row-main"><strong>${esc(state.brand ? state.brand.brandName : 'InboxBondhu')}</strong>
+          <div class="list-row-main"><strong>${esc(state.brand ? state.brand.brandName : 'AI Inbox Flow')}</strong>
           <p>${state.conversations.length} chats · facebook · ${state.leads.length} open leads</p>
           <p class="small"><span class="badge badge-grey">Never connected</span> <span class="muted">— demo-te kono asol page connect kora hoy ni.</span></p></div>
           <button class="btn btn-outline btn-sm" id="ovConnectPage">Connect this page →</button>
@@ -3778,7 +3778,7 @@ async function renderNotifications() {
   const view = $('#view');
   const data = await api('/api/notifications', { quiet: true });
   const notes = asList(data);
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   // ---- EMPTY STATE (first capture): kono notification nei ----
   if (!notes.length) {
     view.innerHTML = `
@@ -4521,7 +4521,7 @@ async function renderChannels() {
   const sData = await api('/api/settings', { quiet: true });
   const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
   const connected = String(s.connect_messenger) === '1';
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   // Real channel status (Meta configured? real page? IG? WhatsApp?)
   const chStatus = await api('/api/channels/status', { quiet: true }) || {};
   const fbReal = chStatus.facebook || null;
@@ -4788,7 +4788,7 @@ async function renderBusinessDetails() {
   const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
   const btype = s.business_type || 'product';
   const showBooking = btype === 'service' || btype === 'both';
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const bdLang = state.bdLang || 'bn';
   const TABS = [
     { k: 'biz', t: 'ব্যবসা', d: 'নাম, কী বিক্রি করেন, সময়, ঠিকানা' },
@@ -5424,7 +5424,7 @@ function renderVideoGuide() {
 /* ================= FEEDBACK ================= */
 async function renderFeedback() {
   const view = $('#view');
-  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const sent = asList(await api('/api/feedback', { quiet: true }));
   view.innerHTML = `
     ${pageHead('FEEDBACK', 'মতামত', 'আপনার মতামতই ' + brandName + '-কে এগিয়ে নেয়…')}

@@ -1,4 +1,4 @@
-// InboxBondhu website chat widget — kono dependency chara, jekono site-e bosano jay.
+// AI Inbox Flow website chat widget — kono dependency chara, jekono site-e bosano jay.
 // Snippet: <script src="https://<host>/widget.js" data-shop="ShopName"></script>
 // Visitor-er message POST /api/public/chat-e jay — eki AI, eki inbox.
 (function () {

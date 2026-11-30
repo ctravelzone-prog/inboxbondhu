@@ -1,4 +1,4 @@
-/* InboxBondhu public site JS — vanilla, no build step.
+/* AI Inbox Flow public site JS — vanilla, no build step.
    Brand name comes ONLY from /api/config (never hardcoded in logic).
    BN/EN toggle: EN strings live here; BN is the original HTML (restored on toggle back). */
 'use strict';
@@ -13,13 +13,15 @@ const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 
 /* ---------- Brand from config ---------- */
 function splitWordmark(name) {
-  // "InboxBondhu" -> ["Inbox","Bondhu"]; fallback: whole name
+  // "InboxBondhu" -> ["Inbox","Bondhu"]; "AI Inbox Flow" -> ["AI","Inbox Flow"]; fallback: whole name
   const m = String(name || '').match(/^([A-Z][a-z]+)([A-Z][a-zA-Z]*)$/);
   if (m) return [m[1], m[2]];
+  const sp = String(name || '').indexOf(' ');
+  if (sp > 0) return [name.slice(0, sp), name.slice(sp + 1)];
   return [name, ''];
 }
 async function loadBrand() {
-  let name = 'InboxBondhu', tagline = 'Sob inbox ek jaygay';
+  let name = 'AI Inbox Flow', tagline = 'Sob inbox ek jaygay';
   try {
     const r = await fetch('/api/config');
     if (r.ok) {
@@ -521,7 +523,7 @@ function renderPage() {
   const page = PAGES[path];
   const content = $('#pageContent');
   if (!page || !content) return;
-  document.title = page.title + ' — InboxBondhu';
+  document.title = page.title + ' — AI Inbox Flow';
   if (page.html === '__HELP__') {
     content.innerHTML = renderHelpPage();
     initHelpPage();

@@ -1,4 +1,4 @@
-// InboxBondhu — SQLite schema + demo seed data (MASTER_PROMPT.md section 15-16).
+// AI Inbox Flow — SQLite schema + demo seed data (MASTER_PROMPT.md section 15-16).
 // Free local DB file in data/. No paid service. Demo data only — asol naam/daam noy.
 const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
@@ -206,7 +206,7 @@ function seed(db) {
   // --- settings ---
   const s = db.prepare('INSERT INTO settings (key,value) VALUES (?,?)');
   s.run('practice_mode', '0');
-  s.run('shop_name', 'InboxBondhu');
+  s.run('shop_name', 'AI Inbox Flow');
   s.run('desktop_notify', '1');
   // Business type: product (demo default — product-selling demo; drives sidebar + tabs)
   s.run('business_type', 'product');

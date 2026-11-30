@@ -1,4 +1,4 @@
-// InboxBondhu — Node + Express + SQLite backend (MASTER_PROMPT.md section 3).
+// AI Inbox Flow — Node + Express + SQLite backend (MASTER_PROMPT.md section 3).
 // FREE local stack only: no paid API/DB/service. AI is the local rule-based
 // engine in ai.js. Brand name comes only from config.js.
 const express = require('express');
@@ -1702,7 +1702,7 @@ app.get('/signup', (req, res) => res.sendFile(path.join(__dirname, 'public', 'si
 ['/about', '/help', '/careers', '/partners', '/partners/terms', '/privacy', '/security', '/terms', '/refund-policy', '/data-deletion', '/partner']
   .forEach(p => app.get(p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'pages.html'))));
 
-app.listen(PORT, () => console.log(`InboxBondhu cholche: http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`AI Inbox Flow cholche: http://localhost:${PORT}`));
 
 // ---------- compatibility endpoints (frontend app.js calls these) ----------
 // Team assignment column (older DBs may not have it)

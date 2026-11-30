@@ -2,7 +2,7 @@
   "dependencies": {
     "express": "^4.19.2"
   },
-  "description": "InboxBondhu \u2014 AI unified inbox + order management for Bangladeshi Facebook shops. Free-cost: Node + Express + SQLite, no paid API.",
+  "description": "AI Inbox Flow \u2014 AI unified inbox + order management for Bangladeshi Facebook shops. Free-cost: Node + Express + SQLite, no paid API.",
   "engines": {
     "node": ">=20"
   },

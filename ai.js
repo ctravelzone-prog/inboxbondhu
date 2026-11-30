@@ -1,4 +1,4 @@
-// InboxBondhu — FREE local rule-based AI engine (MASTER_PROMPT.md section 17).
+// AI Inbox Flow — FREE local rule-based AI engine (MASTER_PROMPT.md section 17).
 // No paid API, no per-reply cost. Save Reply is the zero-cost core.
 // HARD RULES: never invent price/stock/discount — price comes only from the
 // seller's own product list. Unknown -> "jene janacchi" + notify team.

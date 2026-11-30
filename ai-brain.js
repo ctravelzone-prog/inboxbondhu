@@ -135,10 +135,14 @@ async function callGeminiOnce(systemPrompt, parts, model) {
 }
 async function callGemini(systemPrompt, parts) {
   const first = await callGeminiOnce(systemPrompt, parts, ACTIVE_MODEL);
-  if (first.ok || first.status !== 404) return first;
+  if (first.ok) return first;
+  // 404 = model-er naam nei; 503 = model-ta ekhon overload (khanik por
+  // thik hoye jay) — duitai khetre onno ekta kaj-kora model-e bodle ekbar
+  // abar chesta koro; 429 (rate limit) hole chup — bar bar call korle aro kharap hobe.
+  if (first.status !== 404 && first.status !== 503) return first;
   const alt = await discoverModel();
   if (!alt || alt === ACTIVE_MODEL) return first;
-  console.log('[brain] model 404 — switching to discovered model:', alt);
+  console.log('[brain] model', first.status, '— switching to discovered model:', alt);
   ACTIVE_MODEL = alt;
   return callGeminiOnce(systemPrompt, parts, alt);
 }

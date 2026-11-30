@@ -1150,9 +1150,14 @@ app.post('/api/orders/:id/review', (req, res) => {
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
   const kind = (req.body && req.body.kind) || 'rating';
   const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
-  const text = kind === 'review'
-    ? 'Delivery hoye geche! Amader review link-e giye apnar review-ta din ⭐ — [bracket — review link]'
-    : 'Order confirm hoyeche! 1 theke 5 star-e rating din ⭐ (ek tap-e).';
+  // kind='review' (post-delivery): kono public review-link page nei — tai
+  // rating modal-er motoi 'rating' message pathai (Rate-us modal khole, page
+  // review hisebe save hoy). [bracket] placeholder kokhono customer-ke jabena.
+  if (kind === 'review') {
+    if (conv) addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: o.id, order_number: o.order_number }));
+    return res.json({ ok: true, kind: 'rating', message: 'Delivery hoye geche! Amader seba kemon legeche — 1 theke 5 star-e rating din ⭐' });
+  }
+  const text = 'Order confirm hoyeche! 1 theke 5 star-e rating din ⭐ (ek tap-e).';
   if (conv) addMessage(conv.id, 'agent', 'text', text);
   res.json({ ok: true, kind, message: text });
 });

@@ -340,7 +340,7 @@ function agentReply(db, conversation, text, opts = {}) {
         handoverNotification(db, conversation, customer, name, text,
           `“${unknown.join(' ')}”-er daam/stock amader list-e nei — team check korche`,
           'Check the price/stock with the team and reply in this chat');
-        return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
+        return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader টিম check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
       }
     }
   }
@@ -370,7 +370,7 @@ function agentReply(db, conversation, text, opts = {}) {
     handoverNotification(db, conversation, customer, name, text,
       `“${text}” — ei product-er daam/stock amader list-e nei`,
       'Check the price/stock with the team and reply in this chat');
-    return { reply: `${greet}Jene janacchi — ektu somoy din, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
+    return { reply: `${greet}Jene janacchi — ektu somoy din, amader টিম check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
   }
 
   // 4) "Eita ache?" / reply-to-photo — match catalogue by description keywords
@@ -402,7 +402,8 @@ function agentReply(db, conversation, text, opts = {}) {
   // 6) More photos / video
   if (/aro chobi|ar chobi|more photo|video/.test(normalize(text)) && prods.length) {
     const p = prods[0];
-    return { reply: `${greet}${p.name}-er aro chobi pathiye dicchi. Video chaile link-tao dicchi: ${p.video_link || '[bracket — video link pore jog hobe]'}. Daam ৳${p.price}.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+    const v = p.video_link ? ` Video chaile link-tao dicchi: ${p.video_link}.` : '';
+    return { reply: `${greet}${p.name}-er aro chobi pathiye dicchi.${v} Daam ৳${p.price}.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
   }
 
   // 7) Voice note (demo text) -> order intent

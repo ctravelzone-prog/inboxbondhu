@@ -324,7 +324,7 @@ function sendItemToMessenger(recipientId, pageToken, item, req) {
   }
   if (item.kind === 'bill') {
     const b = item.bill;
-    const text = `🧾 Order ${b.order_number} — ${b.customerStatus}\n${b.items.map(i => `${i.name} ×${i.qty} — ৳${i.price * i.qty}`).join('\n')}\nSubtotal ৳${b.subtotal} · Delivery ${b.deliveryFree ? 'Free' : '৳' + b.delivery}\nTotal ৳${b.total} (Cash on delivery)\nOrder page: ${host}/order/${encodeURIComponent(b.order_number)}`;
+    const text = `🧾 Order ${b.order_number} — ${b.customerStatus}\n${b.items.map(i => `${i.name}${i.size ? ' (size ' + i.size + ')' : ''} ×${i.qty} — ৳${i.price * i.qty}`).join('\n')}\nSubtotal ৳${b.subtotal} · Delivery ${b.deliveryFree ? 'Free' : '৳' + b.delivery}\nTotal ৳${b.total} (Cash on delivery)\nOrder page: ${host}/order/${encodeURIComponent(b.order_number)}`;
     return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }) });
   }
@@ -1119,7 +1119,7 @@ app.get('/api/orders/:id', (req, res) => {
   const returns = history.filter(h => h.status === 'On Hold').length;
   res.json({ ...o, product, customer, display_time: fmtTime(o.created_at),
     returnRisk: { previousOrders: history.length, holds: returns, hiddenNote: customer ? customer.hidden_note : '' },
-    billText: `Bill — ${product ? product.name : ''} x${o.quantity}\nMot: ৳${o.total} (char ৳${o.discount}, delivery ৳${o.delivery_charge})\nNaam: ${o.customer_name}\nPhone: ${o.phone}\nThikana: ${o.address}` });
+    billText: `Bill — ${product ? product.name : ''}${o.size ? ' (size ' + o.size + ')' : ''} x${o.quantity}\nMot: ৳${o.total} (char ৳${o.discount}, delivery ৳${o.delivery_charge})\nNaam: ${o.customer_name}\nPhone: ${o.phone}\nThikana: ${o.address}` });
 });
 app.post('/api/orders', (req, res) => {
   const { customer_id, product_id, quantity = 1, customer_name, phone, address, size = '', coupon_code = '', note = '' } = req.body || {};
@@ -1790,7 +1790,7 @@ app.get('/order/:number', (req, res) => {
   <div class="sec">DELIVER TO</div>
   <div>${escHtml(bill.deliverTo.name)}<br>${escHtml(bill.deliverTo.phone)}<br>${escHtml(bill.deliverTo.address)}</div>
   <div class="sec">ITEM</div>
-  ${bill.items.map(it => `<div class="item"><div class="ph">${escHtml(it.photo)}</div><div><div class="nm">${escHtml(it.name)}</div><div class="cd">${it.qty} × ৳${it.price}${it.code ? ' · ' + escHtml(it.code) : ''}</div></div><div class="pr">৳${it.qty * it.price}</div></div>`).join('')}
+  ${bill.items.map(it => `<div class="item"><div class="ph">${escHtml(it.photo)}</div><div><div class="nm">${escHtml(it.name)}${it.size ? ' (size ' + escHtml(it.size) + ')' : ''}</div><div class="cd">${it.qty} × ৳${it.price}${it.code ? ' · ' + escHtml(it.code) : ''}</div></div><div class="pr">৳${it.qty * it.price}</div></div>`).join('')}
   <div class="sec">BILL</div>
   <div class="row"><span>Subtotal</span><span>৳${bill.subtotal}</span></div>
   ${bill.discount ? `<div class="row"><span>Discount</span><span>− ৳${bill.discount}</span></div>` : ''}

@@ -170,10 +170,39 @@ app.post('/api/public/orders', (req, res) => {
   res.json({ order, bill: billPayload(order, calc.product), orderUrl: '/order/' + order.order_number });
 });
 
+// Product na pele khali saada page noy — asol layout-ei janano hobe, jate
+// Messenger webview-eo bojha jay ki hoyeche ar kothay jete hobe.
+function productNotFoundPage(code) {
+  const shop = shopName();
+  const brand = config.brandName;
+  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product pawa jay ni — ${escHtml(shop)}</title><style>
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
+  .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;padding:28px 20px;text-align:center}
+  .shop{font-weight:800;font-size:15px}.muted{color:#6B7280;font-size:14px;line-height:1.6}
+  .btns{display:flex;gap:10px;margin-top:20px}
+  .btn{flex:1;text-align:center;padding:12px;border-radius:10px;font-weight:700;text-decoration:none;font-size:15px}
+  .btn-ask{background:#fff;border:1px solid #D8D5C8;color:#17181A}
+  .btn-buy{background:#C3F53C;color:#0B0C0A}
+  .powered{text-align:center;color:#9AA0A6;font-size:12px;margin-top:16px}
+  </style></head><body><div class="card">
+  <div class="shop">${escHtml(shop)}</div>
+  <h1 style="font-size:22px;margin:14px 0 6px">Product pawa jay ni.</h1>
+  <p class="muted">Ei product-ta ekhon shop-e nei${code ? ' (code: ' + escHtml(code) + ')' : ''} — hoyto stock sesh hoye geche, na hoy link-ta purono। Chat-e janale team sahajjo korbe।</p>
+  <div class="btns"><a class="btn btn-ask" href="/app">Ask in chat</a><a class="btn btn-buy" href="/">Shop-e firun</a></div>
+  <div class="powered">◆ Powered by ${escHtml(brand)}</div>
+  </div></body></html>`;
+}
+
 // ---------- public product page (/product/:code) ----------
 app.get('/product/:code', (req, res) => {
-  const p = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(String(req.params.code).toUpperCase());
-  if (!p) return res.status(404).send('Product pawa jay ni.');
+  const raw = String(req.params.code || '').trim();
+  // Code diye khojo (Messenger card-er "বিস্তারিত" link code-i pathay);
+  // code na mille numeric id diyeo dekho (code khali thaka product-er card
+  // id pathato — deploy/restart-e id bodle geleo code thik thake).
+  let p = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(raw.toUpperCase());
+  if (!p && /^\d+$/.test(raw)) p = db.prepare('SELECT * FROM products WHERE id=?').get(Number(raw));
+  if (!p) return res.status(404).send(productNotFoundPage(raw));
   const shop = shopName();
   const brand = config.brandName;
   const revs = pageReviews('AND o.product_id=?', [p.id]);
@@ -1080,40 +1109,47 @@ function parseCsv(text) {
 // page-er product source='catalog' hobe — AI seguloke age dekhbe, ar
 // Messenger card-e asol chobi (image_url) jabe. Sync mane replace: ager
 // catalog product muche notun set asbe.
+// Catalog feed theke sync — endpoint + boot auto-restore duijaygay bebohar hoy.
+// Sync mane replace: ager catalog product muche notun set asbe (demo thakbe).
+async function syncCatalogFromFeed(feedUrl) {
+  const r = await fetch(feedUrl, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return { ok: false, error: 'Feed khola jay ni (HTTP ' + r.status + ').' };
+  const rows = parseCsv(await r.text());
+  if (!rows.length) return { ok: false, error: 'Feed-e kono product pelam na.' };
+  const header = rows[0].map(h => String(h || '').trim().toLowerCase());
+  const idx = (name) => header.indexOf(name);
+  const iId = idx('id'), iTitle = idx('title'), iDesc = idx('description'),
+    iAvail = idx('availability'), iPrice = idx('price'), iImg = idx('image_link');
+  if (iId < 0 || iTitle < 0 || iPrice < 0) return { ok: false, error: 'Feed-er column milche na (id/title/price lagbe).' };
+  const catOf = (title) => /t-?shirt/i.test(title) ? 'Men' : /panjabi/i.test(title) ? 'Men'
+    : /saree|sharee/i.test(title) ? 'Women' : /kurti/i.test(title) ? 'Women' : 'General';
+  const removed = db.prepare("DELETE FROM products WHERE source='catalog'").run();
+  const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
+    VALUES (?,?,?,?,?,?,?,?,?,'2-3 din',?,'catalog')`);
+  let inserted = 0;
+  for (const row of rows.slice(1)) {
+    const code = String(row[iId] || '').trim();
+    const title = String(row[iTitle] || '').trim();
+    const priceNum = parseFloat(String(row[iPrice] || '').replace(/[^0-9.]/g, ''));
+    if (!code || !title || !priceNum) continue;
+    const inStock = String(row[iAvail] || '').toLowerCase().includes('in stock');
+    // Stock: feed-e sudhu "in stock" thake, songkha thake na — test-er jonno
+    // 10 dhora holo; asol stock seller Products page-e bodle nibe.
+    ins.run(title, '', Math.round(priceNum), '', inStock ? 10 : 0,
+      String(row[iImg] || '').trim(), catOf(title),
+      String(row[iDesc] || '').trim().slice(0, 500), '', code);
+    inserted++;
+  }
+  return { ok: true, synced: inserted, removed: removed.changes || 0 };
+}
 app.post('/api/products/sync-catalog', async (req, res) => {
   const feedUrl = String((req.body && req.body.feedUrl) || '').trim();
   if (!/^https?:\/\//i.test(feedUrl)) return res.status(400).json({ error: 'Catalog feed-er CSV URL dite hobe.' });
   try {
-    const r = await fetch(feedUrl, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) return res.status(400).json({ error: 'Feed khola jay ni (HTTP ' + r.status + ').' });
-    const rows = parseCsv(await r.text());
-    if (!rows.length) return res.status(400).json({ error: 'Feed-e kono product pelam na.' });
-    const header = rows[0].map(h => String(h || '').trim().toLowerCase());
-    const idx = (name) => header.indexOf(name);
-    const iId = idx('id'), iTitle = idx('title'), iDesc = idx('description'),
-      iAvail = idx('availability'), iPrice = idx('price'), iImg = idx('image_link');
-    if (iId < 0 || iTitle < 0 || iPrice < 0) return res.status(400).json({ error: 'Feed-er column milche na (id/title/price lagbe).' });
-    const catOf = (title) => /t-?shirt/i.test(title) ? 'Men' : /panjabi/i.test(title) ? 'Men'
-      : /saree|sharee/i.test(title) ? 'Women' : /kurti/i.test(title) ? 'Women' : 'General';
-    const removed = db.prepare("DELETE FROM products WHERE source='catalog'").run();
-    const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
-      VALUES (?,?,?,?,?,?,?,?,?,'2-3 din',?,'catalog')`);
-    let inserted = 0;
-    for (const row of rows.slice(1)) {
-      const code = String(row[iId] || '').trim();
-      const title = String(row[iTitle] || '').trim();
-      const priceNum = parseFloat(String(row[iPrice] || '').replace(/[^0-9.]/g, ''));
-      if (!code || !title || !priceNum) continue;
-      const inStock = String(row[iAvail] || '').toLowerCase().includes('in stock');
-      // Stock: feed-e sudhu "in stock" thake, songkha thake na — test-er jonno
-      // 10 dhora holo; asol stock seller Products page-e bodle nibe.
-      ins.run(title, '', Math.round(priceNum), '', inStock ? 10 : 0,
-        String(row[iImg] || '').trim(), catOf(title),
-        String(row[iDesc] || '').trim().slice(0, 500), '', code);
-      inserted++;
-    }
-    logActivity('Owner', 'Products', 'Catalog sync', `${inserted} ta page product sync holo`);
-    res.json({ ok: true, synced: inserted, removed: removed.changes || 0 });
+    const out = await syncCatalogFromFeed(feedUrl);
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    logActivity('Owner', 'Products', 'Catalog sync', `${out.synced} ta page product sync holo`);
+    res.json({ ok: true, synced: out.synced, removed: out.removed });
   } catch (e) {
     res.status(500).json({ error: 'Sync hoy ni: ' + String(e && e.message || e).slice(0, 150) });
   }
@@ -2023,6 +2059,27 @@ app.get('/signup', (req, res) => res.sendFile(path.join(__dirname, 'public', 'si
   .forEach(p => app.get(p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'pages.html'))));
 
 app.listen(PORT, () => console.log(`AI Inbox Flow cholche: http://localhost:${PORT}`));
+
+// Boot auto-restore: Render Free-te restart/redeploy-e SQLite file muche jay —
+// demo seed abar toiri hoy, kintu page-er asol catalog (source='catalog')
+// hariye jeto, ar Messenger-er purono card-er "বিস্তারিত" link 404 kheto
+// (30 Nov raat 10:15 PM-e Siam-er phone-e etai hoyeche)। Tai boot-e jodi
+// catalog ekdom khali thake ar CATALOG_FEED_URL (Render env var) deoa thake,
+// feed theke catalog abar sync kore nao — background-e, best-effort, boot
+// kokhono atkabe na। Catalog-e kichu thakle sync hobe na (seller-er edit
+// muche jabe na — sudhu khali holei restore)।
+setTimeout(async () => {
+  try {
+    const feedUrl = String(process.env.CATALOG_FEED_URL || '').trim();
+    if (!/^https?:\/\//i.test(feedUrl)) return;
+    const n = db.prepare("SELECT COUNT(*) AS n FROM products WHERE source='catalog'").get().n;
+    if (n > 0) return;
+    const out = await syncCatalogFromFeed(feedUrl);
+    console.log('[catalog] boot auto-restore:', out.ok ? `${out.synced} ta product firlo` : ('hoy ni: ' + out.error));
+  } catch (e) {
+    console.log('[catalog] boot auto-restore fail:', String(e && e.message || e).slice(0, 120));
+  }
+}, 3000);
 
 // ---------- compatibility endpoints (frontend app.js calls these) ----------
 // Team assignment column (older DBs may not have it)

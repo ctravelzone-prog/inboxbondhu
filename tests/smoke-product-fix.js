@@ -1,0 +1,102 @@
+// Smoke test for the product-page fix (code/id lookup, 404 layout, catalog
+// auto-restore, sync endpoint, webhook order flow). Run against a TEST-MODE
+// server (IB_TEST_MODE=1, FACEBOOK_APP_SECRET=testsecret) on localhost:3000
+// with a FRESH DB (12 demo orders, catalog synced or auto-restored) + a
+// connected_pages row for StyleNest (page_id 61596836051362).
+// Usage: node tests/smoke-product-fix.js
+const crypto = require('crypto');
+const fs = require('fs');
+
+const BASE = 'http://localhost:3000';
+const SECRET = 'testsecret';
+const PSID = 'test-psid-3';
+const PAGE_ID = '61596836051362';
+
+let pass = 0, fail = 0;
+const check = (label, cond, extra = '') => {
+  if (cond) { pass++; console.log('PASS:', label); }
+  else { fail++; console.log('FAIL:', label, extra); }
+};
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function sign(body) {
+  return 'sha256=' + crypto.createHmac('sha256', SECRET).update(body).digest('hex');
+}
+async function sendWebhook(text) {
+  const payload = JSON.stringify({ object: 'page', entry: [{ id: PAGE_ID, messaging: [{
+    sender: { id: PSID }, recipient: { id: PAGE_ID }, timestamp: Date.now(),
+    message: { mid: 'm' + Date.now() + Math.random(), text },
+  }] }] });
+  const r = await fetch(BASE + '/webhook/facebook', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(payload) }, body: payload });
+  return r.status;
+}
+const outbox = () => {
+  try { return fs.readFileSync('/tmp/ib-outbox.log', 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); }
+  catch (_) { return []; }
+};
+
+(async () => {
+  // 1. Product page by code (catalog product, real photo page)
+  let r = await fetch(BASE + '/product/15R270360056');
+  let html = await r.text();
+  check('product page by code 200 + Red Handloom', r.status === 200 && html.includes('Red Handloom'));
+  check('product page has real photo img', html.includes('media.aarong.com'));
+  // 2. Product page by numeric id (card fallback when code is empty)
+  const login0 = await (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@inboxbondhu.local', password: 'demo1234' }) })).json();
+  const products = await (await fetch(BASE + '/api/products', { headers: { 'x-demo-token': login0.token } })).json().catch(() => []);
+  const list = Array.isArray(products) ? products : (products.products || []);
+  const rh = list.find(p => p.code === '15R270360056');
+  check('catalog has 7 products (auto-restore/sync)', list.filter(p => p.source === 'catalog').length === 7, 'catalog=' + list.filter(p => p.source === 'catalog').length);
+  if (rh) {
+    r = await fetch(BASE + '/product/' + rh.id);
+    html = await r.text();
+    check('product page by numeric id 200 + Red Handloom', r.status === 200 && html.includes('Red Handloom'));
+  } else { check('product page by numeric id 200 + Red Handloom', false, 'Red Handloom not in list'); }
+  // 3. Missing product -> 404 WITH layout (not a bare white page)
+  r = await fetch(BASE + '/product/NOPE999');
+  html = await r.text();
+  check('missing product 404 + layout (Shop-e firun)', r.status === 404 && html.includes('Product pawa jay ni') && html.includes('Shop-e firun') && html.includes('Powered by'));
+  // 4. Sync endpoint still works after refactor
+  const login = login0;
+  const sync = await (await fetch(BASE + '/api/products/sync-catalog', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-demo-token': login.token },
+    body: JSON.stringify({ feedUrl: 'https://docs.google.com/spreadsheets/d/1R0ZPLuUv87KIAf4qUu5cRddLC6Z_z7CEi_q417kLT2w/export?format=csv' }) })).json();
+  check('sync-catalog returns synced 7', sync.ok === true && sync.synced === 7, JSON.stringify(sync));
+
+  // 5. Webhook flow smoke (outbox log)
+  try { fs.unlinkSync('/tmp/ib-outbox.log'); } catch (_) {}
+  console.log('webhook statuses:', await sendWebhook('Assalamu alaikum, Panjabi ache?'));
+  await sleep(1500);
+  console.log('webhook statuses:', await sendWebhook('size ki'));
+  await sleep(1500);
+  console.log('webhook statuses:', await sendWebhook('lal panjabi'));
+  await sleep(1500);
+  console.log('webhook statuses:', await sendWebhook('Red Panjabi order korte chai, size L. Delivery address Dhaka.'));
+  await sleep(2500);
+  console.log('webhook statuses:', await sendWebhook('Amar naam Siam, phone 01712345678, thikana Dhanmondi, Dhaka'));
+  await sleep(12000);
+  const box = outbox();
+  console.log('outbox entries:', box.length);
+  const bodies = box.map(e => { try { return JSON.parse(e.body); } catch (_) { return {}; } }).filter(b => b && typeof b === 'object');
+  const texts = bodies.map(b => (b.message && b.message.text) || '').filter(Boolean);
+  const templates = bodies.filter(b => b.message && b.message.attachment && b.message.attachment.type === 'template');
+  const images = bodies.filter(b => b.message && b.message.attachment && b.message.attachment.type === 'image');
+  const generic = templates.filter(t => t.message.attachment.payload.template_type === 'generic');
+  check('carousel: generic template with 6 elements', generic.some(t => (t.message.attachment.payload.elements || []).length === 6));
+  check('carousel first card is Red Handloom', generic.some(t => JSON.stringify(t.message.attachment.payload.elements[0] || {}).includes('Red Handloom')));
+  check('color question asked', texts.some(t => /lal, sada/.test(t)));
+  check('size ki alone does NOT return size chart', !texts.some(t => /Size chart/.test(t)));
+  check('lal panjabi -> single Red Handloom card (not full list)', templates.some(t => JSON.stringify(t).includes('Red Handloom')) && !texts.some(t => /Light Olive.*Beige.*Dark Brown/s.test(t)));
+  check('order confirm IB-1013 sent', texts.some(t => /অর্ডার IB-1013 কনফার্ম হয়েছে/.test(t)));
+  check('bill sent as IMAGE attachment', images.length >= 1, JSON.stringify(images.map(i => i.message.attachment.payload.url)));
+  check('tracking text with /o/ short link', texts.some(t => /অর্ডারের বিস্তারিত ও বর্তমান অবস্থা দেখুন/.test(t) && /\/o\/[A-Z0-9]{7}/.test(t)));
+  const ratingMsg = bodies.find(b => b.message && b.message.attachment && b.message.attachment.payload && b.message.attachment.payload.template_type === 'customer_feedback');
+  check('rating is Meta customer_feedback template', !!ratingMsg);
+  const fbp = ratingMsg && ratingMsg.message.attachment.payload;
+  check('feedback title is short (<=80 bytes)', !!fbp && Buffer.byteLength(fbp.title || '', 'utf8') <= 80, JSON.stringify(fbp && fbp.title));
+  check('feedback question is CSAT 5 stars + free-form', !!fbp && fbp.feedback_screens[0].questions[0].type === 'csat' && fbp.feedback_screens[0].questions[0].score_option === 'five_stars' && fbp.feedback_screens[0].questions[0].follow_up.type === 'free_form');
+
+  console.log(`\n${pass} PASS, ${fail} FAIL`);
+  process.exit(fail ? 1 : 0);
+})();

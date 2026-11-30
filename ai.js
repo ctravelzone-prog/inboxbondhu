@@ -497,6 +497,29 @@ function agentReply(db, conversation, text, opts = {}) {
     }
   }
 
+  // 0e) "Ar kono product ache?" / "sob product dekhun" — customer sob/aro
+  // product dekhte chaiche: lomba text list noy — sob product-er carousel
+  // (catalog age, max 10). "Nei?" proshno-tao eki intent — kokhono defer
+  // korbe na, product-i dekhabe. (normalize "ki" muche fele, tai "ar ki
+  // ache" -> "ar ache" — seta sudhu puro message holei milbe, jate "size L
+  // ar ache?"-er moto stock proshno hijack na hoy.)
+  const nn = normalize(text);
+  if (/ar kono product|aro product|onno product|sob product|sob gulo|product gulo|ar kichu ache|aro kichu|ar kono kichu|sob dekhun|sob dekhan|আর কোনো প্রোডাক্ট|আরও প্রোডাক্ট|অন্য প্রোডাক্ট|সব প্রোডাক্ট|সবগুলো|প্রোডাক্টগুলো|আর কিছু আছে/.test(nn)
+    || /^(apnader |apnar )?ar ache$/.test(nn) || /^(আপনাদের |আপনার )?আর আছে$/.test(nn)
+    || /^(product ache|product|প্রোডাক্ট আছে|প্রোডাক্ট)$/.test(nn)) {
+    const all = db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 ELSE 1 END, id ASC LIMIT 10`).all();
+    // Page catalog-er product thakle sudhu seguloi (demo product carousel-e
+    // dhukbe na) — 0d tie branch-er eki niyom.
+    const show = all.some(x => (x.source || 'demo') === 'catalog')
+      ? all.filter(x => (x.source || 'demo') === 'catalog') : all;
+    if (show.length) {
+      return { cards: show,
+        reply: `${greet}Amader sob product dekhun:`,
+        followUp: 'Konta lagbe bolun — naam-ta bollei hobe, order korte chaile COD available.',
+        source: 'product-list', steps: ['seen', 'typing'], cost: 0 };
+    }
+  }
+
   // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question
   const sr = findSaveReplies(db, text);
   if (sr.length) {

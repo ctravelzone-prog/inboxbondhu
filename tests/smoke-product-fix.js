@@ -90,6 +90,10 @@ const outbox = () => {
   // Olive card (2nd carousel card, code 21072600002).
   console.log('postback status:', await sendPostback('WANT_21072600002'));
   await sleep(3000);
+  // "Ar kono product nei?" (30 Nov 11:56 PM) — age clarify-defer-e jeto
+  // ("টিমের কাছে কনফার্ম করে..."), ekhon sob product-er carousel ashar kotha.
+  console.log('webhook statuses:', await sendWebhook('apnader ar kono product nei?'));
+  await sleep(3000);
   const box = outbox();
   console.log('outbox entries:', box.length);
   const bodies = box.map(e => { try { return JSON.parse(e.body); } catch (_) { return {}; } }).filter(b => b && typeof b === 'object');
@@ -112,6 +116,10 @@ const outbox = () => {
   check('feedback question is CSAT 5 stars + free-form', !!fbp && fbp.feedback_screens[0].questions[0].type === 'csat' && fbp.feedback_screens[0].questions[0].score_option === 'five_stars' && fbp.feedback_screens[0].questions[0].follow_up.type === 'free_form');
   check('postback tap: single Light Olive card sent', generic.some(t => (t.message.attachment.payload.elements || []).length === 1 && JSON.stringify(t.message.attachment.payload.elements[0] || {}).includes('Light Olive')));
   check('postback tap: order-hold reply text sent', texts.some(t => /Light Olive.*অর্ডারে রাখছি/.test(t)));
+  check('"ar kono product nei?" -> full catalog carousel (7 elements)', generic.some(t => (t.message.attachment.payload.elements || []).length === 7));
+  check('"ar kono product nei?" -> "Amader sob product dekhun"', texts.some(t => /Amader sob product dekhun/.test(t)));
+  const listIdx = texts.findIndex(t => /Amader sob product dekhun/.test(t));
+  check('"ar kono product nei?" does NOT defer to team', listIdx >= 0 && !texts.slice(listIdx).some(t => /টিমের কাছে কনফার্ম/.test(t)));
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);

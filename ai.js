@@ -221,19 +221,71 @@ function parseOrderDetails(text) {
 function wantKeywords(text) {
   return /lagbe|chai|nibo|kinte|kinbo|need|want|dekhte|order korte|dite parben/.test(normalize(text));
 }
+// Daam/stock jigges kina — PURO SHOBDO diye milao, substring NOY.
+// Age /ache/ substring diye milto — "kemon achen"-er vitore "ache" mile
+// greeting-tao daam/stock proshno hoye jeto, ar no-invention defer-e porto
+// (1 Dec 4:22 AM live test). Inflected form ("takar", "daamer") alada
+// shobdo hisebe list-e ache; "achen"/"achhen" kokhono "ache" noy.
+const PRICE_WORDS = ['daam', 'daamer', 'dam', 'price', 'koto', 'taka', 'takar', 'takata', 'rate', 'দাম', 'টাকা'];
+const STOCK_WORDS = ['stock', 'ache', 'achhe', 'available', 'ase', 'আছে'];
 function priceAsked(text) {
-  const t = normalize(text);
-  return /daam|dam|price|koto|taka|rate/.test(t);
+  const words = new Set(normalize(text).split(' ').filter(Boolean));
+  return PRICE_WORDS.some(w => words.has(w));
 }
 function stockAsked(text) {
-  const t = normalize(text);
-  return /stock|ache|available|ase/.test(t);
+  const words = new Set(normalize(text).split(' ').filter(Boolean));
+  return STOCK_WORDS.some(w => words.has(w));
+}
+
+// Budget ber koro ("1500 takar moddhe", "৳1500", "1500 taka budget") —
+// phone number (01XXXXXXXXX) budget noy, age soriye dao. Na pele null.
+function parseBudget(text) {
+  const t = String(text || '').replace(/01[3-9]\d{8}/g, ' ');
+  const num = (s) => {
+    const n = Number(String(s).replace(/,/g, ''));
+    return Number.isFinite(n) && n >= 100 && n <= 200000 ? n : null;
+  };
+  let m = t.match(/৳\s*([\d,]{3,6})\b/);
+  if (m && num(m[1]) != null) return num(m[1]);
+  m = t.match(/([\d,]{3,6})\s*(?:taka|tk)\w*/i);
+  if (m && num(m[1]) != null) return num(m[1]);
+  m = t.match(/([\d,]{3,6})\s*(?:moddhe|budget|bhitore|vitore)/i);
+  if (m && num(m[1]) != null) return num(m[1]);
+  m = t.match(/budget[^0-9]{0,10}([\d,]{3,6})/i);
+  if (m && num(m[1]) != null) return num(m[1]);
+  return null;
+}
+// Budget-er moddhe thaka product-i rakho (daam DB thekei — kokhono banano noy).
+function filterByBudget(list, budget) {
+  if (budget == null) return list;
+  return (list || []).filter(p => Number(p.price || 0) <= budget);
+}
+// Card-er pasapasi text-eo naam+daam likhe dao — kono channel-e card na
+// dekhaleo customer option dekhte pay ("Ei option-gulo dekhun:"-er pore
+// kichu na thakar bug ar hobe na).
+function optionLines(list) {
+  return (list || []).map(p => `${p.name} — ৳${p.price}`).join('\n');
+}
+
+// Greeting / chhoto kotha ("hi", "ki obostha kemon achen?", "kemon achen",
+// "valo achen?") — product/daam/order-er kotha thakle eta NOY.
+const SMALL_TALK_MARKERS = ['obostha', 'kemon', 'kemom', 'kmn', 'khobor', 'valo', 'bhalo', 'cholche', 'cholchhe', 'kemonachen'];
+function isSmallTalk(db, text) {
+  const words = normalize(text).split(' ').filter(Boolean);
+  if (!words.length) return false;
+  if (!words.some(w => SMALL_TALK_MARKERS.includes(w))) return false;
+  if (priceAsked(text) || stockAsked(text)) return false;
+  if (findProducts(db, text).length) return false;
+  if (/order\s+(korte|korbo|dite|chai|confirm)/.test(normalize(text))) return false;
+  return true;
 }
 
 // --- Unknown product mention: price/stock asked for something NOT in the
 // seller's own list (and not a Save Reply trigger word) -> no-invention. ---
 function unknownProductMention(db, text) {
-  const stop = new Set([...SALAM_WORDS, ...FILLER_WORDS, 'daam', 'dam', 'price', 'koto', 'taka', 'rate', 'stock', 'ache', 'available', 'ase', 'ki', 'er', 'r', 'ta', 'te', 'e']);
+  const stop = new Set([...SALAM_WORDS, ...FILLER_WORDS, 'daam', 'daamer', 'dam', 'price', 'koto', 'taka', 'takar', 'rate', 'stock', 'ache', 'available', 'ase', 'ki', 'er', 'r', 'ta', 'te', 'e',
+    // Greeting / chhoto kothar shobdo kokhono "unknown product" noy.
+    'obostha', 'kemon', 'kemom', 'kmn', 'achen', 'achhen', 'acho', 'khobor', 'valo', 'bhalo', 'cholche', 'moddhe', 'valo']);
   const trigWords = new Set();
   db.prepare('SELECT trigger_text FROM saved_replies').all().forEach(r => {
     r.trigger_text.split('|').forEach(t => normalize(t).split(' ').forEach(w => trigWords.add(w)));
@@ -362,6 +414,60 @@ function isCompleteAddress(addr) {
   if (segs.length < 2) return false;
   const low = String(addr || '').toLowerCase();
   return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
+}
+
+// --- Brain-ke dako (ek jayga theke — small-talk + 2b, duitotei eki niyom) ---
+// Brain-er uttor server nijei jachai kore: order hole product DB-te ache
+// kina, naam + valid phone + puro thikana ache kina — jachai na hole
+// confirm noy; daam/total kokhono LLM-er opor chere deoa hoy na
+// (calcTotal DB theke). Card/code gulo DB-te miliye nao — ochena code bad.
+// Brain na thakle (key nei / down / rate limit) null — caller rule
+// fallback-e jabe, kokhono crash noy.
+async function tryBrainReply(db, conversation, text, ctx) {
+  const { settings, customer, greet, name, honorific } = ctx;
+  if (!brain.brainConfigured()) return null;
+  const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific });
+  if (!parsed || !parsed.reply) return null;
+  if (parsed.order && parsed.order.product_code) {
+    const op = findProductByCode(db, parsed.order.product_code) || null;
+    const oname = String(parsed.order.name || '').trim();
+    const ophone = String(parsed.order.phone || '').replace(/[^0-9]/g, '');
+    const oaddr = String(parsed.order.address || '').trim();
+    const phoneOk = /^01[3-9]\d{8}$/.test(ophone);
+    const addrOk = brain.isCompleteAddress(oaddr);
+    if (op && oname && phoneOk && addrOk) {
+      return { confirmOrder: { product_id: op.id, customer_name: oname, phone: ophone, address: oaddr, size: String(parsed.order.size || '') },
+        source: 'ai-brain-order', steps: ['seen', 'typing'], cost: 0 };
+    }
+    if (op) {
+      // Kichu missing — draft-e jomao, sudhu missing-tai chao.
+      saveDraft(db, conversation.id, { product_id: op.id, customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '', size: String(parsed.order.size || ''), stage: 'awaiting-details' });
+      const missing = [];
+      if (!oname) missing.push('নামটা');
+      if (!phoneOk) missing.push('ফোন নম্বরটা');
+      if (!oaddr || !addrOk) missing.push('সম্পূর্ণ ঠিকানাটা');
+      const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
+      const detailHint = oaddr && !addrOk ? ' ঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ।' : '';
+      return { card: op, reply: `${parsed.reply}\n\nঅর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।${detailHint}`, source: 'ai-brain-collect', steps: ['seen', 'typing'], cost: 0 };
+    }
+    // Product-i nei — brain-er order ignore, niche fallback (kokhono banabe na).
+  }
+  let cards = null, card = null;
+  if (Array.isArray(parsed.product_codes) && parsed.product_codes.length) {
+    const found = parsed.product_codes.map(c => findProductByCode(db, c)).filter(Boolean);
+    if (found.length) cards = found.slice(0, 5);
+  }
+  if (parsed.card_code) card = findProductByCode(db, parsed.card_code) || null;
+  if (parsed.needs_team) {
+    handoverNotification(db, conversation, customer, name, text,
+      'Brain uttor dite pare ni — team check korche',
+      'Confirm the answer with the team and reply in this chat');
+  }
+  const out = { reply: parsed.reply, source: 'ai-brain', steps: ['seen', 'typing'], cost: 0 };
+  if (card) out.card = card;
+  if (cards) out.cards = cards;
+  if (parsed.needs_team) out.notifyTeam = true;
+  return out;
 }
 
 async function agentReply(db, conversation, text, opts = {}) {
@@ -540,6 +646,17 @@ async function agentReply(db, conversation, text, opts = {}) {
     return { reply: `${greet}Dukkhito — \"${codeM[0]}\" code-er kono product amader list-e pelam na. Code-ta abar check kore din, ba product-er naam-ta bolun.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0 };
   }
 
+  // 0s) Greeting / chhoto kotha ("ki obostha kemon achen?") — BRAIN FIRST.
+  // Age ei message branch 0)-te porto: stockAsked()-er /ache/ substring
+  // "achen"-e mile jeto, ar "Jene janacchi — ... daam/stock ... team check
+  // kore janacche" defer asto, brain kokhono dak paeto na. Brain thakle
+  // brain-i uttor debe; na thakle bondhutto-purno uttor — kokhono defer noy.
+  if (isSmallTalk(db, text)) {
+    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific });
+    if (brainOut) return brainOut;
+    return { reply: `${greet}Alhamdulillah, valo achi! Apni kemon achen? Kon product lagbe bolun — Panjabi, Saree, Kurti, T-shirt soho onek kichu ache.`, source: 'small-talk', steps: ['seen', 'typing'], cost: 0 };
+  }
+
   // 0) No-invention FIRST for a named product that is NOT in our own list:
   // never invent its price/stock — say "jene janacchi" + notify team.
   // Per question segment, so a burst ("daam koto? size ache? Dhakar baire
@@ -563,26 +680,43 @@ async function agentReply(db, conversation, text, opts = {}) {
   // mille (jemon prothom bar "Panjabi ache?") option gulo dekhiye dao.
   if (priceAsked(text) || stockAsked(text)) {
     const named = findProducts(db, text);
+    const budget = parseBudget(text);
     const p = named.length ? named[0] : lastProductInConversation(db, conversation.id);
     if (p) {
       if (named.length > 1 && named[0]._score === named[1]._score) {
         const tied = named.filter(x => x._score === named[0]._score);
         // Page catalog-er product thakle sudhu seguloi dekhabe (demo product
         // list-e dhukbe na) — page-er asol product-i asol.
-        const show = tied.some(x => (x.source || 'demo') === 'catalog')
+        let show = tied.some(x => (x.source || 'demo') === 'catalog')
           ? tied.filter(x => (x.source || 'demo') === 'catalog') : tied;
-        // Ekadhik option: lomba text list noy — pasapasi card (carousel) +
-        // color/type jigges; customer ja bolbe sei onujayi option bodle jabe
-        // (jemon "lal" bolle sudhu lal product-er card asbe).
-        return { cards: show.slice(0, 10),
-          reply: `${greet}Ei option-gulo dekhun:`,
-          followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Naam-ta bollei hobe, order korte chaile COD available.',
-          source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+        // Budget thakle sudhu budget-er moddhe thaka product — "1500 takar
+        // moddhe" bole sob panjabi dekhano jabe na. Khali hole card chara
+        // "Ei option-gulo dekhun:" bolbe na — brain / branch 3-e pore jabe.
+        show = filterByBudget(show, budget);
+        if (show.length) {
+          return { cards: show.slice(0, 10),
+            reply: `${greet}Ei option-gulo dekhun:${budget != null ? '\n' + optionLines(show.slice(0, 10)) : ''}`,
+            followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Naam-ta bollei hobe, order korte chaile COD available.',
+            source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+        }
+        // Budget-er moddhe kichu nei — niche brain (2b) / branch 3-e jao.
+      } else if (budget == null) {
+        const bn = p.name_bn ? ` (${p.name_bn})` : '';
+        const sizePart = p.size ? `, size ${p.size}` : '';
+        const stockPart = p.stock > 0 ? `, stock ${p.stock} ta ache` : ', stock sesh';
+        return { card: p, reply: `${greet}${p.name}${bn} — ৳${p.price}${sizePart}${stockPart}\nOrder korte chaile bolun — COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+      } else {
+        // Budget deoa ache kintu top product budget-er baire — budget-er
+        // moddhe thaka onno product thakle seguloi card hisebe dekhau.
+        const within = filterByBudget(named, budget);
+        if (within.length) {
+          return { cards: within.slice(0, 5),
+            reply: `${greet}Ei option-gulo dekhun:\n${optionLines(within.slice(0, 5))}`,
+            followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Naam-ta bollei hobe, order korte chaile COD available.',
+            source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+        }
+        // Budget-er moddhe kichu nei — niche brain (2b) / branch 3-e jao.
       }
-      const bn = p.name_bn ? ` (${p.name_bn})` : '';
-      const sizePart = p.size ? `, size ${p.size}` : '';
-      const stockPart = p.stock > 0 ? `, stock ${p.stock} ta ache` : ', stock sesh';
-      return { card: p, reply: `${greet}${p.name}${bn} — ৳${p.price}${sizePart}${stockPart}\nOrder korte chaile bolun — COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
     }
   }
 
@@ -619,16 +753,22 @@ async function agentReply(db, conversation, text, opts = {}) {
   // karon suggest-er kono branch-i chilo na।)
   if (/sugges|recommend|poramorsho|poramorsh|konta valo|konta nibo|konta kinbo|konta nebo|ki kinbo|ki nibo|dekhte chai|dekhte cacchi|dekhte cai|সাজেস্ট|সাজেশ|পরামর্শ|কোনটা ভালো|কোনটা নিবো|কোনটা কিনবো|দেখতে চাই/.test(nn)) {
     const named = findProducts(db, text);
+    const budget = parseBudget(text);
     const pool = named.length ? named
       : db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 ELSE 1 END, id ASC LIMIT 10`).all();
-    const show = pool.some(x => (x.source || 'demo') === 'catalog')
+    let show = pool.some(x => (x.source || 'demo') === 'catalog')
       ? pool.filter(x => (x.source || 'demo') === 'catalog') : pool;
+    // Budget thakle sudhu budget-er moddhe thaka product — "1500 takar
+    // moddhe valo panjabi" bole ৳2,250-er panjabi dekhano jabe na. Khali
+    // hole "Ei option-gulo dekhun:" bole khali haat ferabe na — brain-e jao.
+    show = filterByBudget(show, budget);
     if (show.length) {
       return { cards: show.slice(0, 10),
-        reply: `${greet}Apnar jonno ei option-gulo dekhun:`,
+        reply: `${greet}Apnar jonno ei option-gulo dekhun:${budget != null ? '\n' + optionLines(show.slice(0, 10)) : ''}`,
         followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Budget-ta bolleo hobe, sei onujayi sajiye dicchi.',
         source: 'product-suggest', steps: ['seen', 'typing'], cost: 0 };
     }
+    // Budget-er moddhe kichu nei — niche brain (2b) uttor debe.
   }
 
   // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question
@@ -645,65 +785,30 @@ async function agentReply(db, conversation, text, opts = {}) {
     return { reply: `${greet}${firstMsg}`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
   }
 
-  // 2b) AI BRAIN (Gemini free tier): Save Reply + deterministic order/product
-  // branches-er pore, baki sobkichu — jekono notun vashay proshno, suggestion,
-  // multi-question — brain bujhe uttor dey. Brain na thakle (key nei / down /
-  // rate limit) niche rule branches-i fallback — kichu vangbe na.
-  if (opts.allowBrain !== false && brain.brainConfigured()) {
-    const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific });
-    if (parsed && parsed.reply) {
-      // Order: brain ja bollo ta server nijei jachai kore (product DB-te
-      // ache? naam/phone/puro thikana ache?) — jachai na hole confirm noy;
-      // daam/total kokhono LLM-er opor chere deoa hoy na (calcTotal DB theke).
-      if (parsed.order && parsed.order.product_code) {
-        const op = findProductByCode(db, parsed.order.product_code) || null;
-        const oname = String(parsed.order.name || '').trim();
-        const ophone = String(parsed.order.phone || '').replace(/[^0-9]/g, '');
-        const oaddr = String(parsed.order.address || '').trim();
-        const phoneOk = /^01[3-9]\d{8}$/.test(ophone);
-        const addrOk = brain.isCompleteAddress(oaddr);
-        if (op && oname && phoneOk && addrOk) {
-          return { confirmOrder: { product_id: op.id, customer_name: oname, phone: ophone, address: oaddr, size: String(parsed.order.size || '') },
-            source: 'ai-brain-order', steps: ['seen', 'typing'], cost: 0 };
-        }
-        if (op) {
-          // Kichu missing — draft-e jomao, sudhu missing-tai chao.
-          saveDraft(db, conversation.id, { product_id: op.id, customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '', size: String(parsed.order.size || ''), stage: 'awaiting-details' });
-          const missing = [];
-          if (!oname) missing.push('নামটা');
-          if (!phoneOk) missing.push('ফোন নম্বরটা');
-          if (!oaddr || !addrOk) missing.push('সম্পূর্ণ ঠিকানাটা');
-          const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
-          const detailHint = oaddr && !addrOk ? ' ঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ।' : '';
-          return { card: op, reply: `${parsed.reply}\n\nঅর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।${detailHint}`, source: 'ai-brain-collect', steps: ['seen', 'typing'], cost: 0 };
-        }
-        // Product-i nei — brain-er order ignore, niche fallback (kokhono banabe na).
-      }
-      // Product cards: code gulo DB-te miliye nao — ochena code bad.
-      let cards = null, card = null;
-      if (Array.isArray(parsed.product_codes) && parsed.product_codes.length) {
-        const found = parsed.product_codes.map(c => findProductByCode(db, c)).filter(Boolean);
-        if (found.length) cards = found.slice(0, 5);
-      }
-      if (parsed.card_code) card = findProductByCode(db, parsed.card_code) || null;
-      if (parsed.needs_team) {
-        handoverNotification(db, conversation, customer, name, text,
-          'Brain uttor dite pare ni — team check korche',
-          'Confirm the answer with the team and reply in this chat');
-      }
-      const out = { reply: parsed.reply, source: 'ai-brain', steps: ['seen', 'typing'], cost: 0 };
-      if (card) out.card = card;
-      if (cards) out.cards = cards;
-      if (parsed.needs_team) out.notifyTeam = true;
-      return out;
-    }
+  // 2b) AI BRAIN (Gemini free tier + Groq backup): Save Reply + deterministic
+  // order/product branches-er pore, baki sobkichu — jekono notun vashay
+  // proshno, suggestion, multi-question — brain bujhe uttor dey. Brain na
+  // thakle (key nei / down / rate limit) niche rule branches-i fallback —
+  // kichu vangbe na. (tryBrainReply — upore, small-talk-er sathe eki niyom.)
+  if (opts.allowBrain !== false) {
+    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific });
+    if (brainOut) return brainOut;
   }
 
   // 3) Product price / stock — ONLY from own product list (no-invention rule)
   const prods = findProducts(db, text);
   if (priceAsked(text) || stockAsked(text)) {
     if (prods.length) {
-      const lines = prods.map(p => `${p.name} (${p.name_bn}) — ৳${p.price}, size ${p.size}, stock ${p.stock > 0 ? p.stock + ' ta ache' : 'sesh'}`).join('\n');
+      // Budget deoa thakle sudhu budget-er moddhe thaka product-i list koro.
+      const budget3 = parseBudget(text);
+      let list = filterByBudget(prods, budget3);
+      if (budget3 != null && !list.length) {
+        // Budget-er moddhe kichu nei — sototar sathe sobcheye kom daam-ta
+        // janiye dao (DB theke), budget-er baire-r list kokhono sajio na.
+        const cheapest = [...prods].sort((a, b) => Number(a.price || 0) - Number(b.price || 0))[0];
+        return { reply: `${greet}৳${budget3}-er moddhe ei product-ta nei — sobcheye kom daam ${cheapest.name} ৳${cheapest.price}. Budget-ta ektu barale janaben, sei onujayi dekhiye dicchi.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+      }
+      const lines = list.map(p => `${p.name} (${p.name_bn}) — ৳${p.price}, size ${p.size}, stock ${p.stock > 0 ? p.stock + ' ta ache' : 'sesh'}`).join('\n');
       return { reply: `${greet}${lines}\nOrder korte chaile bolun — COD available.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
     }
     // No product found -> never invent: "jene janacchi" + notify team
@@ -803,4 +908,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };
+module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };

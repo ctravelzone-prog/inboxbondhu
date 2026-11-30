@@ -22,19 +22,28 @@
 // DB thekei hisab kore (calcTotal), LLM sudhu kotha bole.
 //
 // Key kokhono code/chat/repo-te thakbe na — sudhu env var GEMINI_API_KEY
-// (Render env var-e bosate hobe). Key na thakle brain chup — rule branches-i
-// cholbe (fallback). 429/quota/down holeo brain null fire — rule fallback.
+// ba GROQ_API_KEY (Render env var-e bosate hobe). Duitar ektao na thakle
+// brain chup — rule branches-i cholbe (fallback). 429/quota/down holeo
+// brain null fire — rule fallback.
 // Model env var GEMINI_MODEL (default gemini-flash-latest), base URL env var
 // GEMINI_API_BASE (default Google; test-e local mock server-e point kora jay).
 const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 const API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
 const API_KEY = process.env.GEMINI_API_KEY || '';
 
-function brainConfigured() {
+function geminiConfigured() {
   if (!API_KEY) return false;
   // Test mode-e asol Google-e call jabe na — sudhu mock base thakle cholbe.
   if (process.env.IB_TEST_MODE === '1' && !process.env.GEMINI_API_BASE) return false;
   return true;
+}
+
+// Brain cholbe jodi Gemini BA Groq — jekono ekta key thaklei. Age sudhu
+// Gemini key dekha hoto — Gemini down/missing hole ai.js brain-ke dakei
+// ni, ar askText()-er vitore thaka Groq backup-e kokhono pouchoy ni
+// (1 Dec 4:22 AM live test: Groq key set thaka sotteo brain chup chilo).
+function brainConfigured() {
+  return geminiConfigured() || groqConfigured();
 }
 
 // --- Catalog + dokan-er niyom diye system prompt ---
@@ -242,20 +251,22 @@ async function askText(db, conversation, userText, ctx) {
   const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific);
   const history = historyParts(db, conversation.id);
   const userMsg = (history ? 'Chat history:\n' + history + '\n\n' : '') + 'Customer now: ' + String(userText || '');
-  if (brainConfigured()) {
+  if (geminiConfigured()) {
     const parts = [{ text: userMsg }];
     const out = await callGemini(system, parts);
     if (out.ok) return parseBrainJson(out.text);
   }
-  // Gemini sob model-e fail (404/503/timeout) — Groq backup chesta koro.
+  // Gemini sob model-e fail (404/503/timeout) BA Gemini key-i nei —
+  // Groq backup chesta koro.
   const groq = await askGroqText(system, userMsg);
   if (groq) return groq;
   return null;
 }
 
 // --- Vision: chobi dekhe catalog-er kon product? ---
+// Groq text-only — vision-e kokhono backup hobe na, sudhu Gemini.
 async function askVision(db, conversation, imageBuffer, mimeType, ctx) {
-  if (!brainConfigured()) return null;
+  if (!geminiConfigured()) return null;
   const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific)
     + '\nLook at the photo. Identify which catalog product it shows, if any. If you are not sure, set product_code to null and say so in the reply — never guess a product. Reply as JSON: {"reply": "...", "product_code": "CODE or null", "confidence": 0-1}';
   const parts = [
@@ -268,9 +279,9 @@ async function askVision(db, conversation, imageBuffer, mimeType, ctx) {
 }
 
 // --- Audio: voice note shune bujho (Gemini audio input — alada STT lage na).
-// Mime: Messenger voice note sadharonoto audio/mp4 (m4a/aac).
+// Groq text-only — audio-te kokhono backup hobe na, sudhu Gemini.
 async function askAudio(db, conversation, audioBuffer, mimeType, ctx) {
-  if (!brainConfigured()) return null;
+  if (!geminiConfigured()) return null;
   const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific)
     + '\nThe customer sent a VOICE message (audio attached). Listen to it, understand what they said in Bangla/Banglish, and reply to what they actually asked — as if you heard them. NEVER ask them to type it in text. Reply as JSON in the same format as text replies.';
   const parts = [
@@ -292,4 +303,4 @@ function isCompleteAddress(addr) {
   return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
 }
 
-module.exports = { brainConfigured, buildSystemPrompt, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };
+module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };

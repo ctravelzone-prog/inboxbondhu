@@ -539,6 +539,28 @@ function agentReply(db, conversation, text, opts = {}) {
     }
   }
 
+  // 0f) "Suggest korun" / "konta valo hobe" / "panjabi dekhte chai" —
+  // customer suggestion ba product dekhte chaiche: age product-i dekhiye
+  // dao (carousel), ulte echo-proshno kore ba team-e pathiye somoy noshto
+  // koro na। "suggesst" (bhul spelling), "suggest", "recommend",
+  // "poramorsho" — sob dhore। Naam thakle sei dhoroner product, na thakle
+  // sob catalog product। (30 Nov 12:37 AM: "amake ki panjabi suggesst
+  // korte paren?" clarify-defer-e porechilo — echo + team-e pathano —
+  // karon suggest-er kono branch-i chilo na।)
+  if (/sugges|recommend|poramorsho|poramorsh|konta valo|konta nibo|konta kinbo|konta nebo|ki kinbo|ki nibo|dekhte chai|dekhte cacchi|dekhte cai|সাজেস্ট|সাজেশ|পরামর্শ|কোনটা ভালো|কোনটা নিবো|কোনটা কিনবো|দেখতে চাই/.test(nn)) {
+    const named = findProducts(db, text);
+    const pool = named.length ? named
+      : db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 ELSE 1 END, id ASC LIMIT 10`).all();
+    const show = pool.some(x => (x.source || 'demo') === 'catalog')
+      ? pool.filter(x => (x.source || 'demo') === 'catalog') : pool;
+    if (show.length) {
+      return { cards: show.slice(0, 10),
+        reply: `${greet}Apnar jonno ei option-gulo dekhun:`,
+        followUp: 'Ki dhoroner lagbe bolun — lal, sada, naki onno kono color? Budget-ta bolleo hobe, sei onujayi sajiye dicchi.',
+        source: 'product-suggest', steps: ['seen', 'typing'], cost: 0 };
+    }
+  }
+
   // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question
   const sr = findSaveReplies(db, text);
   if (sr.length) {

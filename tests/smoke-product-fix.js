@@ -101,6 +101,9 @@ const outbox = () => {
   // send-gulo (text + carousel + followUp) log-e aste ektu somoy lage,
   // tai 3s noy, 6s opekkha (nahole outbox pore 3 ta check-e fail dekhay,
   // jodio code thik-i kaaj koreche — 00:24-er run-e tai hoyechilo)।
+  // "Suggest korun" (30 Nov 12:37 AM) — age clarify-defer-e porechilo
+  // (echo + team-e pathano); ekhon carousel ashar kotha।
+  console.log('webhook statuses:', await sendWebhook('amake ki panjabi suggesst korte paren?'));
   await sleep(6000);
   const box = outbox();
   console.log('outbox entries:', box.length);
@@ -132,6 +135,9 @@ const outbox = () => {
   check('"ar kono product nei?" -> "Amader sob product dekhun"', texts.some(t => /Amader sob product dekhun/.test(t)));
   const listIdx = texts.findIndex(t => /Amader sob product dekhun/.test(t));
   check('"ar kono product nei?" does NOT defer to team', listIdx >= 0 && !texts.slice(listIdx).some(t => /টিমের কাছে কনফার্ম/.test(t)));
+  check('"suggesst korte paren?" -> "Apnar jonno ei option-gulo dekhun"', texts.some(t => /Apnar jonno ei option-gulo dekhun/.test(t)));
+  const suggIdx = texts.findIndex(t => /Apnar jonno ei option-gulo dekhun/.test(t));
+  check('"suggesst korte paren?" does NOT echo-clarify or defer to team', suggIdx >= 0 && !texts.slice(suggIdx).some(t => /আপনি কি জানতে চাইছেন|টিমের কাছে কনফার্ম/.test(t)));
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);

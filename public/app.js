@@ -121,6 +121,36 @@ const state = {
 };
 
 const ORDER_STATUSES = ['Pending', 'On Hold', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+const ORDER_MAIN_STEPS = ['Pending', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+const ORDER_EXTRA_STEPS = ['On Hold', 'Exported', 'Flagged', 'Cancelled'];
+// Delivery settings theke asha renamed step name + custom statuses (Orders pills/buttons)
+async function loadOrderStatusMeta() {
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const canon7 = ['Pending', 'On Hold', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+  let names = {};
+  try {
+    const p = JSON.parse(s.delivery_status_names || 'null');
+    if (Array.isArray(p)) p.forEach((v, i) => { if (v && canon7[i]) names[canon7[i]] = v; });
+    else if (p && typeof p === 'object') names = p;
+  } catch (e) {}
+  let extra = {};
+  try { const p = JSON.parse(s.delivery_extra_names || 'null'); if (p && typeof p === 'object') extra = p; } catch (e) {}
+  let custom = {};
+  try { const p = JSON.parse(s.delivery_custom_statuses || 'null'); if (p && typeof p === 'object') custom = p; } catch (e) {}
+  state.statusNames = names; state.extraNames = extra; state.customStatuses = custom;
+  return { names, extra, custom };
+}
+function orderStatusLabel(canonical) {
+  return (state.statusNames && state.statusNames[canonical]) || (state.extraNames && state.extraNames[canonical]) || canonical;
+}
+function orderCustomStatuses(step) {
+  const c = state.customStatuses || {};
+  return Array.isArray(c[step]) ? c[step] : [];
+}
+function trackProductEvent(id, event) {
+  api('/api/products/' + id + '/track', { method: 'POST', body: { event }, quiet: true });
+}
 const CHANNEL_ICONS = { Messenger: '💬', Instagram: '📸', WhatsApp: '🟢', Website: '🌐' };
 const VIEW_TITLES = {
   overview: 'Overview', inbox: 'Inbox', leads: 'Lead', orders: 'Orders',
@@ -222,6 +252,7 @@ function showApp() {
   $('#loginScreen').hidden = true;
   $('#appShell').hidden = false;
   switchView(state.view || 'inbox');
+  applyBusinessType(); // business type onujayi sidebar (Products/Delivery vs Bookings)
 }
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -504,7 +535,7 @@ function showExampleChat() {
       <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">Assalamu Alaikum, Panjabi-ta ki stock-e ache?<span class="msg-time">10:00 AM</span></div></div>
       <div class="msg msg-agent-first">Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?<span class="msg-time">10:01 AM ✓✓ Seen</span></div>
       <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">L size lagbe. Delivery charge koto?<span class="msg-time">10:02 AM</span></div></div>
-      <div class="msg msg-agent-next">Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.<span class="msg-time">10:02 AM ✓✓ Seen</span></div>
+      <div class="msg msg-agent-next">Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.<span class="msg-time">10:02 AM ✓✓ Seen</span></div>
     </div>
     <p class="small muted" style="margin-top:10px">AI age seen dey, tarpor typing, tarpor naam dhore salam diye uttor dey — thik manusher moto. Uttor na janle age jiggesh kore, tarpor team-er kache pathay.</p>`);
 }
@@ -903,14 +934,27 @@ function renderMessage(m, agentIdx) {
     if (p) {
       return `<div class="product-card"><div class="pc-photo">${esc(p.photo || '🛍️')}</div><div class="pc-body">
         <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}</div>
-        <div class="pc-price">${fmtMoney(p.price)}</div>
+        <div class="pc-price">দাম ${fmtMoney(p.price)}${p.code ? ' · কোড ' + esc(p.code) : ''}</div>
         <div class="small muted">Size: ${esc(p.size || '[bracket]')} • Stock: ${p.stock != null ? p.stock : '[bracket]'}</div>
-        <div class="btn-row"><button class="btn btn-sm" onclick="window.__ibWant(${p.id})">Eti nite chai</button>
-        <button class="btn btn-outline btn-sm" onclick="window.__ibDetails(${p.id})">Bistarito</button></div></div></div>`;
+        <div class="btn-row"><button class="btn btn-sm" onclick="window.__ibWant(${p.id})">এটি নিতে চাই</button>
+        <button class="btn btn-outline btn-sm" onclick="window.__ibDetails(${p.id})">বিস্তারিত</button></div></div></div>`;
     }
   }
   if (type === 'bill') {
-    return `<div class="bill-block"><h4>🧾 Bill</h4>${text}</div>`;
+    let b = null;
+    try { b = JSON.parse(text); } catch (_) { b = null; }
+    if (b && b.order_number) return billCardHtml(b);
+    return `<div class="bill-block"><h4>🧾 Bill</h4>${esc(text)}</div>`;
+  }
+  if (type === 'rating') {
+    let r = null;
+    try { r = JSON.parse(text); } catch (_) { r = null; }
+    const oid = r ? r.order_id : 0;
+    const onum = r ? r.order_number : '';
+    return `<div class="msg ${sender === 'agent' ? (agentIdx === 0 ? 'msg-agent-first' : 'msg-agent-next') : 'msg-customer'}" data-rating-order="${oid}">
+      <div>আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏</div>
+      <div class="btn-row" style="margin-top:8px"><button class="btn btn-sm" onclick="window.__ibRate(${oid}, '${esc(onum)}')">⭐ Rate us</button></div>
+      <span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
   }
   // System note (dot takeover, reminder) — majhkhane choto kore
   if (sender === 'system') {
@@ -927,6 +971,78 @@ function renderMessage(m, agentIdx) {
   // AI reply — prothom-ta pale yellow/cream, porer-gulo light blue (real inbox)
   const cls = (agentIdx === 0) ? 'msg-agent-first' : 'msg-agent-next';
   return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+}
+
+// Bill card — chat-er bill message (JSON payload) + public order page-er sathe eki
+// content: header band, 4-step status, placed/item, deliver-to, item, totals.
+function billCardHtml(b) {
+  const shop = esc(b.shop || ((state.brand && state.brand.shopName) || 'InboxBondhu'));
+  const brand = esc((state.brand && state.brand.brandName) || 'InboxBondhu');
+  const st = b.steps || {};
+  const step = (done, label) => `<div style="flex:1;text-align:center"><div style="height:6px;border-radius:3px;background:${done ? '#C3F53C' : '#E4E2D8'}"></div><div style="font-size:10px;margin-top:5px;color:${done ? '#17181A' : '#9AA0A6'};font-weight:${done ? 700 : 400}">${label}</div></div>`;
+  const items = (b.items || []).map(it => `<div class="bill-item-row"><div class="bill-item-ph">${esc(it.photo || '🛍️')}</div>
+    <div><div class="bill-item-nm">${esc(it.name)}</div><div class="small muted">${it.qty} × ৳${it.price}${it.code ? ' · ' + esc(it.code) : ''}</div></div>
+    <div class="bill-item-pr">৳${it.qty * it.price}</div></div>`).join('');
+  return `<div class="bill-card">
+    <div class="bill-head"><div><div class="bill-shop">${shop}</div><div class="bill-shop-sub">Official shop page</div></div>
+    <div class="bill-ord"><small>ORDER</small><b>#${esc(String(b.order_number || '').replace(/^IB-/, ''))}</b></div></div>
+    <div class="bill-body">
+    <div class="bill-status-label">ORDER STATUS</div>
+    <div class="bill-steps">${step(st.confirmed, 'Confirmed')}${step(st.packed, 'Packed')}${step(st.onway, 'On the way')}${step(st.delivered, 'Delivered')}</div>
+    <div class="bill-placed"><span>Placed ${esc(b.placed || '')}</span><span>${b.itemCount || 1} item</span></div>
+    <div class="bill-sec">DELIVER TO</div>
+    <div class="bill-deliver">${esc(b.deliverTo.name)}<br>${esc(b.deliverTo.phone)}<br>${esc(b.deliverTo.address)}</div>
+    ${items}
+    <div class="bill-row"><span>Subtotal</span><span>৳${b.subtotal}</span></div>
+    ${b.discount ? `<div class="bill-row"><span>Discount</span><span>− ৳${b.discount}</span></div>` : ''}
+    <div class="bill-row"><span>Delivery</span><span class="${b.deliveryFree ? 'bill-free' : ''}">${b.deliveryFree ? 'Free' : '৳' + b.delivery}</span></div>
+    <div class="bill-total-box"><div><b>Total</b><small>Cash on delivery</small></div><b>৳${b.total}</b></div>
+    <div class="bill-dotted"></div>
+    <div class="bill-thanks"><p>Thank you for shopping with ${shop}</p><p class="muted small">Questions? Just reply in this chat.</p><p class="muted small">◆ Powered by ${brand}</p></div>
+    ${b.orderUrl ? `<a class="btn btn-outline btn-sm" href="${esc(b.orderUrl)}" target="_blank" rel="noopener" style="margin-top:10px">Order status dekhun →</a>` : ''}
+    </div></div>`;
+}
+
+// Rating modal — "Rate us" tap korle: shop logo, 5 star (Poor→Great),
+// comment (0/400), Submit (star na dile grey), privacy footer.
+window.__ibRate = function (orderId, orderNumber) {
+  openRatingModal(orderId, orderNumber);
+};
+function openRatingModal(orderId, orderNumber) {
+  const shop = (state.brand && state.brand.shopName) || 'InboxBondhu';
+  const brand = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  let stars = 0;
+  openModal('', `
+    <div style="text-align:center">
+      <div style="font-size:40px">🏪</div>
+      <h3 style="margin:8px 0 2px">আমাদের সাথে অভিজ্ঞতা কেমন ছিল?</h3>
+      <p class="muted small">Order ${esc(orderNumber || '')} · ${esc(shop)}</p>
+      <div id="rateStars" style="font-size:34px;letter-spacing:6px;cursor:pointer;margin:10px 0 2px">
+        ${[1, 2, 3, 4, 5].map(n => `<span data-star="${n}" style="color:#D8D5C8">★</span>`).join('')}
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#6B7280;max-width:280px;margin:0 auto"><span>Poor</span><span>Great</span></div>
+      <textarea id="rateComment" rows="3" maxlength="400" placeholder="কিছু বলতে চান?" style="margin-top:14px"></textarea>
+      <div style="text-align:right;font-size:12px;color:#6B7280"><span id="rateCount">0</span>/400</div>
+      <div class="btn-row" style="justify-content:center;margin-top:10px"><button class="btn" id="rateSubmit" disabled>Submit</button></div>
+      <p class="muted small" style="margin-top:14px">Your response will be sent directly to ${esc(shop)} and Facebook. View <a href="/privacy" target="_blank" rel="noopener">${esc(shop)}'s privacy policy</a>.</p>
+      <p class="muted small">⭐ Page review hisebe public page-e dekhano hobe.</p>
+    </div>`);
+  const paint = () => {
+    $$('#rateStars [data-star]').forEach(s => { s.style.color = Number(s.dataset.star) <= stars ? '#EAB308' : '#D8D5C8'; });
+    $('#rateSubmit').disabled = stars === 0;
+  };
+  $$('#rateStars [data-star]').forEach(s => s.addEventListener('click', () => { stars = Number(s.dataset.star); paint(); }));
+  $('#rateComment').addEventListener('input', e => { $('#rateCount').textContent = e.target.value.length; });
+  $('#rateSubmit').addEventListener('click', async () => {
+    if (!stars) return;
+    const r = await api('/api/reviews', { method: 'POST', body: { order_id: orderId, stars, text: $('#rateComment').value.trim() } });
+    if (r === null) return;
+    closeModal();
+    toast(`ধন্যবাদ! ${'★'.repeat(stars)} rating page review hisebe deoa hoyeche.`, 'ok');
+    // Chat-e rating message-ta "deoa hoyeche" hisebe chinnito koro
+    const el = document.querySelector(`[data-rating-order="${orderId}"]`);
+    if (el) el.innerHTML = `<div>ধন্যবাদ! ${'★'.repeat(stars)} rating deoa hoyeche — page review hisebe dekhano hobe।</div><span class="msg-time">${fmtTime(new Date().toISOString())}</span>`;
+  });
 }
 
 function appendMessage(m) {
@@ -981,10 +1097,14 @@ async function triggerAgentReply(lastText) {
   if (data === null) { toast('Agent reply ante parlam na — backend check korun.', 'err'); return; }
   const reply = pick(data, ['reply', 'text', 'message'], '');
   if (data.blocked) { toast(data.blocked); return; }
-  if (!reply) { toast('Agent eibar kono reply dilo na (practice mode / AI off / human takeover hote pare).'); return; }
-  appendMessage({ sender: 'agent', type: 'text', text: reply, created_at: new Date().toISOString() });
+  if (!reply && !data.card && !data.bill) { toast('Agent eibar kono reply dilo na (practice mode / AI off / human takeover hote pare).'); return; }
+  // Product card age, tarpor bill, tarpor text, tarpor rating (live flow-er krom)
+  if (data.card) appendMessage({ sender: 'agent', type: 'product-card', text: data.card.name, product_id: data.card.id, created_at: new Date().toISOString() });
+  if (data.bill) appendMessage({ sender: 'agent', type: 'bill', text: JSON.stringify(data.bill), created_at: new Date().toISOString() });
+  if (reply) appendMessage({ sender: 'agent', type: 'text', text: reply, created_at: new Date().toISOString() });
   // Clarify-then-defer: dwitiyo bubble (team-er kache pathano)
   if (data.followUp) appendMessage({ sender: 'agent', type: 'text', text: data.followUp, created_at: new Date().toISOString() });
+  if (data.rating) appendMessage({ sender: 'agent', type: 'rating', text: JSON.stringify(data.rating), created_at: new Date().toISOString() });
   if (data.notifyTeam) updateNotifBadge();
   loadConversations().then(() => renderChatList()); // chat-list preview = latest AI message
   if (data.source) toast('Agent reply: ' + data.source + (data.cost === 0 ? ' • khoroch ৳0' : ''), 'ok');
@@ -1256,10 +1376,18 @@ async function renderHistoryPanel(customer, convId, detail) {
 window.__ibWant = function (pid) {
   const p = productById(pid);
   if (!p) return;
-  appendMessage({ sender: 'customer', type: 'text', text: 'Eti nite chai — ' + p.name, created_at: new Date().toISOString() });
-  setTimeout(() => triggerAgentReply('Eti nite chai — ' + p.name), 500);
+  // Postback (tap, not typed): "এটি নিতে চাই — CODE · name · category"
+  const text = `এটি নিতে চাই — ${p.code || ''} · ${p.name} · ${p.category || ''}`;
+  appendMessage({ sender: 'customer', type: 'text', text, created_at: new Date().toISOString() });
+  setTimeout(() => triggerAgentReply(text), 500);
 };
-window.__ibDetails = function (pid) { openProductPage(pid); };
+window.__ibDetails = function (pid) {
+  const p = productById(pid);
+  if (!p) return;
+  // "বিস্তারিত" — public product page, notun tab-e (chat card theke)
+  if (p.code) { window.open('/product/' + encodeURIComponent(p.code), '_blank'); return; }
+  openProductPage(pid);
+};
 
 /* ================= TEAM ================= */
 async function renderTeam() {
@@ -1529,12 +1657,37 @@ async function renderLeads() {
 /* ================= ORDERS ================= */
 async function renderOrders() {
   const view = $('#view');
+  await loadProducts();
+  await loadOrders();
+  await loadOrderStatusMeta();
+  const counts = {};
+  state.orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; });
+  const flaggedN = state.orders.filter(o => o.flagged).length;
+  const exportedN = state.orders.filter(o => o.exported).length;
+  const pill = (val, label, n) => `<button class="filter-chip ${state.orderStatus === val ? 'active' : ''}" data-s="${esc(val)}">${esc(label)}${n != null ? ` (${n})` : ''}</button>`;
+  const pills = [pill('all', 'All', state.orders.length)]
+    .concat(ORDER_MAIN_STEPS.map(st => {
+      const label = st === 'In Transit' ? 'In-Transit' : orderStatusLabel(st);
+      let h = pill(st, label, counts[st] || 0);
+      orderCustomStatuses(st).forEach(cs => { h += pill('custom:' + cs, cs, state.orders.filter(o => o.custom_status === cs).length); });
+      return h;
+    }))
+    .concat([
+      pill('flagged', orderStatusLabel('Flagged'), flaggedN),
+      pill('onhold', orderStatusLabel('On Hold'), counts['On Hold'] || 0),
+      pill('exported', orderStatusLabel('Exported'), exportedN),
+      pill('cancelled', orderStatusLabel('Cancelled'), counts['Cancelled'] || 0),
+      pill('returned', 'Returned', counts['Returned'] || 0),
+    ]).join('');
   view.innerHTML = `
     <div class="page-head"><p class="eyebrow">ORDERS</p><h1>Orders</h1>
-    <p>Sob order ek jaygay — অনুমোদন, কুরিয়ার, পেমেন্ট, ডেলিভারি।</p></div>
+    <p>Every order that came through the AI, the site or your team — one book, one truth. Counted orders never disappear; cancelled and returned ones stay here as a record, and you can look up any old order by its number.</p></div>
     <div class="pill-tabs" id="orderTabs">
       <button class="filter-chip active" data-t="orders">Orders</button>
       <button class="filter-chip" data-t="customers">Customers</button>
+      <button class="filter-chip" data-t="scan">Scan</button>
+      <button class="filter-chip" data-t="courier">Courier</button>
+      <button class="filter-chip" data-t="tochase">To chase</button>
       <button class="filter-chip" data-t="report">Report</button>
       <button class="filter-chip" data-t="discounts">Discounts</button>
     </div>
@@ -1542,28 +1695,33 @@ async function renderOrders() {
       <div class="toolbar">
         <input type="text" id="orderSearch" class="search-box" placeholder="🔍 Search name, phone or order number…">
         <select id="orderSource" style="max-width:150px"><option value="all">All sources</option><option>Messenger</option><option>Instagram</option><option>WhatsApp</option><option>Website</option></select>
+        <label style="font-weight:400"><input type="checkbox" id="orderShowTest" ${state.showTestOrders ? 'checked' : ''} style="width:auto"> Show test orders</label>
         <button class="btn btn-outline" id="orderFilters">Filters</button>
         <button class="btn btn-outline" id="orderExport">Export ⌄</button>
         <button class="btn" id="addOrderBtn">+ New order</button>
       </div>
-      <div class="pill-tabs" id="orderPills">
-        <button class="filter-chip ${state.orderStatus === 'all' ? 'active' : ''}" data-s="all">All</button>
-        ${ORDER_STATUSES.map(s => `<button class="filter-chip ${state.orderStatus === s ? 'active' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}
-        <button class="filter-chip" data-s="Cancelled">Cancelled</button>
-      </div>
+      <div class="pill-tabs" id="orderPills">${pills}</div>
       <div class="card"><div class="table-wrap"><div id="orderList"><p class="muted">Load hocche…</p></div></div></div>
+      <p class="small muted" style="margin-top:10px">Orders are counted in Reports and Delivery. An order that is counted never disappears.</p>
     </div>`;
   $('#orderFilters').addEventListener('click', () => toast('Filter: status pill diye vag korun, search diye khujun.'));
-  $('#orderExport').addEventListener('click', () => {
-    const rows = [['Order', 'Customer', 'Phone', 'Product', 'Qty', 'Total', 'Status', 'Date']].concat(state.orders.map(o => {
+  $('#orderExport').addEventListener('click', async () => {
+    const list = visibleOrders();
+    const rows = [['Order', 'Customer', 'Phone', 'Product', 'Qty', 'Total', 'Status', 'Date']].concat(list.map(o => {
       const p = productById(o.product_id);
       return [o.order_number || '', o.customer_name || '', o.phone || '', p ? p.name : '', o.quantity || 1, o.total || 0, o.status || '', o.created_at || ''];
     }));
     downloadCSV('orders.csv', rows);
-    toast('Orders CSV download hocche.', 'ok');
+    if (list.length) {
+      await api('/api/orders/mark-exported', { method: 'POST', body: { ids: list.map(o => o.id) }, quiet: true });
+      await loadOrders();
+      toast(list.length + ' ta order export holo — Exported hisebe chinnito hoyeche.', 'ok');
+      renderOrders();
+    } else toast('Export korar moto kono order nei.', 'err');
   });
   $('#orderSearch').addEventListener('input', () => renderOrderList());
   $('#orderSource').addEventListener('change', () => renderOrderList());
+  $('#orderShowTest').addEventListener('change', (e) => { state.showTestOrders = e.target.checked; renderOrderList(); });
   $$('#orderPills .filter-chip').forEach(c => c.addEventListener('click', () => {
     state.orderStatus = c.dataset.s;
     $$('#orderPills .filter-chip').forEach(x => x.classList.toggle('active', x === c));
@@ -1584,6 +1742,47 @@ async function renderOrders() {
         <div class="list-row-main"><strong>${esc(cu.name || '')}</strong><p>${esc(cu.phone || '')} • ${esc(cu.channel || '')}</p></div></div>`).join('') || '<p class="muted">Kono customer nei.</p>'}</div>`;
       return;
     }
+    if (t === 'scan') {
+      body.innerHTML = `<div class="card"><h3>📷 Scan</h3>
+        <p class="muted small">Order number / barcode likhe khujun — parcel scan korar moto kore order-ta khule jabe।</p>
+        <div class="toolbar"><input id="scanInput" placeholder="Order number — jemon: IB-1001" style="flex:1;min-width:200px">
+        <button class="btn" id="scanGo">Scan korun</button></div>
+        <div id="scanOut" style="margin-top:12px"></div></div>`;
+      const doScan = () => {
+        const q = $('#scanInput').value.trim().replace(/^#/, '').toLowerCase();
+        const o = state.orders.find(x => String(x.order_number || '').toLowerCase() === q);
+        if (o) openOrderDetail(o.id);
+        else { const el = $('#scanOut'); if (el) el.innerHTML = '<p class="muted">Ei number-er kono order pelam na — number-ta abar check korun।</p>'; }
+      };
+      $('#scanGo').addEventListener('click', doScan);
+      $('#scanInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doScan(); });
+      return;
+    }
+    if (t === 'courier') {
+      const byCourier = {};
+      state.orders.filter(o => o.courier || ['Ready to Ship', 'In Transit'].includes(o.status)).forEach(o => {
+        const c = o.courier || 'Courier deoa hoy ni';
+        (byCourier[c] = byCourier[c] || []).push(o);
+      });
+      body.innerHTML = `<div class="card"><h3>🚚 Courier</h3>
+        <p class="muted small">Kon courier-e koto parcel — dispatch ar tracking Delivery page thekeo kora jay।</p>
+        ${Object.keys(byCourier).length ? Object.entries(byCourier).map(([c, list]) => `<h4 style="margin-top:14px">${esc(c)} (${list.length})</h4>` +
+          list.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${statusBadge(o.status)} • ${fmtMoney(o.total)}</p></div><button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></div>`).join('')).join('')
+          : '<p class="muted">Ekhono kono courier-e parcel jay ni।</p>'}</div>`;
+      $$('[data-order]', body).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.order))));
+      return;
+    }
+    if (t === 'tochase') {
+      const chase = state.orders.filter(o => ['On Hold', 'Pending'].includes(o.status) || o.flagged)
+        .sort((a, b) => new Date(String(a.created_at).replace(' ', 'T')) - new Date(String(b.created_at).replace(' ', 'T')));
+      body.innerHTML = `<div class="card"><h3>🏃 To chase</h3>
+        <p class="muted small">Jegulo atke ache — On Hold, Pending, ar Flagged order — egulo age dekhun।</p>
+        ${chase.length ? chase.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}
+          <p class="small muted">${o.flagged ? '🚩 Flagged • ' : ''}${o.status} • ${fmtDate(o.created_at)}${o.note ? ' • ' + esc(o.note) : ''}</p></div>
+          <button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></div>`).join('') : '<p class="muted">Chase korar moto kono order nei — sob egiye jacche।</p>'}</div>`;
+      $$('[data-order]', body).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.order))));
+      return;
+    }
     if (t === 'report') {
       const byStatus = {};
       state.orders.forEach(o => { byStatus[o.status] = (byStatus[o.status] || 0) + 1; });
@@ -1592,15 +1791,35 @@ async function renderOrders() {
         <div class="stat-card"><div class="stat-num">${state.orders.length}</div><div class="stat-label">Mot order</div></div>
         <div class="stat-card"><div class="stat-num">${fmtMoney(revenue)}</div><div class="stat-label">Delivered revenue</div></div>
         <div class="stat-card"><div class="stat-num">${byStatus['Pending'] || 0}</div><div class="stat-label">Pending</div></div></div>
-      <div class="card"><h3>Status-wise</h3>${Object.entries(byStatus).map(([k, v]) => `<div class="list-row"><div class="list-row-main"><strong>${esc(k)}</strong></div><span class="badge badge-purple">${v}</span></div>`).join('')}</div>`;
+      <div class="card"><h3>Status-wise</h3>${Object.entries(byStatus).map(([k, v]) => `<div class="list-row"><div class="list-row-main"><strong>${esc(orderStatusLabel(k))}</strong></div><span class="badge badge-purple">${v}</span></div>`).join('')}</div>`;
       return;
     }
     renderOrders();
   }));
   $('#addOrderBtn').addEventListener('click', () => openOrderForm());
-  await loadProducts();
-  await loadOrders();
   renderOrderList();
+}
+function visibleOrders() {
+  const q = ($('#orderSearch') ? $('#orderSearch').value : '').trim().toLowerCase();
+  const src = $('#orderSource') ? $('#orderSource').value : 'all';
+  let list = state.orders.filter(o => {
+    const st = state.orderStatus || 'all';
+    if (st === 'all') return true;
+    if (st === 'flagged') return !!o.flagged;
+    if (st === 'exported') return !!o.exported;
+    if (st === 'cancelled') return o.status === 'Cancelled';
+    if (st === 'returned') return o.status === 'Returned';
+    if (st === 'onhold') return o.status === 'On Hold';
+    if (st.startsWith('custom:')) return o.custom_status === st.slice(7);
+    return o.status === st;
+  });
+  if (!state.showTestOrders) list = list.filter(o => !o.is_test);
+  if (q) list = list.filter(o => ((o.order_number || '') + ' ' + (o.customer_name || '') + ' ' + (o.phone || '')).toLowerCase().includes(q));
+  if (src && src !== 'all') list = list.filter(o => {
+    const conv = state.conversations.find(c => Number(c.customer_id) === Number(o.customer_id));
+    return conv && conv.channel === src;
+  });
+  return list;
 }
 async function loadOrders() {
   const data = await api('/api/orders', { quiet: true });
@@ -1610,24 +1829,23 @@ async function loadOrders() {
 function renderOrderList() {
   const box = $('#orderList');
   if (!box) return;
-  const q = ($('#orderSearch') ? $('#orderSearch').value : '').trim().toLowerCase();
-  const src = $('#orderSource') ? $('#orderSource').value : 'all';
-  let list = state.orders.filter(o => state.orderStatus === 'all' || o.status === state.orderStatus);
-  if (q) list = list.filter(o => ((o.order_number || '') + ' ' + (o.customer_name || '') + ' ' + (o.phone || '')).toLowerCase().includes(q));
-  if (src && src !== 'all') list = list.filter(o => {
-    const conv = state.conversations.find(c => Number(c.customer_id) === Number(o.customer_id));
-    return conv && conv.channel === src;
-  });
-  if (!list.length) { box.innerHTML = emptyState('📦', 'Kono order nei', state.orders.length ? 'Onno status filter diye dekhun.' : 'Ekhono kono order ashe ni.'); return; }
+  const list = visibleOrders();
+  if (!list.length) {
+    box.innerHTML = state.orders.length
+      ? emptyState('📦', 'Kono order milche na', 'Onno status filter diye dekhun.')
+      : emptyState('📦', 'No orders yet', 'Orders taken by the AI, the site or your team will appear here.');
+    return;
+  }
   box.innerHTML = `<table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>` +
     list.map(o => {
       const p = productById(o.product_id);
+      const statusTxt = orderStatusLabel(o.status) + (o.custom_status ? ' · ' + esc(o.custom_status) : '');
       return `<tr>
-        <td><strong>${esc(o.order_number || ('#' + o.id))}</strong></td>
+        <td><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' 🚩' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
         <td>${esc(o.customer_name || '')}<br><span class="small muted">${esc(o.phone || '')}</span></td>
         <td>${p ? esc(p.name) : '[bracket]'} × ${o.quantity || 1}</td>
         <td class="money">${fmtMoney(o.total)}</td>
-        <td>${statusBadge(o.status)}</td>
+        <td>${statusBadge(o.status)}<br><span class="small muted">${statusTxt}</span></td>
         <td class="small">${fmtDate(o.created_at)}</td>
         <td><button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></td>
       </tr>`;
@@ -1654,7 +1872,7 @@ function openOrderDetail(id) {
       <dt>Customer</dt><dd><strong>${esc(o.customer_name || '[bracket]')}</strong></dd>
       <dt>Phone</dt><dd>${esc(o.phone || '[bracket]')}</dd>
       <dt>Thikana</dt><dd>${esc(o.address || '[bracket]')}</dd>
-      <dt>Status</dt><dd>${statusBadge(o.status)}</dd>
+      <dt>Status</dt><dd>${statusBadge(o.status)}${o.custom_status ? ' · ' + esc(o.custom_status) : ''}</dd>
       <dt>Courier</dt><dd>${esc(o.courier || '[bracket]')}</dd>
       <dt>Tracking</dt><dd>${o.tracking_link ? '<a href="' + esc(o.tracking_link) + '" target="_blank" rel="noopener">Tracking link khulun ↗</a>' : '[bracket]'}</dd>
       <dt>Chat</dt><dd>${o.customer_id ? '<button class="btn btn-outline btn-sm" id="odChat">Chat khulun</button>' : '[bracket]'}</dd>
@@ -1665,7 +1883,11 @@ function openOrderDetail(id) {
       <button class="btn btn-outline" id="odEdit">✏️ Edit korun</button>
       <button class="btn" id="odDispatch">🚚 One-click courier dispatch</button>
       <button class="btn btn-outline" id="odReview">⭐ Review request</button>
+      <button class="btn btn-outline" id="odFlag">${o.flagged ? '🚩 Flag soran' : '🚩 Flag korun'}</button>
     </div>
+    ${orderCustomStatuses(o.status).length ? `<div class="btn-row" style="margin-top:8px"><span class="small muted">Ei dhap-er status:</span>
+      ${orderCustomStatuses(o.status).map(cs => `<button class="btn btn-outline btn-sm" data-od-custom="${esc(cs)}" ${o.custom_status === cs ? 'disabled' : ''}>${esc(cs)}</button>`).join('')}
+      ${o.custom_status ? '<button class="btn btn-outline btn-sm" data-od-custom="">Clear</button>' : ''}</div>` : ''}
     <p class="small muted" style="margin-top:10px">Approve kora order agent nije bodlate pare na — onurodh likhe team-ke janate hoy.</p>`);
   const chatBtn = $('#odChat');
   if (chatBtn) chatBtn.addEventListener('click', async () => {
@@ -1676,6 +1898,18 @@ function openOrderDetail(id) {
     else toast('Ei customer-er chat khuje pelam na.', 'err');
   });
   $('#odEdit').addEventListener('click', () => openOrderForm(o));
+  $('#odFlag').addEventListener('click', async () => {
+    const r = await api('/api/orders/' + o.id, { method: 'PATCH', body: { flagged: o.flagged ? 0 : 1 } });
+    if (r === null) return;
+    toast(o.flagged ? 'Flag sorano hoyeche.' : 'Order flag kora hoyeche — Flagged pill-e dekhabe.', 'ok');
+    await loadOrders(); closeModal(); renderOrderList();
+  });
+  $$('[data-od-custom]').forEach(b => b.addEventListener('click', async () => {
+    const r = await api('/api/orders/' + o.id, { method: 'PATCH', body: { custom_status: b.dataset.odCustom } });
+    if (r === null) return;
+    toast(b.dataset.odCustom ? 'Status deoa hoyeche: ' + b.dataset.odCustom : 'Custom status sorano hoyeche.', 'ok');
+    await loadOrders(); closeModal(); openOrderDetail(o.id);
+  }));
   $('#odDispatch').addEventListener('click', async () => {
     const missing = [];
     if (!o.address) missing.push('thikana');
@@ -1704,7 +1938,7 @@ function openOrderForm(existing) {
         <div class="full"><label>Thikana</label><input id="ofAddress" required value="${esc(o.address || '')}"></div>
         <div><label>Product</label><select id="ofProduct">${state.products.map(p => `<option value="${p.id}" ${Number(o.product_id) === Number(p.id) ? 'selected' : ''}>${esc(p.name)} — ${fmtMoney(p.price)}</option>`).join('')}</select></div>
         <div><label>Quantity</label><input id="ofQty" type="number" min="1" value="${o.quantity || 1}"></div>
-        <div><label>Status</label><select id="ofStatus">${ORDER_STATUSES.map(s => `<option ${o.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+        <div><label>Status</label><select id="ofStatus">${ORDER_STATUSES.concat(['Cancelled', 'Returned']).map(s => `<option ${o.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
         <div><label>Coupon code (optional)</label><input id="ofCoupon" value="${esc(o.coupon_code || '')}" placeholder="jemon: WELCOME10"></div>
       </div>
       <label>Note</label><input id="ofNote" value="${esc(o.note || '')}">
@@ -2128,7 +2362,7 @@ async function renderAiAgent() {
     openModal('🎯 Notun niyom shekhan', `
       <form id="ruleForm">
         <label>Customer ki bole? (proshno)</label><input id="ruleQ" required placeholder="jemon: delivery charge koto?">
-        <label>AI ki uttor dibe?</label><input id="ruleA" required placeholder="jemon: Dhaka-r vitore ৳70, bahire ৳120.">
+        <label>AI ki uttor dibe?</label><input id="ruleA" required placeholder="jemon: Dhaka-r vitore ৳70, bahire ৳100.">
         <div class="btn-row"><button class="btn" type="submit">Shekhan</button></div>
       </form>`);
     $('#ruleForm').addEventListener('submit', async (e) => {
@@ -2226,7 +2460,7 @@ async function renderSaveReply() {
     openModal('⚡ Notun saved reply', `
       <form id="srForm">
         <label>Trigger (slash command) — jemon: delivery</label><input id="srTrigger" required placeholder="delivery">
-        <label>Uttor</label><textarea id="srAnswer" required placeholder="Dhaka-r vitore delivery charge ৳70, bahire ৳120."></textarea>
+        <label>Uttor</label><textarea id="srAnswer" required placeholder="Dhaka-r vitore delivery charge ৳70, bahire ৳100."></textarea>
         <label><input type="checkbox" id="srAuto" style="width:auto" checked> Answer Automatically — chalu thakle AI nije theke uttor dibe, ekdom free</label>
         <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
       </form>`);
@@ -2256,51 +2490,394 @@ async function renderSaveReply() {
 /* ================= PRODUCTS ================= */
 async function renderProducts() {
   const view = $('#view');
+  // Live + deleted (stat card-er jonno dutoi lage)
+  const all = asList(await api('/api/products?include_deleted=1', { quiet: true }));
+  const live = all.filter(x => !x.deleted);
+  const deleted = all.filter(x => x.deleted);
+  state.products = live;
+  state.deletedProducts = deleted;
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const tab = state.prodTab || 'catalog';
+  const withPhoto = live.filter(x => x.photo && x.photo !== '🛍️').length;
+  const cards = [
+    { n: live.length, l: 'PRODUCTS', s: 'live on this page' },
+    { n: withPhoto, l: 'WITH A PHOTO', s: 'every product' },
+    { n: live.filter(x => x.featured).length, l: 'FEATURED', s: 'pinned on top' },
+    { n: live.filter(x => x.hidden).length, l: 'HIDDEN', s: 'the AI never offers them' },
+    { n: live.filter(x => x.edited_in_panel).length, l: 'EDITED IN PANEL', s: 'not in the source' },
+    { n: deleted.length, l: 'DELETED', s: 'restore any time' },
+  ];
   view.innerHTML = `
-    <div class="toolbar"><button class="btn" id="addProductBtn">+ Product jog korun</button></div>
-    <div class="card"><h3>🔍 Chobi diye product khujun (image match)</h3>
-      <p class="muted small">Customer-er pathano chobi / live screenshot diye catalogue theke product khuje ber kora hoy — nishchit na hole kachakachi koyta dekhano hoy.</p>
-      <form id="matchForm"><input id="matchText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
-      <div class="btn-row"><button class="btn" type="submit">Match khujun</button></div></form>
-      <div id="matchOut" style="margin-top:12px"></div></div>
-    <div class="product-grid" id="productGrid"><p class="muted">Load hocche…</p></div>`;
-  $('#addProductBtn').addEventListener('click', () => openProductForm(null));
-  $('#matchForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const out = $('#matchOut');
-    out.innerHTML = '<p class="muted">Khujche…</p>';
-    const data = await api('/api/products/match', { method: 'POST', body: { description: $('#matchText').value.trim() } });
-    if (data === null) { out.innerHTML = ''; return; }
-    const matched = data.product || data.matched || null;
-    const close = asList(data.close_matches || data.matches || data.similar);
-    if (matched) {
-      out.innerHTML = '<p><strong>✅ Match peyechi:</strong></p>' + productCardHtml(matched, true);
-    } else if (close.length) {
-      out.innerHTML = '<p><strong>Nishchit na — kachakachi koyta dekhun:</strong></p><div class="product-grid">' + close.map(p => productCardHtml(p, true)).join('') + '</div>';
-    } else {
-      out.innerHTML = emptyState('🔍', 'Kono match pelam na', 'Onno vabe bornona diye abar khujun, ba customer-ke jigges korun.');
+    ${pageHead('PRODUCTS', 'Products', 'The catalog the AI sells from, uploaded here or read from your store. Every product is indexed once, on your account\'s AI credit, so the AI can tell which product is in a customer\'s photo and suggest the right one when they ask in words. A sync shows you what it would change before it changes anything.')}
+    <div class="prod-tab-row">
+      <span class="pill-tabs" id="prodTabs" style="margin:0">
+        ${[['catalog', 'Catalog (' + live.length + ')'], ['sync', 'Sync'], ['photos', 'Photos'], ['stock', 'Stock'], ['offers', 'Offers'], ['numbers', 'Numbers']].map(([t, l]) =>
+          `<button class="filter-chip ${tab === t ? 'active' : ''}" data-t="${t}">${l}${t === 'stock' ? ' <span class="badge badge-green">on</span>' : ''}</button>`).join('')}
+      </span>
+      <span class="small muted">${esc(brandName)}</span>
+    </div>
+    <div class="grid grid-6" style="margin-top:14px">
+      ${cards.map(c => `<div class="stat-card"><div class="stat-num">${c.n}</div><div class="stat-label">${c.l}</div><div class="small muted">${c.s}</div></div>`).join('')}
+    </div>
+    <div id="prodTabBody" style="margin-top:16px"></div>`;
+  $$('#prodTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    state.prodTab = c.dataset.t;
+    renderProducts();
+  }));
+  drawProdTab(tab, live, deleted);
+}
+async function drawProdTab(tab, live, deleted) {
+  const box = $('#prodTabBody');
+  if (!box) return;
+  // ---- Catalog: search + filter + image-match + grid ----
+  if (tab === 'catalog') {
+    box.innerHTML = `
+      <div class="toolbar">
+        <input id="prodSearch" placeholder="Search by code, name or category" value="${esc(state.prodSearch || '')}" style="flex:1;min-width:200px">
+        <select id="prodFilter">
+          <option value="all" ${state.prodFilter === 'all' ? 'selected' : ''}>All products</option>
+          <option value="featured" ${state.prodFilter === 'featured' ? 'selected' : ''}>Featured</option>
+          <option value="hidden" ${state.prodFilter === 'hidden' ? 'selected' : ''}>Hidden</option>
+          <option value="out" ${state.prodFilter === 'out' ? 'selected' : ''}>Out of stock</option>
+          <option value="photo" ${state.prodFilter === 'photo' ? 'selected' : ''}>With photo</option>
+          <option value="deleted" ${state.prodFilter === 'deleted' ? 'selected' : ''}>Deleted</option>
+        </select>
+        <span class="small muted" id="prodNothing" hidden>nothing to show</span>
+        <button class="btn" id="addProductBtn">+ Add product</button>
+      </div>
+      <div class="card"><h3>🔍 Chobi diye product khujun (image match)</h3>
+        <p class="muted small">Customer-er pathano chobi / live screenshot diye catalogue theke product khuje ber kora hoy — nishchit na hole kachakachi koyta dekhano hoy.</p>
+        <form id="matchForm"><input id="matchText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
+        <div class="btn-row"><button class="btn" type="submit">Match khujun</button></div></form>
+        <div id="matchOut" style="margin-top:12px"></div></div>
+      <div class="product-grid" id="productGrid"><p class="muted">Load hocche…</p></div>`;
+    $('#addProductBtn').addEventListener('click', () => openProductForm(null));
+    $('#prodSearch').addEventListener('input', (e) => { state.prodSearch = e.target.value; renderProductGrid(); });
+    $('#prodFilter').addEventListener('change', (e) => { state.prodFilter = e.target.value; renderProductGrid(); });
+    $('#matchForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const out = $('#matchOut');
+      out.innerHTML = '<p class="muted">Khujche…</p>';
+      const data = await api('/api/products/match', { method: 'POST', body: { description: $('#matchText').value.trim() } });
+      if (data === null) { out.innerHTML = ''; return; }
+      const matched = data.product || data.matched || null;
+      const close = asList(data.close_matches || data.matches || data.similar);
+      if (matched) {
+        out.innerHTML = '<p><strong>✅ Match peyechi:</strong></p>' + productCardHtml(matched, true);
+      } else if (close.length) {
+        out.innerHTML = '<p><strong>Nishchit na — kachakachi koyta dekhun:</strong></p><div class="product-grid">' + close.map(p => productCardHtml(p, true)).join('') + '</div>';
+      } else {
+        out.innerHTML = emptyState('🔍', 'Kono match pelam na', 'Onno vabe bornona diye abar khujun, ba customer-ke jigges korun.');
+      }
+      bindProductCards(out);
+    });
+    renderProductGrid();
+    return;
+  }
+  // ---- Sync: kotha theke product ashe (upload/template/export/history) ----
+  if (tab === 'sync') {
+    box.innerHTML = `<div class="card"><h3>🔄 Sync</h3>
+      <p class="muted small">Where the products come from · ${esc((state.brand && state.brand.brandName) || 'InboxBondhu')}, last sync: never</p>
+      <p class="muted">The catalog is read from here on every sync. A sync always shows a preview first; nothing changes until you approve it.</p>
+      <label>Source</label>
+      <div>
+        <label style="font-weight:400"><input type="radio" name="syncSrc" value="here" checked style="width:auto"> Uploaded here</label>
+        <label style="font-weight:400"><input type="radio" name="syncSrc" value="woo" style="width:auto"> WooCommerce</label>
+      </div>
+      <p class="small muted">Upload Excel (.xlsx) or CSV, one row per product; columns read by name ("Product Name", "Current Price", "Image Link", নাম …); preview before anything is sent.</p>
+      <label>Mode</label>
+      <div>
+        <label style="font-weight:400"><input type="radio" name="syncMode" value="merge" checked style="width:auto"> Add new and update existing (keeps everything else)</label>
+        <label style="font-weight:400"><input type="radio" name="syncMode" value="replace" style="width:auto"> Replace my whole list</label>
+      </div>
+      <div class="btn-row">
+        <label class="btn" for="syncFile">Upload a file</label>
+        <input type="file" id="syncFile" accept=".csv,.xlsx,.xls" hidden>
+        <button class="btn btn-outline" id="syncTemplate">Download template (Excel)</button>
+        <button class="btn btn-outline" id="syncExport">Export my products (Excel)</button>
+      </div>
+      <div id="syncPreview" style="margin-top:12px"></div>
+      <h4 style="margin-top:18px">Before you upload</h4>
+      <ol class="small muted">
+        <li>Template-e "How to fill" sheet ache — age oita dekhun।</li>
+        <li>EXAMPLE- diye shuru row-gulo skip kora hoy।</li>
+        <li>Sudhu prothom sheet-ta pora hoy।</li>
+        <li>.xls / Numbers / OpenDocument file age .xlsx ba CSV korte hobe। Code column na thakle naam theke code banano hoy। Bulk edit: Export → bodlan → upload।</li>
+      </ol>
+      <details><summary><strong>The optional columns</strong></summary><ul class="small muted">
+        <li><strong>regular_price</strong> — ager boro daam (product page-e kete dekhay, chat-e % off hisebe bole; customer ja dibe tai thake)।</li>
+        <li><strong>product_link</strong> — puro https:// link।</li>
+        <li><strong>options</strong> — S | M | L | XL; nijer daam: 1 litre=630 | 1.5 litre=830; option_name Size/Volume/Colour; / diye 5 ta porjonto; "(out)" mane sold out।</li>
+        <li>Ek code/naam-e ekadhik row (colour/combination) = ek product।</li>
+        <li><strong>details</strong> — Length: 54 inch; Material: Georgette।</li>
+        <li><strong>ask_customer</strong> — Body length; Name to print (* = uttor ditei hobe)।</li>
+        <li><strong>photo_2</strong> theke <strong>photo_6</strong> porjonto aro chobi।</li>
+      </ul><p class="small muted">Jekono column baad dile — ba sob row-te khali rakhle — save kora kichu bodlay na। Photo link sobai khulte parbe emon hote hobe: Google Drive photo-te Share → Anyone with the link → Viewer।</p></details>
+      <div class="form-grid" style="margin-top:14px"><div><label>Currency — Shown next to every price</label><input value="BDT" disabled></div>
+      <div><label>&nbsp;</label><button class="btn" id="syncCurrSave" disabled>Save</button></div></div>
+      <div class="btn-row"><button class="btn" id="syncNow" disabled>Sync now — preview first</button></div>
+      <h4 style="margin-top:18px">Every sync · the last 20 · click one to see its jobs</h4>
+      <p class="muted">No sync yet.</p>
+      <h4 style="margin-top:18px">Videos and product links, many at once</h4>
+      <p class="muted small">List download korun, prottek product-er pashe video_link/product_link likhun, upload korun — age preview dekhano hobe।</p>
+      <div class="btn-row"><button class="btn btn-outline" id="syncDlList">Download your product list (Excel)</button>
+      <button class="btn btn-outline" id="syncUpFilled">Upload the filled file</button></div>
+    </div>`;
+    const dlCSV = (name, rows) => {
+      const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = name; a.click(); URL.revokeObjectURL(a.href);
+    };
+    $('#syncTemplate').addEventListener('click', () => {
+      dlCSV('product-template.csv', [
+        ['Product Name', 'Current Price', 'Image Link', 'Category', 'Size', 'Stock', 'regular_price', 'product_link', 'options', 'details'],
+        ['EXAMPLE-Panjabi', 2250, '', 'Men', 'M, L, XL', 18, 2800, '', 'M | L | XL', 'Length: 54 inch; Material: Cotton'],
+      ]);
+      toast('Template download hocche — "How to fill" niyom upore dekhun.', 'ok');
+    });
+    const exportProducts = () => {
+      const rows = [['Product Name', 'Current Price', 'Image Link', 'Category', 'Size', 'Stock', 'regular_price', 'product_link', 'options', 'details']]
+        .concat(live.map(x => [x.name, x.price, x.photo || '', x.category || '', x.size || '', x.stock, '', x.video_link || '', '', x.description || '']));
+      dlCSV('products-export.csv', rows);
+      toast('Products export hocche.', 'ok');
+    };
+    $('#syncExport').addEventListener('click', exportProducts);
+    $('#syncDlList').addEventListener('click', exportProducts);
+    $('#syncUpFilled').addEventListener('click', () => { const f = $('#syncFile'); if (f) f.click(); });
+    $('#syncNow').addEventListener('click', () => toast('Sync preview demo — file upload kore preview dekhun.', 'ok'));
+    $('#syncFile').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      const out = $('#syncPreview'); if (!file || !out) return;
+      if (!/\.csv$/i.test(file.name)) { out.innerHTML = '<p class="muted">Excel file sorasori pora jay na demo-te — CSV-te convert kore upload korun, ba template download korun।</p>'; return; }
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) { out.innerHTML = '<p class="muted">File-e kono product row pelam na।</p>'; return; }
+      const head = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+      const idx = (n) => head.findIndex(h => h.toLowerCase().includes(n));
+      const rows = lines.slice(1).filter(l => !/^"?EXAMPLE-/i.test(l.trim())).map(l => {
+        const c = l.split(',').map(x => x.trim().replace(/^"|"$/g, ''));
+        return { name: c[idx('product name')] || '', price: Number(c[idx('current price')]) || 0, category: c[idx('category')] || '', size: c[idx('size')] || '', stock: Number(c[idx('stock')]) || 0 };
+      }).filter(r => r.name);
+      out.innerHTML = `<div class="card"><h4>Preview — ${rows.length} ta product pelam</h4>
+        ${rows.slice(0, 5).map(r => `<div class="list-row"><div class="list-row-main"><strong>${esc(r.name)}</strong><p class="small muted">${fmtMoney(r.price)} • ${esc(r.category)} • Stock ${r.stock}</p></div></div>`).join('')}
+        ${rows.length > 5 ? `<p class="small muted">…aro ${rows.length - 5} ta</p>` : ''}
+        <div class="btn-row"><button class="btn" id="syncApprove">Approve korun — catalogue-e jog hobe</button></div></div>`;
+      $('#syncApprove').addEventListener('click', async () => {
+        let ok = 0;
+        for (const r of rows) {
+          const d = await api('/api/products', { method: 'POST', body: { name: r.name, price: r.price, category: r.category, size: r.size, stock: r.stock }, quiet: true });
+          if (d) ok++;
+        }
+        toast(ok + ' ta product catalogue-e jog hoyeche.', 'ok');
+        state.products = []; state.deletedProducts = []; await loadProducts(); renderProducts();
+      });
+    });
+    return;
+  }
+  // ---- Photos: try-it panel (image-match-er sathe jukto) ----
+  if (tab === 'photos') {
+    box.innerHTML = `<div class="card"><h3>🖼️ Photos</h3>
+      <p class="muted small">How the AI uses your photos — and how to check whether it can tell your products apart.</p>
+      <div class="card" style="background:var(--surface-muted)">
+        <h4>Try it: show the AI a photo</h4>
+        <p class="muted small">Pick a photo from the catalog or upload one from a customer; AI shows what it sees (which product, closest match); upload is not saved.</p>
+        <div class="btn-row">
+          <label class="btn btn-outline" for="photoUpload">Upload a photo</label>
+          <input type="file" id="photoUpload" accept="image/*" hidden>
+          <span class="small muted">or upload any photo</span>
+        </div>
+        <div class="btn-row" id="photoTryBtns" style="margin-top:8px">
+          ${live.slice(0, 6).map(p => `<button class="btn btn-outline btn-sm" data-try-photo="${esc(p.name)}">${esc(p.photo || '🛍️')} ${esc(p.name)}</button>`).join('')}
+        </div>
+        <p class="small muted" style="margin-top:10px">Test on a photo from your catalog — Try with the example photos</p>
+        <form id="photoTryForm" style="margin-top:8px"><input id="photoTryText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
+        <div class="btn-row"><button class="btn btn-sm" type="submit">AI-ke dekhun</button></div></form>
+        <div id="photoTryOut" style="margin-top:12px"><p class="muted">Pick a photo from the catalog, or upload one — the AI's answer appears here.</p></div>
+      </div>
+      <h4 style="margin-top:16px">Catalogue-er chobi (${live.filter(x => x.photo && x.photo !== '🛍️').length} ta)</h4>
+      <div class="product-grid">${live.map(p => `<div class="product-card-grid" data-pid="${p.id}">
+        <div class="pc-photo" style="font-size:56px">${esc(p.photo || '🛍️')}</div>
+        <div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="small muted">${fmtMoney(p.price)}</div></div></div>`).join('') || '<p class="muted">Kono product nei।</p>'}</div></div>`;
+    async function runPhotoTry(desc) {
+      const out = $('#photoTryOut');
+      out.innerHTML = '<p class="muted">AI dekhche…</p>';
+      const data = await api('/api/products/match', { method: 'POST', body: { description: desc } });
+      if (data === null) { out.innerHTML = ''; return; }
+      const matched = data.product || data.matched || null;
+      const close = asList(data.close_matches || data.matches || data.similar);
+      out.innerHTML = '<p class="small muted">The answer below shows what the AI would decide.</p>' +
+        (matched ? '<p><strong>✅ AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
+          : close.length ? '<p><strong>Nishchit na — kachakachi koyta:</strong></p><div class="product-grid">' + close.map(p => productCardHtml(p, true)).join('') + '</div>'
+          : '<p class="muted">Kono match pelam na।</p>');
+      bindProductCards(out);
     }
-    bindProductCards(out);
-  });
-  await loadProducts(true);
-  renderProductGrid();
+    $$('#photoTryBtns [data-try-photo]').forEach(b => b.addEventListener('click', () => runPhotoTry(b.dataset.tryPhoto)));
+    $('#photoTryForm').addEventListener('submit', (e) => { e.preventDefault(); runPhotoTry($('#photoTryText').value.trim()); });
+    $('#photoUpload').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      runPhotoTry(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+    });
+    $$('.product-card-grid', box).forEach(card => card.addEventListener('click', () => openProductForm(productById(Number(card.dataset.pid)))));
+    return;
+  }
+  // ---- Stock: counting toggle + stats + low/out filter ----
+  if (tab === 'stock') {
+    const sData = await api('/api/settings', { quiet: true });
+    const sSet = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+    const counting = String(sSet.stock_counting || '1') !== '0';
+    const orders = asList(await api('/api/orders', { quiet: true }));
+    const onHand = live.reduce((a, p) => a + (Number(p.stock) || 0), 0);
+    const reserved = orders.filter(o => ['Pending', 'Approved', 'Processing', 'Ready to Ship'].includes(o.status)).reduce((a, o) => a + (Number(o.quantity) || 0), 0);
+    const withCourier = orders.filter(o => o.status === 'In Transit').reduce((a, o) => a + (Number(o.quantity) || 0), 0);
+    const comingBack = orders.filter(o => o.status === 'Returned').reduce((a, o) => a + (Number(o.quantity) || 0), 0);
+    const available = Math.max(0, onHand - reserved);
+    box.innerHTML = `<div class="card"><h3>📦 Stock</h3>
+      <p class="muted small">${counting ? 'Stock counting is on. A counted product with nothing available is told to customers as unavailable; a product you have not counted is unlimited.' : 'Stock counting is off — sob product unlimited hisebe dekhano hobe।'}</p>
+      <div class="btn-row"><button class="btn btn-outline" id="stockToggle">${counting ? 'Switch off' : 'Switch on'}</button></div>
+      <div class="grid grid-6" style="margin-top:14px">
+        <div class="stat-card"><div class="stat-num">${live.length}</div><div class="stat-label">Items</div></div>
+        <div class="stat-card"><div class="stat-num">${counting ? live.length : 0}</div><div class="stat-label">Counted</div></div>
+        <div class="stat-card"><div class="stat-num">${onHand}</div><div class="stat-label">On hand</div></div>
+        <div class="stat-card"><div class="stat-num">${reserved}</div><div class="stat-label">Reserved</div></div>
+        <div class="stat-card"><div class="stat-num">${available}</div><div class="stat-label">Available</div></div>
+        <div class="stat-card"><div class="stat-num">${withCourier}</div><div class="stat-label">With courier</div></div>
+        <div class="stat-card"><div class="stat-num">${comingBack}</div><div class="stat-label">Coming back</div></div>
+      </div>
+      <div class="toolbar" style="margin-top:14px">
+        <input id="stockSearch" placeholder="Search code, name or size..." style="flex:1;min-width:200px">
+        <button class="btn btn-outline" id="stockLowOnly">Low or out only</button>
+      </div>
+      <p class="small muted">Only counted items with 5 or fewer available — "Low or out only" chaple sudhu seguloi dekhabe।</p>
+      <div id="stockTable"></div></div>`;
+    let lowOnly = false;
+    function drawStock() {
+      const q = ($('#stockSearch') ? $('#stockSearch').value : '').trim().toLowerCase();
+      let list = live.filter(p => ((p.name || '') + ' ' + (p.name_bn || '') + ' ' + (p.category || '') + ' ' + (p.size || '') + ' ' + p.id).toLowerCase().includes(q));
+      if (lowOnly) list = list.filter(p => (Number(p.stock) || 0) <= 5);
+      const el = $('#stockTable'); if (!el) return;
+      if (!live.length) { el.innerHTML = '<p class="muted">No products yet — Stock is counted per product. Add your products on the Catalog tab first.</p>'; return; }
+      if (!list.length) { el.innerHTML = '<p class="muted">Kono product milche na।</p>'; return; }
+      el.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Daam</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody>
+        ${list.map(p => `<tr><td><strong>${esc(p.name)}</strong><br><span class="small muted">${esc(p.size || '')}</span></td><td class="money">${fmtMoney(p.price)}</td>
+        <td>${counting ? p.stock : 'Unlimited'}</td><td>${!counting ? 'Unlimited' : (p.stock <= 0 ? '<span class="stock-out">Stock sesh</span>' : (p.stock <= 5 ? '<span class="stock-low">Kom stock</span>' : 'Available'))}</td>
+        <td><button class="btn btn-outline btn-sm" data-stock-edit="${p.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>`;
+      $$('[data-stock-edit]', el).forEach(b => b.addEventListener('click', () => openProductForm(productById(Number(b.dataset.stockEdit)))));
+    }
+    $('#stockToggle').addEventListener('click', async () => {
+      await api('/api/settings', { method: 'PATCH', body: { stock_counting: counting ? '0' : '1' } });
+      toast(counting ? 'Stock counting bondho holo.' : 'Stock counting chalu holo.', 'ok');
+      renderProducts();
+    });
+    $('#stockSearch').addEventListener('input', drawStock);
+    $('#stockLowOnly').addEventListener('click', (e) => { lowOnly = !lowOnly; e.target.classList.toggle('active', lowOnly); drawStock(); });
+    drawStock();
+    return;
+  }
+  // ---- Offers: special offers (product code + period + one line) ----
+  if (tab === 'offers') {
+    const offers = asList(await api('/api/offers', { quiet: true }));
+    box.innerHTML = `<div class="card"><h3>🎟️ Offers</h3>
+      <p class="muted small">SPECIAL OFFERS — ${offers.length ? offers.length + ' ta cholche' : 'none'}</p>
+      <p class="muted">The AI presents these product codes as today's offers while their period runs, and answers 'any discount right now?' from this list. Set the price in your store or on the Products screen — this list never changes a price.</p>
+      <div class="form-grid">
+        <div><label>Product code</label><input id="ofCode" placeholder="e.g. WB4485" required></div>
+        <div><label>Label the AI may use (optional)</label><input id="ofLabel" placeholder="jemon: Eid Offer"></div>
+        <div><label>Starts on</label><input id="ofStart" type="date"><p class="small muted">empty = already running</p></div>
+        <div><label>Ends on</label><input id="ofEnd" type="date"><p class="small muted">empty = until removed</p></div>
+        <div class="full"><label>One line for the AI (optional)</label><input id="ofLine" placeholder="e.g. buy 2 → delivery free"></div>
+      </div>
+      <div class="btn-row"><button class="btn" id="ofAdd">+ Add offer</button></div>
+      <div id="ofList" style="margin-top:14px">
+        ${offers.length ? offers.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.code)}</strong>${o.label ? ' — ' + esc(o.label) : ''}<p class="small muted">${o.starts_on ? 'From ' + esc(o.starts_on) + ' ' : ''}${o.ends_on ? 'to ' + esc(o.ends_on) : 'cholche'}${o.line ? ' • ' + esc(o.line) : ''}</p></div><button class="btn btn-outline btn-sm" data-of-del="${o.id}">Remove</button></div>`).join('') : '<p class="muted">Ekhono kono offer nei — upore form-e prothom offer-ta banan।</p>'}
+      </div></div>`;
+    $('#ofAdd').addEventListener('click', async () => {
+      const code = $('#ofCode').value.trim();
+      if (!code) { toast('Product code dite hobe.', 'err'); return; }
+      const d = await api('/api/offers', { method: 'POST', body: { code, label: $('#ofLabel').value.trim(), starts_on: $('#ofStart').value, ends_on: $('#ofEnd').value, line: $('#ofLine').value.trim() } });
+      if (d === null) return;
+      toast('Offer jog hoyeche — AI ekhon theke eta bolbe।', 'ok');
+      renderProducts();
+    });
+    $$('[data-of-del]').forEach(b => b.addEventListener('click', async () => {
+      await api('/api/offers/' + b.dataset.ofDel, { method: 'DELETE' });
+      toast('Offer sorano hoyeche.', 'ok');
+      renderProducts();
+    }));
+    return;
+  }
+  // ---- Numbers: product page-er performance (7/30 din) ----
+  if (tab === 'numbers') {
+    const days = Number(state.prodNumDays) || 30;
+    const evs = asList(await api('/api/product-events?days=' + days, { quiet: true }));
+    const views = evs.filter(e => e.event === 'view').length;
+    const buys = evs.filter(e => e.event === 'buy').length;
+    const pageOrders = evs.filter(e => e.event === 'order').length;
+    const perProd = {};
+    evs.forEach(e => { (perProd[e.product_id] = perProd[e.product_id] || { view: 0, buy: 0, order: 0 })[e.event]++; });
+    box.innerHTML = `<div class="card"><h3>📊 Numbers</h3>
+      <p class="muted small">How your product pages are doing: how many times a customer opened one, tapped Buy Now, and ordered there. These are orders placed on the product page, not every order of the shop — an order taken in the chat or written by your team is not counted here.</p>
+      <div class="pill-tabs">
+        <button class="filter-chip ${days === 7 ? 'active' : ''}" data-d="7">7 days</button>
+        <button class="filter-chip ${days === 30 ? 'active' : ''}" data-d="30">30 days</button>
+      </div>
+      <div class="grid grid-3" style="margin-top:14px">
+        <div class="stat-card"><div class="stat-num">${views}</div><div class="stat-label">Page khola hoyeche</div></div>
+        <div class="stat-card"><div class="stat-num">${buys}</div><div class="stat-label">Buy Now tap</div></div>
+        <div class="stat-card"><div class="stat-num">${pageOrders}</div><div class="stat-label">Page theke order</div></div>
+      </div>
+      ${views === 0 ? `<p class="muted" style="margin-top:14px">No customer has opened a product page in the last ${days} days. A product page opens when a customer taps বিস্তারিত on a product card.</p>` : ''}
+      ${Object.keys(perProd).length ? `<div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Product</th><th>Views</th><th>Buy Now</th><th>Orders</th></tr></thead><tbody>
+        ${Object.entries(perProd).map(([pid, c]) => { const pr = productById(Number(pid)); return `<tr><td><strong>${pr ? esc(pr.name) : '#' + pid}</strong></td><td>${c.view}</td><td>${c.buy}</td><td>${c.order}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+    </div>`;
+    $$('[data-d]', box).forEach(b => b.addEventListener('click', () => { state.prodNumDays = Number(b.dataset.d); renderProducts(); }));
+    return;
+  }
 }
 function productCardHtml(p, withBtn) {
+  const badges = `${p.featured ? ' <span class="badge badge-lime">Featured</span>' : ''}${p.hidden ? ' <span class="badge badge-grey">Hidden</span>' : ''}${p.deleted ? ' <span class="badge badge-red">Deleted</span>' : ''}`;
   return `<div class="product-card-grid" data-pid="${p.id}">
     <div class="pc-photo">${esc(p.photo || '🛍️')}</div>
     <div class="pc-body">
-      <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}</div>
+      <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}${badges}</div>
       <div class="pc-price">${fmtMoney(p.price)}</div>
-      <div class="small muted">Size: ${esc(p.size || '[bracket]')} • ${p.stock > 0 ? 'Stock: ' + p.stock + ' ta' : '<span class="stock-out">Stock sesh</span>'}</div>
-      ${withBtn ? '<div class="btn-row"><button class="btn btn-sm" data-buy="' + p.id + '">Buy Now</button><button class="btn btn-outline btn-sm" data-details="' + p.id + '">Bistarito</button></div>' : ''}
+      <div class="small muted">${p.code ? 'কোড: ' + esc(p.code) + ' • ' : ''}Size: ${esc(p.size || '[bracket]')} • ${p.stock > 0 ? 'Stock: ' + p.stock + ' ta' : '<span class="stock-out">Stock sesh</span>'}</div>
+      ${p.deleted ? '<div class="btn-row"><button class="btn btn-sm" data-restore="' + p.id + '">Restore korun</button></div>'
+        : withBtn ? '<div class="btn-row"><button class="btn btn-sm" data-buy="' + p.id + '">Buy Now</button><button class="btn btn-outline btn-sm" data-details="' + p.id + '">Bistarito</button></div>' : ''}
     </div></div>`;
 }
 function renderProductGrid() {
   const grid = $('#productGrid');
   if (!grid) return;
-  if (!state.products.length) { grid.innerHTML = emptyState('🛍️', 'Kono product nei', 'Prothom product-ta jog korun — link, Facebook post ba Excel thekeo jog kora jay.'); return; }
-  grid.innerHTML = state.products.map(p => productCardHtml(p, true)).join('');
+  const q = (state.prodSearch || '').trim().toLowerCase();
+  const f = state.prodFilter || 'all';
+  let list = (f === 'deleted' ? (state.deletedProducts || []) : state.products);
+  if (f === 'featured') list = list.filter(p => p.featured);
+  if (f === 'hidden') list = list.filter(p => p.hidden);
+  if (f === 'out') list = list.filter(p => (Number(p.stock) || 0) <= 0);
+  if (f === 'photo') list = list.filter(p => p.photo && p.photo !== '🛍️');
+  if (q) list = list.filter(p => ((p.name || '') + ' ' + (p.name_bn || '') + ' ' + (p.category || '') + ' ' + p.id).toLowerCase().includes(q));
+  const nothing = $('#prodNothing');
+  if (nothing) nothing.hidden = state.products.length > 0 && !list.length;
+  if (!state.products.length && !(state.deletedProducts || []).length) {
+    grid.innerHTML = `<div class="card" style="text-align:center;padding:40px 20px">
+      <h3>No products yet</h3>
+      <p class="muted">Add a product here, or upload a CSV of the whole catalogue on the Sync tab and approve its preview. The products land here.</p>
+      <div class="btn-row" style="justify-content:center"><button class="btn" id="prodEmptyAdd">+ Add product</button></div></div>`;
+    const b = $('#prodEmptyAdd'); if (b) b.addEventListener('click', () => openProductForm(null));
+    return;
+  }
+  if (!list.length) { grid.innerHTML = emptyState('🛍️', 'Kono product milche na', 'Onno vabe khujun, ba filter bodlan.'); return; }
+  grid.innerHTML = list.map(p => productCardHtml(p, !p.deleted)).join('');
   bindProductCards(grid);
+  $$('[data-restore]', grid).forEach(b => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const r = await api('/api/products/' + b.dataset.restore, { method: 'PATCH', body: { deleted: 0 } });
+    if (r === null) return;
+    toast('Product restore kora hoyeche.', 'ok');
+    state.products = []; state.deletedProducts = []; await loadProducts(); renderProducts();
+  }));
 }
 function bindProductCards(root) {
   $$('.product-card-grid', root).forEach(card => card.addEventListener('click', (e) => {
@@ -2328,7 +2905,10 @@ function openProductForm(existing) {
       <label>Link / Facebook post / Excel note</label>
       <input id="pfSource" placeholder="jemon: Facebook post link, ba Excel file-er naam">
       <label>Video link (optional)</label><input id="pfVideo" value="${esc(p.video_link || '')}">
-      <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      <label style="font-weight:400"><input type="checkbox" id="pfFeatured" ${p.featured ? 'checked' : ''} style="width:auto"> Featured — catalogue-r upore dekhabe</label>
+      <label style="font-weight:400"><input type="checkbox" id="pfHidden" ${p.hidden ? 'checked' : ''} style="width:auto"> Hidden — AI kokhono offer korbe na</label>
+      <div class="btn-row"><button class="btn" type="submit">Save korun</button>
+      ${existing ? '<button class="btn btn-outline" type="button" id="pfDelete" style="color:var(--red)">Delete korun</button>' : ''}</div>
     </form>`);
   $('#productForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2339,18 +2919,27 @@ function openProductForm(existing) {
       photo: $('#pfPhoto').value.trim(), delivery_days: $('#pfDays').value.trim(),
       description: $('#pfDesc').value.trim(), video_link: $('#pfVideo').value.trim(),
       source_note: $('#pfSource').value.trim(),
+      featured: $('#pfFeatured').checked ? 1 : 0, hidden: $('#pfHidden').checked ? 1 : 0,
     };
     let d;
     if (existing) d = await api('/api/products/' + p.id, { method: 'PATCH', body });
     else d = await api('/api/products', { method: 'POST', body });
     if (d === null) return;
     closeModal(); toast('Product save hoyeche.', 'ok');
-    state.products = []; await loadProducts(); renderProductGrid();
+    state.products = []; state.deletedProducts = []; await loadProducts(); renderProductGrid();
+  });
+  const delBtn = $('#pfDelete');
+  if (delBtn) delBtn.addEventListener('click', async () => {
+    const r = await api('/api/products/' + p.id, { method: 'PATCH', body: { deleted: 1 } });
+    if (r === null) return;
+    closeModal(); toast('Product delete kora hoyeche — Deleted filter theke restore kora jabe.', 'ok');
+    state.products = []; state.deletedProducts = []; await loadProducts(); renderProducts();
   });
 }
 function openProductPage(id, goBuy) {
   const p = productById(id);
   if (!p) return;
+  trackProductEvent(id, 'view'); // Numbers tab-er jonno
   openModal('🛍️ ' + p.name + (p.name_bn ? ' (' + p.name_bn + ')' : ''), `
     <div class="pc-photo" style="font-size:72px;text-align:center;background:var(--accent-soft);border-radius:12px;padding:18px">${esc(p.photo || '🛍️')}</div>
     <dl class="kv" style="margin-top:14px">
@@ -2374,6 +2963,7 @@ function openProductPage(id, goBuy) {
 function showBuyForm(p) {
   const box = $('#ppBuyForm');
   box.hidden = false;
+  trackProductEvent(p.id, 'buy'); // Numbers tab-er jonno
   box.innerHTML = `
     <form id="buyForm">
       <label>Apnar naam</label><input id="buyName" required>
@@ -2392,7 +2982,9 @@ function showBuyForm(p) {
       if (c && c.discount != null) { discount = Number(c.discount) || 0; }
       else if (c === null) { coupon = ''; }
     }
-    const delivery = /dhaka/i.test($('#buyAddress').value) ? 70 : 120; // Dhaka-r vitore 70, baire 120
+    const dIn = (state.brand && Number(state.brand.deliveryInsideDhaka)) || 70;
+    const dOut = (state.brand && Number(state.brand.deliveryOutsideDhaka)) || 100;
+    const delivery = /dhaka/i.test($('#buyAddress').value) ? dIn : dOut; // Dhaka-r vitore / baire — config theke
     const total = p.price - discount + delivery;
     const r = await api('/api/orders', { method: 'POST', body: {
       customer_name: $('#buyName').value.trim(), phone: $('#buyPhone').value.trim(),
@@ -2400,13 +2992,19 @@ function showBuyForm(p) {
       total, coupon_code: coupon, discount, delivery_charge: delivery, status: 'Pending',
     }});
     if (r === null) return;
+    trackProductEvent(p.id, 'order'); // Numbers tab-er jonno
+    // Server-i asol hisab kore (free-delivery threshold soho) — bill-e server-er
+    // total/delivery/discount bosao, jate bill ar public order page mile.
+    const serverTotal = (r && r.total != null) ? Number(r.total) : total;
+    const serverDelivery = (r && r.delivery_charge != null) ? Number(r.delivery_charge) : delivery;
+    const serverDiscount = (r && r.discount != null) ? Number(r.discount) : discount;
     const orderNo = (r && (r.order_number || (r.order && r.order.order_number))) || '[bracket]';
     out.innerHTML = `<div class="bill-block" style="max-width:100%"><h4>🧾 Bill — ${esc(orderNo)}</h4>
       <div class="bill-row"><span>${esc(p.name)} × 1</span><span>${fmtMoney(p.price)}</span></div>
-      ${discount ? `<div class="bill-row"><span>Coupon (${esc(coupon)})</span><span>− ${fmtMoney(discount)}</span></div>` : ''}
-      <div class="bill-row"><span>Delivery</span><span>${fmtMoney(delivery)}</span></div>
-      <div class="bill-total"><span>Mot</span><span>${fmtMoney(total)}</span></div>
-      <p class="small muted" style="margin-top:8px">Bill-ta customer-er chat-eo pathano hoyeche. Order status page-e sob somoy update thakbe.</p></div>`;
+      ${serverDiscount ? `<div class="bill-row"><span>Coupon (${esc(coupon)})</span><span>− ${fmtMoney(serverDiscount)}</span></div>` : ''}
+      <div class="bill-row"><span>Delivery</span><span>${serverDelivery === 0 ? '<span class="bill-free">Free</span>' : fmtMoney(serverDelivery)}</span></div>
+      <div class="bill-total"><span>Mot</span><span>${fmtMoney(serverTotal)}</span></div>
+      <p class="small muted" style="margin-top:8px">Bill-ta customer-er chat-eo pathano hoyeche. Order status page-e sob somoy update thakbe. <a href="/order/${esc(orderNo)}" target="_blank" rel="noopener">Order status dekhun →</a></p></div>`;
     state.orders = []; await loadOrders();
     toast('Order confirm hoyeche — bill chat-e gelo.', 'ok');
   });
@@ -2417,6 +3015,10 @@ async function renderCoupons() {
   const view = $('#view');
   view.innerHTML = `
     <div class="toolbar"><button class="btn" id="addCouponBtn">+ Coupon toiri korun</button></div>
+    <div class="card"><h3>🚚 Free delivery threshold</h3>
+      <p class="muted small">Order-er product mot ei takar soman/ba beshi hole delivery Free — bill-e "Delivery Free" dekhabe, ar AI-o "ডেলিভারি ফ্রি" bolbe (team confirm korbe na)। Delivery/Payment settings thekeo bodlano jay।</p>
+      <div class="form-grid"><div><label>Free delivery koto takar order-e (৳)</label><input id="freeThr" type="number" min="0" value="2000"></div></div>
+      <div class="btn-row"><button class="btn" id="freeThrSave">Save korun</button><span class="small muted" id="freeThrSaved"></span></div></div>
     <div class="card"><h3>🎟️ Coupons</h3><div id="couponList"><p class="muted">Load hocche…</p></div></div>
     <div class="card"><h3>🧪 Coupon tester</h3>
       <p class="muted small">Code bosiye dekhun koto char hobe — char-ta order ar bill-e uthe jay.</p>
@@ -2428,6 +3030,19 @@ async function renderCoupons() {
         <div class="btn-row"><button class="btn" type="submit">Apply kore dekhun</button></div>
       </form>
       <div id="couponTestOut" style="margin-top:12px"></div></div>`;
+  // Free-delivery threshold — settings theke load + save
+  (async () => {
+    const sData = await api('/api/settings', { quiet: true });
+    const el = $('#freeThr'); if (!el) return;
+    if (sData && sData.delivery_free_threshold != null) el.value = sData.delivery_free_threshold;
+  })();
+  $('#freeThrSave').addEventListener('click', async () => {
+    const v = Number($('#freeThr').value) || 0;
+    const r = await api('/api/settings', { method: 'PATCH', body: { delivery_free_threshold: String(v) } });
+    if (r === null) return;
+    $('#freeThrSaved').textContent = '✓ Save kora hoyeche — ekhon theke ৳' + v + ' ba tar beshi order-e delivery Free.';
+    toast('Free-delivery threshold save hoyeche.', 'ok');
+  });
   $('#addCouponBtn').addEventListener('click', () => {
     openModal('🎟️ Notun coupon', `
       <form id="couponForm">
@@ -3415,7 +4030,18 @@ async function renderAnalytics() {
     <div class="card"><h3>🔮 What comes next</h3>
       <p class="muted">When a page connects, the numbers start coming in.</p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="anOpenBilling">Open billing</button>
-      <button class="btn btn-outline btn-sm" id="anOpenOrders">Open orders</button></div></div>`;
+      <button class="btn btn-outline btn-sm" id="anOpenOrders">Open orders</button></div></div>
+    <div class="card"><h3>⭐ Page reviews</h3>
+      <p class="muted small">Customer-ra "Rate us" modal theke je rating dey, seta page review hisebe ekhane + public page-e (landing / product page) dekhano hoy।</p>
+      <div id="anReviews"><p class="muted">Load hocche…</p></div></div>`;
+  (async () => {
+    const revs = asList(await api('/api/reviews', { quiet: true }));
+    const box = $('#anReviews'); if (!box) return;
+    if (!revs.length) { box.innerHTML = '<p class="muted">Ekono kono review nei.</p>'; return; }
+    const avg = (revs.reduce((a, r) => a + (Number(r.stars) || 0), 0) / revs.length).toFixed(1);
+    box.innerHTML = `<p><strong>${avg} ★</strong> · ${revs.length} ta page review</p>` +
+      revs.map(r => `<div class="list-row"><div class="list-row-main"><strong>${'★'.repeat(Number(r.stars) || 0)}${'☆'.repeat(5 - (Number(r.stars) || 0))}</strong> ${esc(r.reviewer || 'Customer')} <span class="badge badge-lime">Page review</span><p>${esc(r.text || '')}</p><p class="small muted">${esc(r.product_name || '')} · Order ${esc(r.order_number || '')} · ${fmtDate(r.created_at)}</p></div></div>`).join('');
+  })();
   $$('#anTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
     $$('#anTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
     if (c.dataset.t === 'conversations') { switchView('inbox'); return; }
@@ -3732,7 +4358,7 @@ async function renderKnowledge() {
     openModal('📚 Notun knowledge', `
       <form id="knForm">
         <label>Title</label><input id="knTitle" required placeholder="jemon: Delivery charge">
-        <label>Body — AI ekhan theke uttor nibe</label><textarea id="knBody" required placeholder="jemon: Dhaka-r vitore ৳70, baire ৳120. COD available."></textarea>
+        <label>Body — AI ekhan theke uttor nibe</label><textarea id="knBody" required placeholder="jemon: Dhaka-r vitore ৳70, baire ৳100. COD available."></textarea>
         <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
       </form>`);
     $('#knForm').addEventListener('submit', async (e) => {
@@ -4000,23 +4626,42 @@ async function renderChannels() {
 
 
 /* ================= BUSINESS DETAILS ================= */
+/* Business type (প্রোডাক্ট / সেবা / দুটোই) drives the sidebar + Business Details
+   sub-tabs: product -> Products + Delivery in sidebar; service -> Bookings in
+   sidebar + "বুকিং" tab here; both -> both. Demo default = product. */
+async function applyBusinessType() {
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const t = s.business_type || 'product';
+  const prod = t !== 'service', svc = t !== 'product';
+  $$('#mainNav [data-view="products"]').forEach(b => { b.hidden = !prod; });
+  $$('#mainNav [data-view="delivery"]').forEach(b => { b.hidden = !prod; });
+  $$('#mainNav [data-view="bookings"]').forEach(b => { b.hidden = !svc; });
+  return t;
+}
+
 async function renderBusinessDetails() {
   const view = $('#view');
   const sData = await api('/api/settings', { quiet: true });
   const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
-  const btype = s.business_type || 'service';
+  const btype = s.business_type || 'product';
+  const showBooking = btype === 'service' || btype === 'both';
   const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
   const bdLang = state.bdLang || 'bn';
   const TABS = [
-    { t: 'ব্যবসা', d: 'নাম, কী বিক্রি করেন, সময়, ঠিকানা' },
-    { t: 'AI কীভাবে কথা বলবে', d: 'ভাষা, সুর, সম্বোধন, প্রথম মেসেজ' },
-    { t: 'বুকিং', d: 'বুকিংয়ের নিয়ম ও মেসেজ' },
-    { t: 'আপনার সাথে যোগাযোগ', d: 'আমরা যে নাম ও নম্বরে যোগাযোগ করি' },
-    { t: 'সাপোর্ট অ্যাক্সেস', d: 'আমরা আপনার ডেটা দেখতে পারব কি না' },
-    { t: 'ব্যবসা বন্ধ করুন', d: 'কিছু মুছে যায় না' },
+    { k: 'biz', t: 'ব্যবসা', d: 'নাম, কী বিক্রি করেন, সময়, ঠিকানা' },
+    { k: 'payment', t: 'পেমেন্ট ও ফেরত', d: 'গ্রাহক কীভাবে টাকা দেন, ফেরতের নিয়ম' },
+    { k: 'voice', t: 'AI কীভাবে কথা বলবে', d: 'ভাষা, সুর, সম্বোধন, প্রথম মেসেজ' },
+    ...(showBooking ? [{ k: 'booking', t: 'বুকিং', d: 'বুকিংয়ের নিয়ম ও মেসেজ' }] : []),
+    { k: 'contact', t: 'আপনার সাথে যোগাযোগ', d: 'আমরা যে নাম ও নম্বরে যোগাযোগ করি' },
+    { k: 'access', t: 'সাপোর্ট অ্যাক্সেস', d: 'আমরা আপনার ডেটা দেখতে পারব কি না' },
+    { k: 'close', t: 'ব্যবসা বন্ধ করুন', d: 'কিছু মুছে যায় না' },
   ];
+  let tab = state.bdTab || 'biz';
+  if (!TABS.some(x => x.k === tab)) tab = 'biz';
+  const cur = TABS.find(x => x.k === tab);
   view.innerHTML = `
-    ${pageHead('YOUR BUSINESS', bdLang === 'bn' ? 'Business Details' : 'Business Details', 'What your business is, what it sells, when it is open and how customers pay — set once; every channel answers from it.')}
+    ${pageHead('YOUR BUSINESS', 'Business Details', 'What your business is, what it sells, when it is open and how customers pay — set once; every channel answers from it.')}
     <div class="banner banner-cream" style="margin-bottom:14px">🏪 <strong>আলাদা আরেকটি দোকান বা ব্র্যান্ড চালান?</strong> প্রতিটির নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম — একই লগইনে।
       <button class="btn btn-sm" id="bdAddBiz" style="margin-left:10px">আরেকটি ব্যবসা যোগ করুন</button></div>
     <div class="toolbar" style="justify-content:space-between">
@@ -4026,24 +4671,30 @@ async function renderBusinessDetails() {
           <button class="filter-chip ${bdLang === 'bn' ? 'active' : ''}" id="bdLangBn">বাংলা</button>
           <button class="filter-chip ${bdLang === 'en' ? 'active' : ''}" id="bdLangEn">EN</button>
         </span>
+        <button class="btn btn-outline btn-sm" id="bdGoProducts">🛍️ প্রোডাক্ট</button>
+        <button class="btn btn-outline btn-sm" id="bdGoDelivery">🚚 ডেলিভারি</button>
         <button class="btn btn-outline btn-sm" id="bdGoKnowledge">📚 নলেজ</button>
         <button class="btn btn-outline btn-sm" id="bdGoChannels">🔗 চ্যানেল</button>
       </span>
     </div>
-    <div class="pill-tabs" id="bdTabs">
-      ${TABS.map((x, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-t="${i}">${x.t}</button>`).join('')}
-    </div>
-    <p class="small muted" id="bdTabDesc">${TABS[0].d}</p>
-    <div id="bdBody"></div>`;
+    <div class="settings-layout" style="margin-top:16px">
+      <div class="subnav">
+        <p class="eyebrow">ব্যবসার তথ্য</p>
+        ${TABS.map(x => `<button class="subnav-item ${x.k === tab ? 'active' : ''}" data-t="${x.k}"><strong>${x.t}</strong><span>${x.d}</span></button>`).join('')}
+      </div>
+      <div id="bdBody"></div>
+    </div>`;
   $('#bdAddBiz').addEventListener('click', () => {
     openModal('🏪 আরেকটি ব্যবসা যোগ করুন', '<p class="muted">একই লগইনে আরেকটি দোকান বা ব্র্যান্ড চালানো যায় — প্রতিটার নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম থাকে।</p><p class="muted">Demo-te ekta business-i thake — arekta jog korte chaile Help-e "নতুন প্রশ্ন" diye janaben.</p><div class="btn-row"><button class="btn" id="bdAddOk">ঠিক আছে</button></div>');
     $('#bdAddOk').addEventListener('click', closeModal);
   });
   $('#bdLangBn').addEventListener('click', () => { state.bdLang = 'bn'; renderBusinessDetails(); });
   $('#bdLangEn').addEventListener('click', () => { state.bdLang = 'en'; renderBusinessDetails(); });
+  $('#bdGoProducts').addEventListener('click', () => switchView('products'));
+  $('#bdGoDelivery').addEventListener('click', () => switchView('delivery'));
   $('#bdGoKnowledge').addEventListener('click', () => switchView('knowledge'));
   $('#bdGoChannels').addEventListener('click', () => switchView('channels'));
-  let tab = 0;
+  $$('.subnav-item').forEach(b => b.addEventListener('click', () => { state.bdTab = b.dataset.t; renderBusinessDetails(); }));
   async function saveVoice(patch) {
     const r = await api('/api/settings', { method: 'PATCH', body: patch });
     if (r === null) return false;
@@ -4053,9 +4704,103 @@ async function renderBusinessDetails() {
   function drawBd() {
     const body = $('#bdBody');
     if (!body) return;
-    const desc = $('#bdTabDesc'); if (desc) desc.textContent = TABS[tab].d;
-    // Tab 1 — AI কীভাবে কথা বলবে (ভাষা, সুর, সম্বোধন, প্রথম মেসেজ)
-    if (tab === 1) {
+    // Tab — ব্যবসা (main): naam, type radio, ki bikri koren, somoy, phone, thikana
+    if (tab === 'biz') {
+      const nameVal = (s.shop_name && !String(s.shop_name).includes('bracket')) ? s.shop_name : brandName;
+      const sellsLabel = btype === 'service' ? 'কী সেবা দেন?' : (btype === 'both' ? 'কী বিক্রি করেন / কী সেবা দেন?' : 'কী বিক্রি করেন?');
+      body.innerHTML = `<div class="card">
+        <h3>ব্যবসা</h3>
+        <p class="muted small">নাম, কী বিক্রি করেন, সময়, ঠিকানা</p>
+        <label>ব্যবসার নাম</label>
+        <input id="bdName" value="${esc(nameVal)}">
+        <p class="small muted">যে নামে গ্রাহকরা আপনাকে চেনে।</p>
+        <label>গ্রাহক আপনার কাছ থেকে কীভাবে কেনেন?</label>
+        <div>
+          <label style="font-weight:400;display:block"><input type="radio" name="bdType" value="product" ${btype === 'product' ? 'checked' : ''} style="width:auto"> প্রোডাক্ট, গ্রাহককে অর্ডার ডেলিভারি হয়</label>
+          <label style="font-weight:400;display:block"><input type="radio" name="bdType" value="service" ${btype === 'service' ? 'checked' : ''} style="width:auto"> সেবা, আপনার/টিমের বুকিং</label>
+          <label style="font-weight:400;display:block"><input type="radio" name="bdType" value="both" ${btype === 'both' ? 'checked' : ''} style="width:auto"> দুটোই</label>
+        </div>
+        <p class="small muted">প্রোডাক্ট অর্ডার হয়, তারপর ডেলিভারি যায়। সেবা বুক করা যায় — আপনার/টিমের, ভিডিও, কল, সিট বা অন্য ভাবেই।</p>
+        <label>${sellsLabel}</label>
+        <input id="bdSells" value="${esc(s.business_sells || '')}" placeholder="পোশাক, কসমেটিকস, ইলেকট্রনিকস">
+        <p class="small muted">কয়েকটি শব্দের মধ্যে — পোশাক, কসমেটিকস, ইলেকট্রনিকস।</p>
+        <label>খোলা থাকার সময়</label>
+        <input id="bdHours" value="${esc(s.open_hours || 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা')}">
+        <p class="small muted">যাতে সে কখনো মাঝরাতে ফোন করার কথা না দেয়।</p>
+        <label>ফোন নম্বর</label>
+        <input id="bdPhone" value="${esc(s.shop_phone || '01700000000')}" placeholder="01XXXXXXXXX">
+        <p class="small muted">কোনো গ্রাহক মানুষের সাথে কথা বলতে চাইলে অ্যাসিস্ট্যান্ট এই নম্বরটি দেবে।</p>
+        <label>ঠিকানা</label>
+        <input id="bdAddress" value="${esc(s.business_address || '')}" placeholder="বাড়ি ১২, রোড ৪, ধানমন্ডি, ঢাকা">
+        <p class="small muted">গ্রাহক কখনো আপনার কাছে এলে কোথায় আসবে।</p>
+        ${''}<div id="bdFeesWrap" ${btype === 'product' ? 'hidden' : ''}><label>আপনার সেবা ও ফি</label>
+        <textarea id="bdFees" placeholder="jemon: Consultation ৳500, Package ৳2,000">${esc(s.business_fees || '')}</textarea></div>
+        <div class="btn-row"><button class="btn" id="bdSave">সেভ করুন</button></div>
+        <p class="small muted" style="margin-top:10px">Save korlei AI ekhon theke ei tottho diye uttor dibe। Type bodlale sidebar ar sub-tab-gulo sathe sathe bodle jabe।</p>
+      </div>`;
+      $$('input[name="bdType"]').forEach(r => r.addEventListener('change', () => {
+        // Radio bodlale label/fees field sathe sathe bodle (save na korle sudhu preview)
+        const v = document.querySelector('input[name="bdType"]:checked').value;
+        const sellsInput = $('#bdSells');
+        const lbl = sellsInput ? sellsInput.previousElementSibling : null;
+        if (lbl) lbl.textContent = v === 'service' ? 'কী সেবা দেন?' : (v === 'both' ? 'কী বিক্রি করেন / কী সেবা দেন?' : 'কী বিক্রি করেন?');
+        const wrap = $('#bdFeesWrap'); if (wrap) wrap.hidden = (v === 'product');
+      }));
+      $('#bdSave').addEventListener('click', async () => {
+        const typeEl = document.querySelector('input[name="bdType"]:checked');
+        const feesEl = $('#bdFees');
+        const r = await api('/api/settings', { method: 'PATCH', body: {
+          shop_name: $('#bdName').value.trim(), shop_phone: $('#bdPhone').value.trim(),
+          business_type: typeEl ? typeEl.value : 'product',
+          business_sells: $('#bdSells').value.trim(), open_hours: $('#bdHours').value.trim(),
+          business_address: $('#bdAddress').value.trim(),
+          ...(feesEl ? { business_fees: feesEl.value.trim() } : {}),
+        } });
+        if (r === null) return;
+        toast('Business details save hoyeche — AI ekhon theke ei tottho diye uttor dibe.', 'ok');
+        await applyBusinessType();
+        state.bdTab = 'biz';
+        renderBusinessDetails();
+      });
+      return;
+    }
+    // Tab — পেমেন্ট ও ফেরত: Delivery link card + 3 field (neutral demo values)
+    if (tab === 'payment') {
+      body.innerHTML = `<div class="card">
+        <h3>পেমেন্ট ও ফেরত</h3>
+        <p class="muted small">গ্রাহক কীভাবে টাকা দেন, ফেরতের নিয়ম</p>
+        <div class="banner banner-cream" style="margin-bottom:14px">🚚 <strong>ডেলিভারি চার্জ, সময় আর গ্রাহককে মেসেজ — এগুলো এখন এক জায়গায় — ডেলিভারি মেনুতে।</strong> এখানে চাপলে সেখানে যাবেন।
+          <button class="btn btn-sm" id="bdGoDelivery2" style="margin-left:10px">ডেলিভারি মেনু →</button></div>
+        <label>ডেলিভারি নিয়ে আর কিছু বলার আছে? (না লিখলেও চলে)</label>
+        <textarea id="payDelNotes" placeholder="jemon: ৳1000-er upore free delivery">${esc(s.pay_delivery_notes || '')}</textarea>
+        <p class="small muted">Number diye ja bojhano jay na — free-delivery limit, Dhaka-r baire advance, ojon onujayi charge — AI customer-ke egulo number-er sathei bole।</p>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payDelNotes">🎤 Speak to type</button></div>
+        <label>গ্রাহক কীভাবে টাকা দেবে</label>
+        <textarea id="payHowPay" placeholder="jemon: COD, bKash, Nagad">${esc(s.pay_how_pay || 'Cash on Delivery (COD) available।')}</textarea>
+        <p class="small muted">Jeivabe customer-ke bolen sevabei likhun — COD kina, bKash/Nagad number (personal na merchant), advance lage kina — AI thik eitai bolbe।</p>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payHowPay">🎤 Speak to type</button></div>
+        <label>ফেরত ও বদলের নিয়ম (যদি থাকে)</label>
+        <textarea id="payReturnRules" placeholder="jemon: 7 din-er moddhe defect thakle exchange">${esc(s.pay_return_rules || 'Defect/damage thakle 7 din-er moddhe exchange — tag soho, unused obosthay।')}</textarea>
+        <p class="small muted">Koto din + ki shorto — khali rakhle emon proshno team-er kache jabe।</p>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payReturnRules">🎤 Speak to type</button></div>
+        <div class="btn-row"><button class="btn" id="bdSavePay">সেভ করুন</button></div>
+        <p class="small muted">Demo content — asol payment/return niyom ekhane boshan।</p>
+      </div>`;
+      $('#bdGoDelivery2').addEventListener('click', () => switchView('delivery'));
+      $$('[data-mic]').forEach(b => b.addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.')));
+      $('#bdSavePay').addEventListener('click', async () => {
+        const r = await api('/api/settings', { method: 'PATCH', body: {
+          pay_delivery_notes: $('#payDelNotes').value.trim(),
+          pay_how_pay: $('#payHowPay').value.trim(),
+          pay_return_rules: $('#payReturnRules').value.trim(),
+        } });
+        if (r === null) return;
+        toast('Payment ar ferot-er niyom save hoyeche.', 'ok');
+      });
+      return;
+    }
+    // Tab — AI কীভাবে কথা বলবে (ভাষা, সুর, সম্বোধন, প্রথম মেসেজ)
+    if (tab === 'voice') {
       const lang = s.ai_lang || 'bn';
       const address = s.ai_address || 'sir';
       const nameAddr = String(s.ai_name_address) === '1';
@@ -4099,8 +4844,8 @@ async function renderBusinessDetails() {
       });
       return;
     }
-    // Tab 2 — বুকিং (বুকিংয়ের নিয়ম ও মেসেজ; kono Save button nei — auto-save)
-    if (tab === 2) {
+    // Tab — বুকিং (sudhu সেবা/দুটোই type-e; kono Save button nei — auto-save)
+    if (tab === 'booking') {
       const conf = (k) => String(s['bk_confirm_' + k]) === '1';
       body.innerHTML = `<div class="card">
         <h3>বুকিং</h3>
@@ -4143,8 +4888,8 @@ async function renderBusinessDetails() {
       }));
       return;
     }
-    // Tab 3 — আপনার সাথে যোগাযোগ
-    if (tab === 3) {
+    // Tab — আপনার সাথে যোগাযোগ
+    if (tab === 'contact') {
       body.innerHTML = `<div class="card">
         <h3>আমরা আপনার সাথে যেভাবে যোগাযোগ করব</h3>
         <p class="muted small">আমরা যে নাম ও নম্বরে যোগাযোগ করি</p>
@@ -4164,8 +4909,8 @@ async function renderBusinessDetails() {
       });
       return;
     }
-    // Tab 4 — সাপোর্ট অ্যাক্সেস
-    if (tab === 4) {
+    // Tab — সাপোর্ট অ্যাক্সেস
+    if (tab === 'access') {
       const acc = s.support_access || 'off';
       const until = s.support_access_until || '';
       const on = acc !== 'off';
@@ -4204,58 +4949,15 @@ async function renderBusinessDetails() {
       })();
       return;
     }
-    // Tab 5 — ব্যবসা বন্ধ করুন (real app-e ei panel khali)
-    if (tab === 5) {
-      body.innerHTML = `<div class="card">
-        <h3>ব্যবসা বন্ধ করুন</h3>
-        <p class="muted">এই বিভাগটি এখনো খালি।</p>
-        <p class="muted small">ব্যবসা বন্ধ করতে চাইলে Help page-e "নতুন প্রশ্ন" diye team-ke janaben — kono data muche jabe na।</p>
-      </div>`;
-      return;
-    }
-    // Tab 0 — ব্যবসা (main)
+    // Tab — ব্যবসা বন্ধ করুন (real app-e ei panel khali)
     body.innerHTML = `<div class="card">
-      <div class="form-grid">
-        <div><label>ব্যবসার নাম</label><input id="bdName" value="${esc(s.shop_name || '')}"></div>
-        <div><label>ফোন নম্বর</label><input id="bdPhone" value="${esc(s.shop_phone || '')}" placeholder="01XXXXXXXXX"></div>
-        <div class="full"><label>আপনি কী করেন?</label>
-          <label style="font-weight:400"><input type="radio" name="bdType" value="product" ${btype === 'product' ? 'checked' : ''} style="width:auto"> প্রোডাক্ট বিক্রি করি</label>
-          <label style="font-weight:400"><input type="radio" name="bdType" value="service" ${btype === 'service' ? 'checked' : ''} style="width:auto"> সেবা দিই</label>
-          <label style="font-weight:400"><input type="radio" name="bdType" value="both" ${btype === 'both' ? 'checked' : ''} style="width:auto"> দুটোই</label></div>
-        <div class="full"><label>কী সেবা দেন? / কী বিক্রি করেন?</label>
-          <textarea id="bdServices" placeholder="বিদেশে পড়াশোনার পরামর্শ">${esc(s.business_services || '')}</textarea></div>
-        <div><label>খোলা থাকার সময়</label><input id="bdHours" value="${esc(s.open_hours || 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা')}"></div>
-        <div><label>ঠিকানা</label><input id="bdAddress" value="${esc(s.business_address || '')}" placeholder="বাড়ি ১২, রোড ৪, ধানমন্ডি, ঢাকা"></div>
-        <div class="full"><label>আপনার সেবা ও ফি</label>
-          <textarea id="bdFees" placeholder="jemon: Consultation ৳500, Package ৳2,000">${esc(s.business_fees || '')}</textarea></div>
-      </div>
-      <div class="btn-row">
-        <button class="btn btn-outline btn-sm" id="bdMic">🎤 Speak to type</button>
-        <button class="btn" id="bdSave">সেভ করুন</button>
-      </div>
-      <p class="small muted" style="margin-top:10px">Save korlei AI ekhon theke ei tottho diye uttor dibe.</p>
+      <h3>ব্যবসা বন্ধ করুন</h3>
+      <p class="muted">এই বিভাগটি এখনো খালি।</p>
+      <p class="muted small">ব্যবসা বন্ধ করতে চাইলে Help page-e "নতুন প্রশ্ন" diye team-ke janaben — kono data muche jabe na।</p>
     </div>`;
-    $('#bdMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
-    $('#bdSave').addEventListener('click', async () => {
-      const typeEl = document.querySelector('input[name="bdType"]:checked');
-      const r = await api('/api/settings', { method: 'PATCH', body: {
-        shop_name: $('#bdName').value.trim(), shop_phone: $('#bdPhone').value.trim(),
-        business_type: typeEl ? typeEl.value : 'service',
-        business_services: $('#bdServices').value.trim(), open_hours: $('#bdHours').value.trim(),
-        business_address: $('#bdAddress').value.trim(), business_fees: $('#bdFees').value.trim(),
-      } });
-      if (r === null) return;
-      toast('Business details save hoyeche — AI ekhon theke ei tottho diye uttor dibe.', 'ok');
-    });
   }
   drawBd();
-  $$('#bdTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
-    tab = Number(c.dataset.t);
-    $$('#bdTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
-    drawBd();
-  }));
 }
-
 
 /* ================= BILLING (৳0 / Free — Siam-er model) ================= */
 async function renderBilling() {
@@ -4700,48 +5402,310 @@ async function renderDevice() {
 }
 
 /* ================= DELIVERY ================= */
+/* ================= DELIVERY (settings page — 5 sub-sections) ================= */
 async function renderDelivery() {
   const view = $('#view');
-  await loadProducts();
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
   await loadOrders();
-  const inTransit = state.orders.filter(o => o.status === 'In Transit');
-  const delivered = state.orders.filter(o => o.status === 'Delivered');
-  const toShip = state.orders.filter(o => ['Approved', 'Processing', 'Ready to Ship'].includes(o.status));
+  const num = (k, d) => { const n = Number(s[k]); return Number.isFinite(n) ? n : d; };
+  const D = {
+    country: s.delivery_country || 'bd',
+    inside: num('delivery_inside_charge', 70), insideFast: num('delivery_inside_fast', 1), insideSlow: num('delivery_inside_slow', 2),
+    outside: num('delivery_outside_charge', 100), outsideFast: num('delivery_outside_fast', 3), outsideSlow: num('delivery_outside_slow', 5),
+    cutoff: num('delivery_cutoff', 17),
+    offDays: String(s.delivery_off_days || '5,6').split(',').map(x => Number(x)).filter(x => Number.isFinite(x)),
+    courier: s.delivery_courier || 'self',
+    orderStart: s.delivery_order_start || '1001',
+  };
+  // Renamed step names: object {canonical: display} — purono 7-array format-o pore
+  let statusNames = {};
+  try {
+    const parsed = JSON.parse(s.delivery_status_names || 'null');
+    if (Array.isArray(parsed)) {
+      const canon7 = ['Pending', 'On Hold', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+      parsed.forEach((v, i) => { if (v && canon7[i]) statusNames[canon7[i]] = v; });
+    } else if (parsed && typeof parsed === 'object') statusNames = parsed;
+  } catch (e) { /* default */ }
+  let extraNames = {};
+  try { const parsed = JSON.parse(s.delivery_extra_names || 'null'); if (parsed && typeof parsed === 'object') extraNames = parsed; } catch (e) {}
+  let customStatuses = {};
+  try { const parsed = JSON.parse(s.delivery_custom_statuses || 'null'); if (parsed && typeof parsed === 'object') customStatuses = parsed; } catch (e) {}
+  const sub = state.dvSub || 'charges';
+  const lang = state.dvLang || 'bn';
+  const SUBS = [
+    { k: 'charges', t: 'ডেলিভারি চার্জ ও সময়', d: 'চার্জ, কত দিনে পৌঁছায়, কয়েক দিন' },
+    { k: 'messages', t: 'গ্রাহককে মেসেজ', d: 'অর্ডার পৌঁছালে গ্রাহক কী জানবেন' },
+    { k: 'courier', t: 'কুরিয়ার', d: 'কোন কুরিয়ারে পার্সেল যাবে' },
+    { k: 'number', t: 'অর্ডার নাম্বার', d: 'অর্ডার নাম্বার কোথা থেকে শুরু' },
+    { k: 'status', t: 'অর্ডার স্ট্যাটাস', d: 'নিজের ধাপ, ধাপের নিজের নাম' },
+  ];
+  const head = lang === 'bn'
+    ? pageHead('ডেলিভারি', 'ডেলিভারি', 'ডেলিভারি চার্জ, কত দিনে পৌঁছায়, আর আপনার কুরিয়ার। গ্রাহক জানতে চাইলে AI এখন থেকেই বলে।')
+    : pageHead('DELIVERY', 'Delivery', 'Delivery charges, how many days it takes, and your courier. When a customer asks, the AI answers from here.');
   view.innerHTML = `
-    ${pageHead('DELIVERY', 'Delivery', 'Courier booking, parcel tracking, ar delivery update — sob ek jaygay.')}
-    <div class="grid grid-3">
-      <div class="stat-card"><div class="stat-num">${inTransit.length}</div><div class="stat-label">In Transit</div></div>
-      <div class="stat-card"><div class="stat-num">${delivered.length}</div><div class="stat-label">Delivered</div></div>
-      <div class="stat-card"><div class="stat-num">${toShip.length}</div><div class="stat-label">Pathanor baki</div></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div>${head}</div>
+      <span class="pill-tabs" style="margin:0">
+        <button class="filter-chip ${lang === 'bn' ? 'active' : ''}" id="dvLangBn">বাংলা</button>
+        <button class="filter-chip ${lang === 'en' ? 'active' : ''}" id="dvLangEn">EN</button>
+      </span>
     </div>
-    <div class="card"><h3>🚚 Courier</h3>
-      <p class="muted small">Steadfast, Pathao — order approve hole ek click-e courier-e jay, tracking link nije thekei customer-er inbox-e jay.</p>
-      <div class="btn-row"><button class="btn btn-sm" id="dvDispatchAll" ${toShip.length ? '' : 'disabled'}>Pathanor baki ${toShip.length} ta ekshathe dispatch korun</button></div></div>
-    <div class="card"><h3>📦 In Transit — tracking</h3>
-      ${inTransit.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Courier</th><th>Tracking</th><th></th></tr></thead><tbody>
-        ${inTransit.map(o => `<tr><td><strong>${esc(o.order_number || '')}</strong></td><td>${esc(o.customer_name || '')}</td>
-        <td>${esc(o.courier || 'Steadfast')}</td>
-        <td>${o.tracking_link ? `<a href="${esc(o.tracking_link)}" target="_blank" rel="noopener">Tracking ↗</a>` : '—'}</td>
-        <td><button class="btn btn-outline btn-sm" data-dv-order="${o.id}">Details</button></td></tr>`).join('')}</tbody></table></div>`
-        : '<p class="muted">Ekhon kono parcel In Transit-e nei.</p>'}
-    </div>
-    <div class="card"><h3>✅ Delivered</h3>
-      ${delivered.length ? delivered.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${fmtDate(o.created_at)} • ${esc(o.courier || '')}</p></div><button class="btn btn-outline btn-sm" data-dv-review="${o.id}">Review request</button></div>`).join('') : '<p class="muted">Ekhono kono delivery hoy ni.</p>'}
+    <div class="settings-layout" style="margin-top:16px">
+      <div class="subnav">
+        <p class="eyebrow">ডেলিভারির সেকশন</p>
+        ${SUBS.map(x => `<button class="subnav-item ${sub === x.k ? 'active' : ''}" data-sub="${x.k}"><strong>${x.t}</strong><span>${x.d}</span></button>`).join('')}
+      </div>
+      <div id="dvBody"></div>
     </div>`;
-  $$('[data-dv-order]', view).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.dvOrder))));
-  $$('[data-dv-review]', view).forEach(b => b.addEventListener('click', async () => {
-    const r = await api('/api/orders/' + b.dataset.dvReview + '/review-request', { method: 'POST', body: {} });
-    if (r === null) return;
-    toast('Review request pathano hoyeche.', 'ok');
-  }));
-  $('#dvDispatchAll').addEventListener('click', async () => {
-    const ids = toShip.map(o => o.id);
-    const data = await api('/api/orders/bulk/dispatch', { method: 'POST', body: { ids } });
-    if (data === null) return;
-    const ok = (data.results || []).filter(r => r.ok).length;
-    toast(ok + ' ta order dispatch hoyeche — ekhon In Transit-e.', 'ok');
-    await loadOrders(); renderDelivery();
-  });
+  $('#dvLangBn').addEventListener('click', () => { state.dvLang = 'bn'; renderDelivery(); });
+  $('#dvLangEn').addEventListener('click', () => { state.dvLang = 'en'; renderDelivery(); });
+  $$('.subnav-item').forEach(b => b.addEventListener('click', () => { state.dvSub = b.dataset.sub; renderDelivery(); }));
+  const body = $('#dvBody');
+  const days = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহস্পতি', 'শুক্র', 'শনি'];
+  async function dvSave(patch, msg) {
+    const r = await api('/api/settings', { method: 'PATCH', body: patch });
+    if (r === null) return false;
+    Object.assign(s, patch);
+    await loadConfig(); // notun charge jeno order/buy form-eo chole ase
+    if (msg) toast(msg, 'ok');
+    return true;
+  }
+  // ---- 1. ডেলিভারি চার্জ ও সময় ----
+  if (sub === 'charges') {
+    body.innerHTML = `<div class="card">
+      <h3>🚚 ডেলিভারি চার্জ ও সময়</h3>
+      <p class="muted small">চার্জ, কত দিনে পৌঁছায়, কয়েক দিন</p>
+      <p class="muted">অ্যাসিস্ট্যান্ট গ্রাহককে ডেলিভারি চার্জ বলে দেয় — প্রোডাক্ট পেজ, অর্ডার ফর্ম আর AI অর্ডার থেকে। চার্জ দেওয়া না থাকলে সে আন্দাজে বলে না, জিজ্ঞেস করে।</p>
+      <label>কোথায় বিক্রি করেন</label>
+      <select id="dvCountry"><option value="bd">বাংলাদেশ (ঢাকার ভেতরে / বাইরে)</option></select>
+      <p class="small muted">এই দুটো চার্জ অর্ডার ফর্ম, প্রোডাক্ট পেজ আর AI অর্ডারে ব্যবহার হয় — যে কুরিয়ারই হোক, ঢাকার ভেতরে একটা, বাইরে একটা।</p>
+      <h3 style="margin-top:16px">ঢাকার ভেতরে</h3>
+      <div class="form-grid">
+        <div><label>চার্জ (টাকা)</label><input id="dvInCharge" type="number" min="0" value="${D.inside}"></div>
+        <div><label>সবচেয়ে দ্রুত (দিন)</label><input id="dvInFast" type="number" min="0" value="${D.insideFast}"></div>
+        <div><label>সবচেয়ে দেরি (দিন)</label><input id="dvInSlow" type="number" min="0" value="${D.insideSlow}"></div>
+      </div>
+      <h3 style="margin-top:16px">ঢাকার বাইরে</h3>
+      <div class="form-grid">
+        <div><label>চার্জ (টাকা)</label><input id="dvOutCharge" type="number" min="0" value="${D.outside}"></div>
+        <div><label>সবচেয়ে দ্রুত (দিন)</label><input id="dvOutFast" type="number" min="0" value="${D.outsideFast}"></div>
+        <div><label>সবচেয়ে দেরি (দিন)</label><input id="dvOutSlow" type="number" min="0" value="${D.outsideSlow}"></div>
+      </div>
+      <p class="small muted">দিন গোনা হয় পার্সেল কুরিয়ারে দেওয়ার দিন থেকে।</p>
+      <p class="small muted">Free delivery-r limit <a href="#" id="dvGoDiscounts">Orders → Discounts</a>-e boshan — আপনার দাম আর AI-er discount soho।</p>
+      <label>এই সময়ের আগে অর্ডার সেদিনই কুরিয়ারে যাবে (২৪ ঘণ্টার ঘড়ি, যেমন ১৭ = বিকেল ৫টা)</label>
+      <input id="dvCutoff" type="number" min="0" max="23" value="${D.cutoff}" style="max-width:120px">
+      <p class="small muted">ঢাকায় থাকলে প্রতিটি অর্ডার যেদিন আসে সেদিন থেকেই গোনা হয়।</p>
+      <label>যেদিন ডেলিভারি হয় না</label>
+      <div class="btn-row" id="dvDays">${days.map((d, i) => `<button type="button" class="day-btn ${D.offDays.includes(i) ? 'active' : ''}" data-day="${i}">${d}</button>`).join('')}</div>
+      <div class="btn-row"><button class="btn" id="dvSave">ডেলিভারি সেভ করুন</button><span class="small muted" id="dvSavedNote">সেভ করা আছে।</span></div>
+    </div>`;
+    const offSet = new Set(D.offDays);
+    $$('#dvDays .day-btn').forEach(b => b.addEventListener('click', () => {
+      const d = Number(b.dataset.day);
+      if (offSet.has(d)) offSet.delete(d); else offSet.add(d);
+      b.classList.toggle('active', offSet.has(d));
+    }));
+    const goD = $('#dvGoDiscounts');
+    if (goD) goD.addEventListener('click', (e) => { e.preventDefault(); switchView('coupons'); });
+    $('#dvSave').addEventListener('click', async () => {
+      const ok = await dvSave({
+        delivery_country: $('#dvCountry').value,
+        delivery_inside_charge: String(Number($('#dvInCharge').value) || 0),
+        delivery_inside_fast: String(Number($('#dvInFast').value) || 0),
+        delivery_inside_slow: String(Number($('#dvInSlow').value) || 0),
+        delivery_outside_charge: String(Number($('#dvOutCharge').value) || 0),
+        delivery_outside_fast: String(Number($('#dvOutFast').value) || 0),
+        delivery_outside_slow: String(Number($('#dvOutSlow').value) || 0),
+        delivery_cutoff: String(Number($('#dvCutoff').value) || 0),
+        delivery_off_days: [...offSet].sort((a, b) => a - b).join(','),
+      }, 'Delivery setting save hoyeche — ekhon theke notun order-e ei charge-i bosbe.');
+      if (ok) { const n = $('#dvSavedNote'); if (n) n.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString()); }
+    });
+    return;
+  }
+  // ---- 2. গ্রাহককে মেসেজ — 8 step toggle (sentence fixed, owner sudhu step bachay) ----
+  if (sub === 'messages') {
+    const STEPS = [
+      { k: 'msg_step_approved', t: 'অনুমোদিত (অর্ডার কনফার্ম)', n: 'সাধারণত বন্ধ', d: '0' },
+      { k: 'msg_step_processing', t: 'প্রসেসিং', n: 'সাধারণত চালু', d: '1' },
+      { k: 'msg_step_ready', t: 'পাঠানোর জন্য প্রস্তুত', n: 'সাধারণত বন্ধ', d: '0' },
+      { k: 'msg_step_courier', t: 'কুরিয়ারে দেওয়া হয়েছে', n: 'tracking link included', d: '1' },
+      { k: 'msg_step_out', t: 'আজ ডেলিভারি হবে', n: 'rider on the way + amount to keep ready', d: '1' },
+      { k: 'msg_step_failed', t: 'ডেলিভারি করা যায়নি', n: 'ask when to resend', d: '1' },
+      { k: 'msg_step_delivered', t: 'ডেলিভারি হয়েছে', n: 'thanks + review request after owner\'s set time', d: '1' },
+      { k: 'msg_step_cancelled', t: 'বাতিল', n: 'team-cancelled only — never duplicate/fake/test/wrong orders', d: '1' },
+    ];
+    body.innerHTML = `<div class="card">
+      <h3>💬 গ্রাহককে মেসেজ</h3>
+      <p class="muted small">অর্ডার এগোলে গ্রাহক কী জানবেন</p>
+      <p class="muted">অর্ডারের প্রতিটা ধাপে গ্রাহককে মেসেজ যায় — chat khola thakle (24 ghonta), ekbar kore। Chat na thakle kono message jay na। Sentence-gulo sob business-er jonno eki — apni sudhu kon dhap-e pathabe seta bachun।</p>
+      ${STEPS.map(st => { const on = String(s[st.k] ?? st.d) === '1'; return `<div class="list-row">
+        <div class="list-row-main"><strong>${st.t}</strong><p class="small muted">${st.n}</p></div>
+        <span class="toggle"><input type="checkbox" class="dvMsgStep" data-k="${st.k}" ${on ? 'checked' : ''}><span class="slider"></span></span></div>`; }).join('')}
+      <div class="btn-row"><button class="btn" id="dvSaveMsg">ডেলিভারি সেভ করুন</button><span class="small muted" id="dvMsgNote">সেভ করা আছে।</span></div>
+    </div>`;
+    $$('.dvMsgStep').forEach(cb => cb.addEventListener('change', async () => {
+      const r = await api('/api/settings', { method: 'PATCH', body: { [cb.dataset.k]: cb.checked ? '1' : '0' }, quiet: true });
+      if (r === null) return;
+      Object.assign(s, { [cb.dataset.k]: cb.checked ? '1' : '0' });
+      const n = $('#dvMsgNote'); if (n) n.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString());
+    }));
+    $('#dvSaveMsg').addEventListener('click', () => toast('সেভ করা আছে।', 'ok'));
+    return;
+  }
+  // ---- 3. কুরিয়ার — self-book + 6 courier tab (connect = demo placeholder) ----
+  if (sub === 'courier') {
+    const COURIERS = ['Pathao', 'Steadfast', 'RedX', 'Paperfly', 'CarryBee', 'eCourier'];
+    const sel = D.courier || 'self';
+    body.innerHTML = `<div class="card"><h3>🚚 কুরিয়ার</h3>
+      <p class="muted small">কোন কুরিয়ারে পার্সেল যাবে</p>
+      <div class="pill-tabs" id="dvCourierTabs">
+        <button class="filter-chip ${sel === 'self' ? 'active' : ''}" data-c="self">আমি নিজেই পার্সেল বুক করি</button>
+        ${COURIERS.map(c => `<button class="filter-chip ${sel === c ? 'active' : ''}" data-c="${c}">${c}</button>`).join('')}
+      </div>
+      <div id="dvCourierBody"></div></div>`;
+    const cbody = $('#dvCourierBody');
+    async function drawCourier(c) {
+      if (c !== 'self') {
+        cbody.innerHTML = `<p class="muted" style="margin-top:12px"><strong>${esc(c)}</strong> connect korle pickup ar out-for-delivery update customer-ke nije thekei jabe।</p>
+          <p class="muted small">Demo-te courier connect kora jay na — asol account-e ${esc(c)}-er API key diye connect hoy।</p>
+          <div class="btn-row"><button class="btn" id="dvConnectCourier">Connect ${esc(c)}</button></div>`;
+        $('#dvConnectCourier').addEventListener('click', () => toast('Demo-te courier connect kora jay na — asol account-e API key diye connect korte hobe.', 'err'));
+        return;
+      }
+      const inTransit = state.orders.filter(o => o.status === 'In Transit');
+      const delivered = state.orders.filter(o => o.status === 'Delivered');
+      const toShip = state.orders.filter(o => ['Approved', 'Processing', 'Ready to Ship'].includes(o.status));
+      cbody.innerHTML = `
+      <p class="muted" style="margin-top:12px">Courier charao cholbe — nije book korle kono courier connect korte hoy na। Connect korle customer pickup/out-for-delivery update nije thekei pay।</p>
+      <div class="btn-row"><button class="btn btn-sm" id="dvDispatchAll" ${toShip.length ? '' : 'disabled'}>Pathanor baki ${toShip.length} ta ekshathe dispatch korun</button></div>
+      <div class="grid grid-3" style="margin-top:14px">
+        <div class="stat-card"><div class="stat-num">${inTransit.length}</div><div class="stat-label">In Transit</div></div>
+        <div class="stat-card"><div class="stat-num">${delivered.length}</div><div class="stat-label">Delivered</div></div>
+        <div class="stat-card"><div class="stat-num">${toShip.length}</div><div class="stat-label">Pathanor baki</div></div>
+      </div>
+      <div class="card"><h3>📦 In Transit — tracking</h3>
+        ${inTransit.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Courier</th><th>Tracking</th><th></th></tr></thead><tbody>
+          ${inTransit.map(o => `<tr><td><strong>${esc(o.order_number || '')}</strong></td><td>${esc(o.customer_name || '')}</td>
+          <td>${esc(o.courier || 'Steadfast')}</td>
+          <td>${o.tracking_link ? `<a href="${esc(o.tracking_link)}" target="_blank" rel="noopener">Tracking ↗</a>` : '—'}</td>
+          <td><button class="btn btn-outline btn-sm" data-dv-order="${o.id}">Details</button></td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="muted">Ekhon kono parcel In Transit-e nei.</p>'}
+      </div>
+      <div class="card"><h3>✅ Delivered</h3>
+        ${delivered.length ? delivered.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${fmtDate(o.created_at)} • ${esc(o.courier || '')}</p></div><button class="btn btn-outline btn-sm" data-dv-review="${o.id}">Review request</button></div>`).join('') : '<p class="muted">Ekhono kono delivery hoy ni.</p>'}
+      </div>`;
+      $$('[data-dv-order]', cbody).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.dvOrder))));
+      $$('[data-dv-review]', cbody).forEach(b => b.addEventListener('click', async () => {
+        const r = await api('/api/orders/' + b.dataset.dvReview + '/review-request', { method: 'POST', body: {} });
+        if (r === null) return;
+        toast('Review request pathano hoyeche.', 'ok');
+      }));
+      $('#dvDispatchAll').addEventListener('click', async () => {
+        const ids = toShip.map(o => o.id);
+        const data = await api('/api/orders/bulk/dispatch', { method: 'POST', body: { ids } });
+        if (data === null) return;
+        const ok = (data.results || []).filter(r => r.ok).length;
+        toast(ok + ' ta order dispatch hoyeche — ekhon In Transit-e.', 'ok');
+        await loadOrders(); renderDelivery();
+      });
+    }
+    $$('#dvCourierTabs .filter-chip').forEach(c => c.addEventListener('click', async () => {
+      $$('#dvCourierTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+      const v = c.dataset.c;
+      await api('/api/settings', { method: 'PATCH', body: { delivery_courier: v }, quiet: true });
+      D.courier = v;
+      drawCourier(v);
+    }));
+    drawCourier(sel);
+    return;
+  }
+  // ---- 4. অর্ডার নাম্বার — start + optional prefix + live preview ----
+  if (sub === 'number') {
+    const maxN = state.orders.reduce((m, o) => { const mm = String(o.order_number || '').match(/(\d+)$/); const n = mm ? parseInt(mm[1], 10) : NaN; return Number.isFinite(n) ? Math.max(m, n) : m; }, 1000);
+    const prefix = String(s.delivery_order_prefix || 'IB-');
+    const nextN = Math.max(maxN + 1, Number(D.orderStart) || 1001, 1001);
+    body.innerHTML = `<div class="card">
+      <h3>#️⃣ অর্ডার নাম্বার</h3>
+      <p class="muted small">অর্ডার নাম্বার কোথা থেকে শুরু</p>
+      <p class="muted">Notun order number kotha theke shuru hobe — sathe chaile choto ekta letter prefix-o dite paren। Dutoi optional।</p>
+      <label>পরের অর্ডার নাম্বার</label>
+      <input id="dvOrderStart" type="number" min="1001" value="${esc(D.orderStart)}">
+      <p class="small muted">Age kono khata/platform-e 2000 porjonto giye thakle 2001 likhun। Number sudhu samne jay — ekbar use howa number ar kokhono deoa hoy na। Minimum 1001।</p>
+      <label>প্রিফিক্স (ঐচ্ছিক)</label>
+      <input id="dvOrderPrefix" value="${esc(prefix)}" placeholder="SD" maxlength="5">
+      <p class="small muted">1–4 English letter; sudhu notun order-e bosbe।</p>
+      <p>পরের অর্ডার দেখাবে: <strong id="dvNumPreview">#${esc(prefix)}${nextN}</strong></p>
+      <div class="btn-row"><button class="btn" id="dvSaveNum">সেভ করুন</button></div>
+    </div>`;
+    const updPreview = () => {
+      const st = Math.max(Number($('#dvOrderStart').value) || 1001, 1001, maxN + 1);
+      const pf = $('#dvOrderPrefix').value.trim();
+      const el = $('#dvNumPreview'); if (el) el.textContent = '#' + pf + st;
+    };
+    $('#dvOrderStart').addEventListener('input', updPreview);
+    $('#dvOrderPrefix').addEventListener('input', updPreview);
+    $('#dvSaveNum').addEventListener('click', async () => {
+      const pf = $('#dvOrderPrefix').value.trim().replace(/[^A-Za-z-]/g, '').slice(0, 5);
+      await dvSave({ delivery_order_start: String(Math.max(Number($('#dvOrderStart').value) || 1001, 1001)), delivery_order_prefix: pf || 'IB-' }, 'Order number-er shuru save hoyeche.');
+      renderDelivery();
+    });
+    return;
+  }
+  // ---- 5. অর্ডার স্ট্যাটাস — 6 step rename + custom status + rename-only ----
+  if (sub === 'status') {
+    const MAIN = ['Pending', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+    const EXTRA = ['On Hold', 'Exported', 'Flagged', 'Cancelled'];
+    const labelOf = (c) => (statusNames[c] || extraNames[c] || c);
+    const customs = (step) => Array.isArray(customStatuses[step]) ? customStatuses[step] : [];
+    body.innerHTML = `<div class="card">
+      <h3>📋 অর্ডার স্ট্যাটাস</h3>
+      <p class="muted small">নিজের ধাপ, ধাপের নিজের নাম</p>
+      <p class="muted">Amader dhap-gulo (Pending, Approved, Processing…) fixed thake — AI, courier ar report eguloi pore। Prottek dhap-er vitore apnar nijer status jog korte paren ("দর্জির কাছে", "অ্যাডভান্সের অপেক্ষায়"), ar dhap-er naam-o bodlano jay।</p>
+      ${MAIN.map(st => `<div class="card" style="background:var(--surface-muted);margin-top:10px">
+        <label>ধাপ — ${st} (ekhon: ${esc(labelOf(st))})</label>
+        <input class="dvStepName" data-step="${st}" value="${esc(labelOf(st))}" placeholder="নাম বদলান">
+        <p class="small muted">${customs(st).length ? 'Nijer status: ' + customs(st).map(esc).join(', ') : 'এখনো নিজের কোনো স্ট্যাটাস নেই।'}</p>
+        <div class="btn-row"><input id="dvNewCustom-${st.replace(/[^A-Za-z]/g, '')}" placeholder="Notun status — jemon: দর্জির কাছে" style="flex:1;min-width:180px">
+        <button class="btn btn-outline btn-sm" data-add-custom="${st}">+ স্ট্যাটাস যোগ করুন</button></div>
+        ${customs(st).map(cs => `<div class="list-row"><div class="list-row-main"><strong>${esc(cs)}</strong></div><button class="btn btn-outline btn-sm" data-del-custom="${st}::${esc(cs)}">Remove</button></div>`).join('')}
+      </div>`).join('')}
+      <details style="margin-top:14px"><summary><strong>অন্য ধাপগুলোর নাম বদলান</strong></summary>
+        <p class="small muted">On Hold, Exported, Flagged আর Cancelled-এ নিজের স্ট্যাটাস হয় না — শুধু নাম বদলানো যায়।</p>
+        ${EXTRA.map(st => `<label>${st}</label><input class="dvExtraName" data-step="${st}" value="${esc(labelOf(st))}">`).join('')}
+      </details>
+      <div class="btn-row" style="margin-top:14px"><button class="btn" id="dvSaveStatus">সেভ করুন</button></div>
+      <p class="small muted">Prottek custom status Orders screen-e tar dhap-er thik pore alada pill hisebe dekhabe, ar order khulle button hisebe asbe।</p>
+    </div>`;
+    $$('[data-add-custom]').forEach(b => b.addEventListener('click', () => {
+      const step = b.dataset.addCustom;
+      const input = $('#dvNewCustom-' + step.replace(/[^A-Za-z]/g, ''));
+      const v = input ? input.value.trim() : '';
+      if (!v) { toast('Status-er naam likhun.', 'err'); return; }
+      const list = customs(step);
+      if (list.includes(v)) { toast('Ei status-ta agei ache.', 'err'); return; }
+      list.push(v);
+      customStatuses[step] = list;
+      renderDelivery();
+      toast('Custom status jog hoyeche — Orders-e pill hisebe dekhabe।', 'ok');
+    }));
+    $$('[data-del-custom]').forEach(b => b.addEventListener('click', () => {
+      const [step, name] = b.dataset.delCustom.split('::');
+      customStatuses[step] = customs(step).filter(x => x !== name);
+      renderDelivery();
+    }));
+    $('#dvSaveStatus').addEventListener('click', async () => {
+      const names = { ...statusNames };
+      $$('.dvStepName').forEach(el => { const v = el.value.trim(); if (v) names[el.dataset.step] = v; });
+      const extra = { ...extraNames };
+      $$('.dvExtraName').forEach(el => { const v = el.value.trim(); if (v) extra[el.dataset.step] = v; });
+      await dvSave({ delivery_status_names: JSON.stringify(names), delivery_extra_names: JSON.stringify(extra), delivery_custom_statuses: JSON.stringify(customStatuses) }, 'Order status-er naam save hoyeche.');
+      renderDelivery();
+    });
+    return;
+  }
 }
 
 /* ================= POSTS ================= */

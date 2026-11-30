@@ -7,9 +7,9 @@ module.exports = {
   // Demo shop that owns this inbox
   shopName: "InboxBondhu Demo Shop",
   shopPhone: "01700000000",
-  // Delivery charges (Save Reply example: Dhaka-r vitore 70, baire 120)
+  // Delivery charges (real default: Dhaka-r vitore 70, baire 100)
   deliveryInsideDhaka: 70,
-  deliveryOutsideDhaka: 120,
+  deliveryOutsideDhaka: 100,
   currency: "৳",
   // Demo login (login page-ei dekhano hoy)
   demoEmail: "admin@inboxbondhu.local",

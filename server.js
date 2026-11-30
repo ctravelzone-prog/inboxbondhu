@@ -39,22 +39,53 @@ function getSetting(key) {
   const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
   return r ? r.value : null;
 }
+// Shop display name: setting theke, kintu bracket placeholder thakle brand name
+// (nahole bill/order page-e "Thank you for shopping with [bracket…]" dekhay).
+function shopName() {
+  const s = getSetting('shop_name');
+  return (s && !String(s).includes('bracket')) ? s : config.brandName;
+}
+// Delivery charge/time — Delivery settings page-e save korle settings table-i
+// source of truth; na thakle config.js-er default (inside 70 / outside 100).
+function effectiveDelivery() {
+  const num = (k, d) => { const v = getSetting(k); const n = v == null ? NaN : Number(v); return Number.isFinite(n) ? n : d; };
+  return {
+    inside: num('delivery_inside_charge', config.deliveryInsideDhaka),
+    outside: num('delivery_outside_charge', config.deliveryOutsideDhaka),
+    insideFast: num('delivery_inside_fast', 1), insideSlow: num('delivery_inside_slow', 2),
+    outsideFast: num('delivery_outside_fast', 3), outsideSlow: num('delivery_outside_slow', 5),
+    cutoff: num('delivery_cutoff', 17),
+    offDays: getSetting('delivery_off_days') || '5,6',
+    courier: getSetting('delivery_courier') || 'Steadfast',
+    // Free-delivery threshold: product mot ei takar soman/ba beshi hole delivery Free.
+    freeThreshold: num('delivery_free_threshold', 2000),
+  };
+}
 function convWithCustomer(c) {
   const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(c.customer_id);
   return { ...c, customer: cust, display_time: fmtTime(c.updated_at) };
 }
-function addMessage(convId, sender, type, text) {
-  const r = db.prepare('INSERT INTO messages (conversation_id,sender,type,text,created_at) VALUES (?,?,?,?,?)')
-    .run(convId, sender, type, text, nowLocal());
-  db.prepare('UPDATE conversations SET last_message=?, last_sender=?, updated_at=? WHERE id=?').run(text, sender, nowLocal(), convId);
+function addMessage(convId, sender, type, text, productId = 0) {
+  const r = db.prepare('INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,?,?,?,?,?)')
+    .run(convId, sender, type, text, productId || 0, nowLocal());
+  // Chat-list preview: bill/rating JSON jeno na dekha jay — sundor preview.
+  let preview = text;
+  if (type === 'bill') { try { preview = `🧾 Bill — Order ${JSON.parse(text).order_number}`; } catch (_) { preview = '🧾 Bill'; } }
+  if (type === 'rating') { try { preview = `⭐ Rating — Order ${JSON.parse(text).order_number}`; } catch (_) { preview = '⭐ Rating'; } }
+  if (type === 'product-card') preview = text || 'Product card';
+  db.prepare('UPDATE conversations SET last_message=?, last_sender=?, updated_at=? WHERE id=?').run(preview, sender, nowLocal(), convId);
   return Number(r.lastInsertRowid);
 }
 
 // ---------- public ----------
 app.get('/api/config', (req, res) => {
-  res.json({ brandName: config.brandName, tagline: config.tagline, shopName: getSetting('shop_name'),
+  const d = effectiveDelivery();
+  res.json({ brandName: config.brandName, tagline: config.tagline, shopName: shopName(),
     currency: config.currency, demoEmail: config.demoEmail, demoPassword: config.demoPassword,
-    deliveryInsideDhaka: config.deliveryInsideDhaka, deliveryOutsideDhaka: config.deliveryOutsideDhaka,
+    deliveryInsideDhaka: d.inside, deliveryOutsideDhaka: d.outside,
+    deliveryInsideFast: d.insideFast, deliveryInsideSlow: d.insideSlow,
+    deliveryOutsideFast: d.outsideFast, deliveryOutsideSlow: d.outsideSlow,
+    deliveryCutoff: d.cutoff, deliveryOffDays: d.offDays, deliveryCourier: d.courier,
     aiMode: config.aiMode });
 });
 app.post('/api/login', (req, res) => {
@@ -94,6 +125,122 @@ app.post('/api/signup', (req, res) => {
   tokens.set(token, { id: userId, name, email, role: 'owner' });
   res.json({ token, user: { id: userId, name, email, role: 'owner' },
     message: 'Account toiri hoyeche — AI live!' });
+});
+
+// ---------- public (no login) — product page, public orders, page reviews ----------
+// "Ask in chat" / "Buy Now" public page thekeo kaj korte hobe — tai ei
+// endpoint-gulo auth-er age: customer-er kono login lage na.
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function pageReviews(where, params) {
+  return db.prepare(`SELECT r.*, c.name AS reviewer, o.order_number, p.name AS product_name
+    FROM reviews r LEFT JOIN customers c ON c.id=r.customer_id
+    LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN products p ON p.id=o.product_id
+    WHERE r.is_page_review=1 ${where} ORDER BY r.id DESC`).all(...params);
+}
+app.get('/api/public/reviews', (req, res) => {
+  const rows = pageReviews('', []);
+  res.json(rows.map(r => ({ id: r.id, stars: r.stars, text: r.text, reviewer: r.reviewer || 'Customer',
+    product: r.product_name || '', order_number: r.order_number || '', created_at: r.created_at })));
+});
+app.post('/api/public/reviews', (req, res) => {
+  const { order_id, stars, text = '' } = req.body || {};
+  const s = Number(stars);
+  if (!order_id || !(s >= 1 && s <= 5)) return res.status(400).json({ error: 'Order ar 1–5 star dite hobe.' });
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(order_id);
+  if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
+  const r = db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)')
+    .run(order_id, o.customer_id, s, String(text).slice(0, 400));
+  res.json(db.prepare('SELECT * FROM reviews WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.post('/api/public/products/:id/track', (req, res) => {
+  const ev = (req.body && req.body.event) || 'view';
+  if (!['view', 'buy', 'order'].includes(ev)) return res.status(400).json({ error: 'Event thik noy.' });
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  db.prepare('INSERT INTO product_events (product_id,event) VALUES (?,?)').run(req.params.id, ev);
+  res.json({ ok: true });
+});
+app.post('/api/public/orders', (req, res) => {
+  const { product_id, customer_name, phone, address, coupon_code = '' } = req.body || {};
+  const created = createOrderInternal({ product_id, customer_name, phone, address, coupon_code });
+  if (created.error) return res.status(created.status || 400).json({ error: created.error });
+  const { order, calc } = created;
+  res.json({ order, bill: billPayload(order, calc.product), orderUrl: '/order/' + order.order_number });
+});
+
+// ---------- public product page (/product/:code) ----------
+app.get('/product/:code', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(String(req.params.code).toUpperCase());
+  if (!p) return res.status(404).send('Product pawa jay ni.');
+  const shop = shopName();
+  const brand = config.brandName;
+  const revs = pageReviews('AND o.product_id=?', [p.id]);
+  const avg = revs.length ? (revs.reduce((a, r) => a + r.stars, 0) / revs.length).toFixed(1) : null;
+  res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escHtml(p.name)} — ${escHtml(shop)}</title><style>
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
+  .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;overflow:hidden}
+  .photo{font-size:96px;text-align:center;background:#F7F5EF;padding:36px 16px}
+  .body{padding:20px}
+  .shop{font-weight:800;font-size:15px}.shop small{display:block;color:#6B7280;font-weight:400}
+  h1{font-size:22px;margin:10px 0 4px}.code{color:#6B7280;font-size:13px}
+  .price{font-size:26px;font-weight:800;margin:10px 0}
+  .details{border-top:1px solid #EDEBE2;margin-top:14px;padding-top:10px}
+  .details h3{font-size:12px;letter-spacing:1px;color:#6B7280;margin:0 0 8px}
+  .kv{display:flex;justify-content:space-between;padding:5px 0;font-size:14px}.kv b{font-weight:600}
+  .btns{display:flex;gap:10px;margin-top:18px}
+  .btn{flex:1;text-align:center;padding:12px;border-radius:10px;font-weight:700;text-decoration:none;font-size:15px}
+  .btn-ask{background:#fff;border:1px solid #D8D5C8;color:#17181A}
+  .btn-buy{background:#C3F53C;color:#0B0C0A}
+  .powered{text-align:center;color:#9AA0A6;font-size:12px;margin-top:16px}
+  form label{display:block;font-size:13px;margin:10px 0 4px}form input{width:100%;padding:10px;border:1px solid #D8D5C8;border-radius:8px;box-sizing:border-box}
+  .bill{margin-top:16px}.rev{border-top:1px solid #EDEBE2;padding:12px 0}.rev .stars{color:#EAB308;font-size:15px}
+  .badge{display:inline-block;background:#F0F9D8;color:#3F6212;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
+  .muted{color:#6B7280;font-size:13px}
+  </style></head><body><div class="card">
+  <div class="photo">${escHtml(p.photo || '🛍️')}</div>
+  <div class="body">
+  <div class="shop">${escHtml(shop)}<small>Official shop page</small></div>
+  <h1>${escHtml(p.name)}${p.name_bn ? ' | ' + escHtml(p.name_bn) : ''}</h1>
+  <div class="code">Code ${escHtml(p.code || '')}</div>
+  <div class="price">৳${p.price}</div>
+  <div class="details"><h3>DETAILS</h3>
+  <div class="kv"><span>Category</span><b>${escHtml(p.category || '—')}</b></div>
+  <div class="kv"><span>Size</span><b>${escHtml(p.size || '—')}</b></div>
+  <div class="kv"><span>Stock</span><b>${p.stock > 0 ? p.stock + ' ta ache' : 'Stock sesh'}</b></div>
+  <div class="kv"><span>Delivery</span><b>${escHtml(p.delivery_days || '—')}</b></div>
+  ${p.description ? `<div class="kv"><span>Bistarito</span><b>${escHtml(p.description)}</b></div>` : ''}
+  </div>
+  <div class="btns"><a class="btn btn-ask" href="/app">Ask in chat</a>
+  <a class="btn btn-buy" href="#" id="buyBtn">Buy Now · ৳${p.price}</a></div>
+  <div id="buyBox" hidden><form id="buyForm">
+  <label>Apnar naam</label><input id="bName" required>
+  <label>Phone</label><input id="bPhone" required placeholder="01XXXXXXXXX">
+  <label>Thikana</label><input id="bAddr" required>
+  <div class="btns"><button class="btn btn-buy" type="submit" style="border:0;cursor:pointer">Confirm korun</button></div>
+  <div id="buyOut"></div></form></div>
+  ${avg ? `<div class="details"><h3>PAGE REVIEWS · ${avg} ★ (${revs.length})</h3>` + revs.map(r => `<div class="rev"><div class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</div><b>${escHtml(r.reviewer || 'Customer')}</b> <span class="badge">Page review</span><p style="margin:6px 0 0">${escHtml(r.text || '')}</p></div>`).join('') + `</div>` : `<p class="muted" style="margin-top:16px">Ekono kono page review nei.</p>`}
+  <div class="powered">◆ Powered by ${escHtml(brand)}</div>
+  </div></div>
+  <script>
+  fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'view'})});
+  document.getElementById('buyBtn').addEventListener('click',e=>{e.preventDefault();
+    fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'buy'})});
+    document.getElementById('buyBox').hidden=false;document.getElementById('buyBox').scrollIntoView();});
+  document.getElementById('buyForm').addEventListener('submit',async e=>{e.preventDefault();
+    const out=document.getElementById('buyOut');
+    const r=await fetch('/api/public/orders',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({product_id:${p.id},customer_name:document.getElementById('bName').value.trim(),
+      phone:document.getElementById('bPhone').value.trim(),address:document.getElementById('bAddr').value.trim()})});
+    const d=await r.json();
+    if(!r.ok){out.innerHTML='<p style="color:#B91C1C">'+(d.error||'Order holo na.')+'</p>';return;}
+    fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'order'})});
+    const b=d.bill;
+    out.innerHTML='<div class="bill"><p><b>✅ অর্ডার '+b.order_number+' কনফার্ম হয়েছে। মোট ৳'+b.total+'।</b></p>'
+      +'<p>'+(b.deliveryFree?'🚚 ডেলিভারি ফ্রি।':'🚚 ডেলিভারি চার্জ ৳'+b.delivery+'।')+'</p>'
+      +'<p><a href="'+b.orderUrl+'">Order status dekhun →</a></p></div>';
+  });
+  </script></body></html>`);
 });
 
 app.use('/api', auth);
@@ -171,6 +318,33 @@ app.post('/api/conversations/:id/agent-reply', (req, res) => {
   texts.forEach(t => addMessage(c.id, 'customer', 'text', t));
   db.prepare('UPDATE conversations SET unread = unread + ? WHERE id=?').run(texts.length, c.id);
   const result = ai.agentReply(db, c, joined);
+  // Order confirm (postback flow): card 3rd time + bill + confirm text +
+  // delivery line (bill-er sathe mile) + rating request. Draft muche dao.
+  if (result.confirmOrder) {
+    const created = createOrderInternal({ customer_id: c.customer_id, ...result.confirmOrder });
+    if (created.error) {
+      const errText = created.error + ' Abar naam/phone/thikana-ta din.';
+      addMessage(c.id, 'agent', 'text', errText);
+      return res.json({ reply: errText, source: 'order-error', steps: ['seen', 'typing'], cost: 0, display_steps: ['seen', 'typing'] });
+    }
+    const { order, calc } = created;
+    const bill = billPayload(order, calc.product);
+    addMessage(c.id, 'agent', 'product-card', calc.product.name, calc.product.id);
+    addMessage(c.id, 'agent', 'bill', JSON.stringify(bill));
+    const confirmText = `✅ অর্ডার ${order.order_number} কনফার্ম হয়েছে। মোট ৳${order.total}।`;
+    const deliveryLine = calc.delivery === 0 ? '🚚 ডেলিভারি ফ্রি।' : `🚚 ডেলিভারি চার্জ ৳${calc.delivery}।`;
+    addMessage(c.id, 'agent', 'text', confirmText);
+    addMessage(c.id, 'agent', 'text', deliveryLine);
+    addMessage(c.id, 'agent', 'rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
+    ai.deleteDraft(db, c.id);
+    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(c.id);
+    return res.json({ source: 'order-confirmed', card: calc.product, bill, reply: confirmText,
+      followUp: deliveryLine, rating: { order_id: order.id, order_number: order.order_number },
+      order_number: order.order_number, total: order.total,
+      display_steps: ['seen', 'typing'], cost: 0 });
+  }
+  // Product card (prothom): card age, tarpor bornona/daam/shipping-er text.
+  if (result.card) addMessage(c.id, 'agent', 'product-card', result.card.name, result.card.id);
   if (result.reply) {
     addMessage(c.id, 'agent', 'text', result.reply);
     // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
@@ -228,9 +402,10 @@ app.post('/api/conversations', (req, res) => {
 // ---------- products ----------
 app.get('/api/products', (req, res) => {
   let rows = db.prepare('SELECT * FROM products ORDER BY id').all();
+  if (req.query.include_deleted !== '1') rows = rows.filter(p => !p.deleted);
   if (req.query.search) {
     const s = req.query.search.toLowerCase();
-    rows = rows.filter(p => (p.name + p.name_bn + p.category).toLowerCase().includes(s));
+    rows = rows.filter(p => (p.name + p.name_bn + p.category + (p.code || '')).toLowerCase().includes(s));
   }
   res.json(rows);
 });
@@ -240,18 +415,26 @@ app.get('/api/products/:id', (req, res) => {
   res.json(p);
 });
 app.post('/api/products', (req, res) => {
-  const { name, name_bn = '', price, size = '', stock = 0, photo = '🛍️', category = '', description = '', video_link = '', delivery_days = '2-3 din', source = '' } = req.body || {};
+  const { name, name_bn = '', price, size = '', stock = 0, photo = '🛍️', category = '', description = '', video_link = '', delivery_days = '2-3 din', source = '', code = '' } = req.body || {};
   if (!name || price == null) return res.status(400).json({ error: 'Naam ar daam dite hobe.' });
-  const r = db.prepare('INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(name, name_bn, Number(price), size, Number(stock), photo, category, description + (source ? ` (source: ${source})` : ''), video_link, delivery_days);
+  // Code na dile naam theke banao: IB-<prothom 3 okkhor>-<4-digit id>.
+  let finalCode = String(code || '').trim().toUpperCase();
+  if (!finalCode) {
+    const nextId = (db.prepare('SELECT MAX(id) AS m FROM products').get().m || 0) + 1;
+    finalCode = `IB-${name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}-${String(nextId).padStart(4, '0')}`;
+  }
+  const r = db.prepare('INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,edited_in_panel,code) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)')
+    .run(name, name_bn, Number(price), size, Number(stock), photo, category, description + (source ? ` (source: ${source})` : ''), video_link, delivery_days, finalCode);
   res.json(db.prepare('SELECT * FROM products WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.patch('/api/products/:id', (req, res) => {
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
   if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
-  const fields = ['name', 'name_bn', 'price', 'size', 'stock', 'photo', 'category', 'description', 'video_link', 'delivery_days'];
+  const fields = ['name', 'name_bn', 'price', 'size', 'stock', 'photo', 'category', 'description', 'video_link', 'delivery_days', 'featured', 'hidden', 'deleted', 'code'];
   const sets = [], vals = [];
-  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(f === 'price' || f === 'stock' ? Number(req.body[f]) : (f === 'featured' || f === 'hidden' || f === 'deleted' ? (req.body[f] ? 1 : 0) : req.body[f])); } });
+  // Panel theke jekono edit manei "edited in panel"
+  sets.push('edited_in_panel=1');
   if (sets.length) db.prepare(`UPDATE products SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
   // price-change propagation: saved replies mentioning old price get a note
   if (req.body && req.body.price !== undefined && Number(req.body.price) !== p.price) {
@@ -273,14 +456,19 @@ app.post('/api/products/match', (req, res) => {
 // ---------- orders ----------
 function nextOrderNumber() {
   const r = db.prepare('SELECT order_number FROM orders ORDER BY id DESC LIMIT 1').get();
-  const n = r ? parseInt(r.order_number.split('-')[1], 10) + 1 : 1001;
-  return `IB-${n}`;
+  const m = r ? String(r.order_number).match(/(\d+)$/) : null;
+  const last = m ? parseInt(m[1], 10) + 1 : 1001;
+  const start = Number(getSetting('delivery_order_start') || 1001);
+  const n = Math.max(last, Number.isFinite(start) ? start : 1001, 1001);
+  const prefix = String(getSetting('delivery_order_prefix') || 'IB-').replace(/[^A-Za-z-]/g, '').slice(0, 5) || 'IB-';
+  return `${prefix}${n}`;
 }
 function calcTotal(productId, qty, couponCode, address) {
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(productId);
   if (!p) return null;
-  let subtotal = p.price * qty, discount = 0, delivery = /dhaka/i.test(address || '') && !/baire|chittagong|khulna|sylhet|rajshahi/i.test(address || '') ? config.deliveryInsideDhaka : config.deliveryOutsideDhaka;
-  if (/dhaka/i.test(address || '')) delivery = config.deliveryInsideDhaka; else delivery = config.deliveryOutsideDhaka;
+  const d = effectiveDelivery();
+  let subtotal = p.price * qty, discount = 0, delivery = /dhaka/i.test(address || '') && !/baire|chittagong|khulna|sylhet|rajshahi/i.test(address || '') ? d.inside : d.outside;
+  if (/dhaka/i.test(address || '')) delivery = d.inside; else delivery = d.outside;
   let coupon = null;
   if (couponCode) {
     coupon = db.prepare('SELECT * FROM coupons WHERE code=?').get(couponCode);
@@ -291,7 +479,72 @@ function calcTotal(productId, qty, couponCode, address) {
       else if (coupon.type === 'free_delivery') delivery = 0;
     } else coupon = null;
   }
+  // Free-delivery threshold (Delivery/Payment settings): product mot threshold-er
+  // soman/ba beshi hole delivery Free — bill + AI-er kotha duitotei eki hobe.
+  if (d.freeThreshold > 0 && subtotal >= d.freeThreshold) delivery = 0;
   return { product: p, subtotal, discount, delivery, total: subtotal - discount + delivery, coupon };
+}
+// ---------- bill + order page (chat bill ar public order page EKI data) ----------
+// "Placed 30 Nov 2026, 2:20 PM" — bill + order page duitotei eki format.
+function fmtPlaced(ts) {
+  if (!ts) return '';
+  const d = new Date(String(ts).replace(' ', 'T'));
+  if (isNaN(d)) return String(ts);
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+  let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0');
+  const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+  return `${d.getDate()} ${mon} ${d.getFullYear()}, ${h}:${m} ${ap}`;
+}
+// Customer-facing status: vitore "Pending" holeo customer dekhbe "Confirmed".
+// Progress: Confirmed / Packed / On the way / Delivered.
+function customerOrderStatus(internal) {
+  const steps = { confirmed: true, packed: false, onway: false, delivered: false };
+  let label = 'Confirmed';
+  if (['Approved', 'Processing', 'Ready to Ship'].includes(internal)) steps.packed = true;
+  if (internal === 'In Transit') { steps.packed = true; steps.onway = true; }
+  if (internal === 'Delivered') { steps.packed = true; steps.onway = true; steps.delivered = true; }
+  if (['On Hold', 'Flagged', 'Exported'].includes(internal)) label = 'Confirmed · On Hold';
+  if (internal === 'Cancelled') { label = 'Cancelled'; steps.confirmed = false; }
+  if (internal === 'Returned') { label = 'Returned'; steps.confirmed = false; }
+  return { label, steps };
+}
+// Bill payload — chat-er bill message (JSON) ar public /order page — eki content:
+// header, status progress, placed/item count, deliver-to, item line, totals.
+function billPayload(order, product) {
+  const cust = customerOrderStatus(order.status);
+  return {
+    shop: shopName(),
+    order_number: order.order_number,
+    status: order.status, customerStatus: cust.label, steps: cust.steps,
+    placed: fmtPlaced(order.created_at),
+    itemCount: order.quantity || 1,
+    deliverTo: { name: order.customer_name, phone: order.phone, address: order.address },
+    items: [{ photo: product ? (product.photo || '🛍️') : '🛍️', name: product ? product.name : '',
+      code: product ? (product.code || '') : '', qty: order.quantity || 1, price: product ? product.price : 0 }],
+    subtotal: (product ? product.price : 0) * (order.quantity || 1),
+    discount: order.discount || 0,
+    delivery: order.delivery_charge || 0, deliveryFree: (order.delivery_charge || 0) === 0,
+    total: order.total, payment: 'Cash on delivery',
+    orderUrl: '/order/' + order.order_number,
+    tracking_link: order.tracking_link || '',
+  };
+}
+// Order toiri (chat + dashboard + public page — eki niyom: phone/stock/threshold).
+function createOrderInternal({ customer_id = null, product_id, quantity = 1, customer_name, phone, address, coupon_code = '', note = '' }) {
+  if (!product_id || !customer_name || !phone || !address) return { error: 'Product, naam, phone ar thikana dite hobe.' };
+  if (!/^01[3-9]\d{8}$/.test(phone)) return { error: 'Phone number-ta 11 digit hote hobe (01XXXXXXXXX).' };
+  const calc = calcTotal(product_id, quantity, coupon_code, address);
+  if (!calc) return { error: 'Product pawa jay ni.', status: 404 };
+  if (calc.product.stock < quantity) return { error: `Stock sesh — ${calc.product.name}-e matro ${calc.product.stock} ta ache.`, status: 400 };
+  const num = nextOrderNumber();
+  const isTest = getSetting('practice_mode') === '1' ? 1 : 0;
+  const r = db.prepare(`INSERT INTO orders (order_number,customer_id,product_id,quantity,total,customer_name,phone,address,status,note,coupon_code,discount,delivery_charge,is_test,created_at)
+    VALUES (?,?,?,?,?,?,?,?,'Pending',?,?,?,?,?,?)`).run(num, customer_id || null, product_id, quantity, calc.total, customer_name, phone, address, note, coupon_code, calc.discount, calc.delivery, isTest, nowLocal());
+  db.prepare('UPDATE products SET stock = stock - ? WHERE id=?').run(quantity, product_id);
+  if (calc.coupon) db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id=?').run(calc.coupon.id);
+  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(r.lastInsertRowid));
+  logActivity('Owner', 'Dashboard', 'Order created', `Order ${num} — ${customer_name}, ৳${calc.total}`);
+  return { order, calc };
 }
 app.get('/api/orders', (req, res) => {
   let rows = db.prepare('SELECT * FROM orders ORDER BY id DESC').all();
@@ -313,24 +566,16 @@ app.get('/api/orders/:id', (req, res) => {
 });
 app.post('/api/orders', (req, res) => {
   const { customer_id, product_id, quantity = 1, customer_name, phone, address, coupon_code = '', note = '' } = req.body || {};
-  if (!product_id || !customer_name || !phone || !address) return res.status(400).json({ error: 'Product, naam, phone ar thikana dite hobe.' });
-  if (!/^01[3-9]\d{8}$/.test(phone)) return res.status(400).json({ error: 'Phone number-ta 11 digit hote hobe (01XXXXXXXXX).' });
-  const calc = calcTotal(product_id, quantity, coupon_code, address);
-  if (!calc) return res.status(404).json({ error: 'Product pawa jay ni.' });
-  if (calc.product.stock < quantity) return res.status(400).json({ error: `Stock sesh — ${calc.product.name}-e matro ${calc.product.stock} ta ache.` });
-  const num = nextOrderNumber();
-  const r = db.prepare(`INSERT INTO orders (order_number,customer_id,product_id,quantity,total,customer_name,phone,address,status,note,coupon_code,discount,delivery_charge,created_at)
-    VALUES (?,?,?,?,?,?,?,?,'Pending',?,?,?,?,?)`).run(num, customer_id || null, product_id, quantity, calc.total, customer_name, phone, address, note, coupon_code, calc.discount, calc.delivery, nowLocal());
-  db.prepare('UPDATE products SET stock = stock - ? WHERE id=?').run(quantity, product_id);
-  if (calc.coupon) db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id=?').run(calc.coupon.id);
-  const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(r.lastInsertRowid));
-  logActivity('Owner', 'Dashboard', 'Order created', `Order ${num} — ${customer_name}, ৳${calc.total}`);
-  // Bill chat-e pathano (bill image hisebe — text block akare)
+  const created = createOrderInternal({ customer_id, product_id, quantity, customer_name, phone, address, coupon_code, note });
+  if (created.error) return res.status(created.status || 400).json({ error: created.error });
+  const { order, calc } = created;
+  // Bill chat-e pathano (styled bill card — public order page-er sathe eki content)
   const conv = customer_id ? db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(customer_id) : null;
-  if (conv) addMessage(conv.id, 'agent', 'bill',
-    `🧾 Bill — ${calc.product.name} x${quantity}\nMot: ৳${calc.total}\nNaam: ${customer_name}\nPhone: ${phone}\nThikana: ${address}\nOrder: ${num} — live status page: /order/${num}`);
-  // Rating request right after order confirm
-  if (conv) addMessage(conv.id, 'agent', 'text', 'Order confirm hoyeche! Kemon laglo — 1 theke 5 star-e rating din ⭐ (ek tap-e).');
+  if (conv) {
+    addMessage(conv.id, 'agent', 'bill', JSON.stringify(billPayload(order, calc.product)));
+    // Rating request right after order confirm ("Rate us" modal)
+    addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
+  }
   res.json(order);
 });
 app.patch('/api/orders/:id', (req, res) => {
@@ -343,9 +588,9 @@ app.patch('/api/orders/:id', (req, res) => {
       `Order ${o.order_number} bodlanor onurodh eseche (already ${o.status}) — team check koro. Onurodh: ${JSON.stringify(req.body)}`);
     return res.json({ ...o, agentEditBlocked: true, message: 'Order-ta approve hoye geche — agent nije bodlate parbe na. Onurodh-ta likhe rakha holo, team-ke janano hoyeche.' });
   }
-  const fields = ['status', 'address', 'phone', 'note', 'courier', 'tracking_link', 'quantity', 'customer_name'];
+  const fields = ['status', 'address', 'phone', 'note', 'courier', 'tracking_link', 'quantity', 'customer_name', 'flagged', 'exported', 'custom_status', 'is_test'];
   const sets = [], vals = [];
-  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push((f === 'flagged' || f === 'exported' || f === 'is_test') ? (req.body[f] ? 1 : 0) : req.body[f]); } });
   if (sets.length) db.prepare(`UPDATE orders SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
   // quantity bodle notun bill (recalc)
   if (req.body && req.body.quantity !== undefined) {
@@ -353,6 +598,57 @@ app.patch('/api/orders/:id', (req, res) => {
     if (calc) db.prepare('UPDATE orders SET total=? WHERE id=?').run(calc.total, req.params.id);
   }
   res.json(db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id));
+});
+// Export kora order-gulo "Exported" hisebe chinnito hoy
+app.post('/api/orders/mark-exported', (req, res) => {
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number).filter(Number.isFinite) : [];
+  ids.forEach(id => db.prepare('UPDATE orders SET exported=1 WHERE id=?').run(id));
+  res.json({ ok: true, count: ids.length });
+});
+// ---------- reviews (page reviews — "Rate us" modal theke) ----------
+// Rating ekta PAGE review: store + public page-e (landing / product page) dekhano hoy.
+app.get('/api/reviews', (req, res) => {
+  const rows = db.prepare(`SELECT r.*, c.name AS reviewer, o.order_number, p.name AS product_name
+    FROM reviews r LEFT JOIN customers c ON c.id=r.customer_id
+    LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN products p ON p.id=o.product_id
+    ORDER BY r.id DESC`).all();
+  res.json(rows);
+});
+app.post('/api/reviews', (req, res) => {
+  const { order_id, stars, text = '' } = req.body || {};
+  const s = Number(stars);
+  if (!order_id || !(s >= 1 && s <= 5)) return res.status(400).json({ error: 'Order ar 1–5 star dite hobe.' });
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(order_id);
+  if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
+  const r = db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)')
+    .run(order_id, o.customer_id, s, String(text).slice(0, 400));
+  res.json(db.prepare('SELECT * FROM reviews WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+// ---------- offers (Products > Offers: special offers) ----------
+app.get('/api/offers', (req, res) => res.json(db.prepare('SELECT * FROM offers ORDER BY id DESC').all()));
+app.post('/api/offers', (req, res) => {
+  const { code, label = '', starts_on = '', ends_on = '', line = '' } = req.body || {};
+  if (!code) return res.status(400).json({ error: 'Product code dite hobe.' });
+  const r = db.prepare('INSERT INTO offers (code,label,starts_on,ends_on,line) VALUES (?,?,?,?,?)').run(code, label, starts_on, ends_on, line);
+  res.json(db.prepare('SELECT * FROM offers WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.delete('/api/offers/:id', (req, res) => {
+  db.prepare('DELETE FROM offers WHERE id=?').run(req.params.id);
+  res.json({ ok: true });
+});
+// ---------- product page events (Products > Numbers: views / Buy Now / orders) ----------
+app.post('/api/products/:id/track', (req, res) => {
+  const ev = (req.body && req.body.event) || 'view';
+  if (!['view', 'buy', 'order'].includes(ev)) return res.status(400).json({ error: 'Event thik noy.' });
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  db.prepare('INSERT INTO product_events (product_id,event) VALUES (?,?)').run(req.params.id, ev);
+  res.json({ ok: true });
+});
+app.get('/api/product-events', (req, res) => {
+  const days = Number(req.query.days) || 30;
+  const rows = db.prepare(`SELECT * FROM product_events WHERE created_at >= datetime('now','localtime', ?) ORDER BY id DESC`).all(`-${days} days`);
+  res.json(rows);
 });
 // One-click courier dispatch (single + bulk via ?bulk=ids)
 app.post('/api/orders/:id/dispatch', (req, res) => {
@@ -847,14 +1143,53 @@ app.get('/order/:number', (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE order_number=?').get(req.params.number);
   if (!o) return res.status(404).send('Order pawa jay ni.');
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(o.product_id);
+  const bill = billPayload(o, p);
+  const shop = bill.shop;
+  const step = (done, label) => `<div style="flex:1;text-align:center"><div style="height:6px;border-radius:3px;background:${done ? '#C3F53C' : '#E4E2D8'}"></div><div style="font-size:11px;margin-top:6px;color:${done ? '#17181A' : '#9AA0A6'};font-weight:${done ? 700 : 400}">${label}</div></div>`;
   res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Order ${o.order_number}</title><style>body{font-family:'Hind Siliguri',sans-serif;max-width:520px;margin:40px auto;padding:0 16px;background:#08090A;color:#F3F6F2}h1{font-size:22px}.pill{display:inline-block;background:#C3F53C;color:#0B0C0A;padding:4px 12px;border-radius:20px;font-weight:700}.card{border:1px solid #232527;background:#0E0F10;border-radius:12px;padding:16px;margin-top:16px}a{color:#C3F53C}</style></head><body>
-  <h1>Order ${o.order_number} — <span class="pill">${o.status}</span></h1>
-  <div class="card"><p><b>Product:</b> ${p ? p.photo + ' ' + p.name : '-'} x${o.quantity}</p>
-  <p><b>Mot:</b> ৳${o.total}</p><p><b>Naam:</b> ${o.customer_name}</p><p><b>Phone:</b> ${o.phone}</p>
-  <p><b>Thikana:</b> ${o.address}</p><p><b>Courier:</b> ${o.courier || '—'}</p>
-  <p><b>Tracking:</b> ${o.tracking_link ? `<a href="${o.tracking_link}">${o.tracking_link}</a>` : '—'}</p></div>
-  <p>Order ekhon kon dhap-e ache, ekhane sob somoy update thake.</p></body></html>`);
+  <title>Order ${escHtml(o.order_number)} — ${escHtml(shop)}</title><style>
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
+  .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;overflow:hidden}
+  .head{background:#0B0C0A;color:#fff;padding:18px 20px;display:flex;justify-content:space-between;align-items:center}
+  .head .shop{font-weight:800;font-size:17px}.head .shop small{display:block;color:#9AA0A6;font-weight:400;font-size:12px}
+  .head .ord{text-align:right}.head .ord small{display:block;color:#9AA0A6;font-size:11px;letter-spacing:1px}.head .ord b{color:#C3F53C;font-size:20px}
+  .body{padding:20px}
+  .status-label{font-size:15px;font-weight:700;margin:0 0 4px}.status-sub{color:#6B7280;font-size:13px;margin:0 0 14px}
+  .steps{display:flex;gap:6px}
+  .placed{display:flex;justify-content:space-between;color:#6B7280;font-size:13px;margin:14px 0}
+  .sec{font-size:12px;letter-spacing:1px;color:#6B7280;font-weight:700;margin:16px 0 6px}
+  .item{display:flex;gap:12px;align-items:center}.item .ph{font-size:40px;background:#F7F5EF;border-radius:10px;width:64px;height:64px;display:flex;align-items:center;justify-content:center}
+  .item .nm{font-weight:700}.item .cd{color:#6B7280;font-size:13px}.item .pr{margin-left:auto;font-weight:800;white-space:nowrap}
+  .row{display:flex;justify-content:space-between;padding:5px 0;font-size:14px}
+  .free{color:#15803D;font-weight:700}
+  .totalbox{background:#F0F9D8;border-radius:12px;padding:14px 16px;margin-top:12px;display:flex;justify-content:space-between;align-items:center}
+  .totalbox b{font-size:20px}.totalbox small{display:block;color:#6B7280;font-size:12px}
+  .dotted{border-top:1px dashed #D8D5C8;margin:18px 0 14px}
+  .thanks{text-align:center;font-weight:800}.thanks p{margin:4px 0}.thanks .q{color:#6B7280;font-weight:400;font-size:13px}.thanks .pw{color:#9AA0A6;font-size:12px}
+  .btn{display:block;text-align:center;background:#C3F53C;color:#0B0C0A;font-weight:800;padding:12px;border-radius:10px;text-decoration:none;margin-top:18px}
+  .pill{display:inline-block;background:#F0F9D8;color:#3F6212;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700}
+  </style></head><body><div class="card">
+  <div class="head"><div class="shop">${escHtml(shop)}<small>Official shop page</small></div>
+  <div class="ord"><small>ORDER</small><b>#${escHtml(o.order_number.replace(/^IB-/, ''))}</b></div></div>
+  <div class="body">
+  <p class="status-label">${bill.customerStatus === 'Confirmed' ? 'Your order is confirmed.' : 'Order: ' + escHtml(bill.customerStatus)}</p>
+  <p class="status-sub">${bill.customerStatus === 'Confirmed' ? 'The shop is getting it ready.' : 'Order-er bortoman obostha niche dekhun.'} <span class="pill">${escHtml(bill.customerStatus)}</span></p>
+  <div class="steps">${step(bill.steps.confirmed, 'Confirmed')}${step(bill.steps.packed, 'Packed')}${step(bill.steps.onway, 'On the way')}${step(bill.steps.delivered, 'Delivered')}</div>
+  <div class="placed"><span>Placed ${escHtml(bill.placed)}</span><span>${bill.itemCount} item</span></div>
+  <div class="sec">DELIVER TO</div>
+  <div>${escHtml(bill.deliverTo.name)}<br>${escHtml(bill.deliverTo.phone)}<br>${escHtml(bill.deliverTo.address)}</div>
+  <div class="sec">ITEM</div>
+  ${bill.items.map(it => `<div class="item"><div class="ph">${escHtml(it.photo)}</div><div><div class="nm">${escHtml(it.name)}</div><div class="cd">${it.qty} × ৳${it.price}${it.code ? ' · ' + escHtml(it.code) : ''}</div></div><div class="pr">৳${it.qty * it.price}</div></div>`).join('')}
+  <div class="sec">BILL</div>
+  <div class="row"><span>Subtotal</span><span>৳${bill.subtotal}</span></div>
+  ${bill.discount ? `<div class="row"><span>Discount</span><span>− ৳${bill.discount}</span></div>` : ''}
+  <div class="row"><span>Delivery</span><span class="${bill.deliveryFree ? 'free' : ''}">${bill.deliveryFree ? 'Free' : '৳' + bill.delivery}</span></div>
+  <div class="totalbox"><div><b>Total</b><small>Cash on delivery</small></div><b>৳${bill.total}</b></div>
+  ${o.tracking_link ? `<p style="font-size:13px">Tracking: <a href="${escHtml(o.tracking_link)}">${escHtml(o.tracking_link)}</a></p>` : ''}
+  <a class="btn" href="/app">Ask the shop in chat</a>
+  <div class="dotted"></div>
+  <div class="thanks"><p>Thank you for shopping with ${escHtml(shop)}</p><p class="q">Questions? Just reply in this chat.</p><p class="pw">◆ Powered by ${escHtml(config.brandName)}</p></div>
+  </div></div></body></html>`);
 });
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'landing.html')));

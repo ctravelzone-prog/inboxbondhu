@@ -538,8 +538,24 @@ function renderPage() {
 }
 
 /* ---------- Boot ---------- */
+/* ---------- Page reviews (public — "Rate us" theke asa page review) ---------- */
+async function loadPageReviews() {
+  const box = document.getElementById('reviewList');
+  if (!box) return;
+  try {
+    const r = await fetch('/api/public/reviews');
+    if (!r.ok) throw new Error('fail');
+    const rows = await r.json();
+    if (!rows.length) { box.innerHTML = '<p class="muted">Ekono kono review nei.</p>'; return; }
+    const avg = (rows.reduce((a, x) => a + (Number(x.stars) || 0), 0) / rows.length).toFixed(1);
+    box.innerHTML = '<p><strong style="color:#C3F53C;font-size:20px">' + avg + ' ★</strong> <span class="muted">· ' + rows.length + ' ta page review</span></p>' +
+      rows.map(x => '<div class="card" style="margin-top:14px;padding:16px"><div style="color:#EAB308;font-size:16px">' + '★'.repeat(Number(x.stars) || 0) + '☆'.repeat(5 - (Number(x.stars) || 0)) + '</div><strong>' + esc(x.reviewer || 'Customer') + '</strong> <span class="badge badge-lime">Page review</span><p style="margin:8px 0 0">' + esc(x.text || '') + '</p>' + (x.product ? '<p class="muted" style="margin:6px 0 0;font-size:13px">' + esc(x.product) + '</p>' : '') + '</div>').join('');
+  } catch (e) { box.innerHTML = '<p class="muted">Review load kora gelo na.</p>'; }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadBrand();
+  loadPageReviews();
   initHelpFab();
   initHamburger();
   initChips();

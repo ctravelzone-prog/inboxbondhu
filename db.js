@@ -32,7 +32,20 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_bn TEXT, price INTEGER, size TEXT,
     stock INTEGER, photo TEXT, category TEXT, description TEXT, video_link TEXT DEFAULT '',
-    delivery_days TEXT DEFAULT '2-3 din', created_at TEXT DEFAULT (datetime('now','localtime')));
+    delivery_days TEXT DEFAULT '2-3 din', code TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  -- Chat order drafts: postback "এটি নিতে চাই" theke order confirm porjonto
+  -- customer-er naam/thikana/phone jomano hoy (live flow: name+address -> phone).
+  CREATE TABLE IF NOT EXISTS order_drafts (
+    conversation_id INTEGER PRIMARY KEY, product_id INTEGER, customer_name TEXT DEFAULT '',
+    address TEXT DEFAULT '', phone TEXT DEFAULT '', stage TEXT DEFAULT 'awaiting-details',
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  -- Reviews: order confirm-er por "Rate us" (1-5 star + comment) ekhane jome.
+  -- Page review: public page-e (landing / product page) dekhano hoy.
+  CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER, customer_id INTEGER,
+    stars INTEGER, text TEXT DEFAULT '', is_page_review INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE, customer_id INTEGER,
     product_id INTEGER, quantity INTEGER DEFAULT 1, total INTEGER, customer_name TEXT,
@@ -101,6 +114,13 @@ function initDb() {
     note TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY, value TEXT);
+  CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, label TEXT DEFAULT '',
+    starts_on TEXT DEFAULT '', ends_on TEXT DEFAULT '', line TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS product_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, event TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
   `);
   // Bookings: add-booking dialog-er extra field-gulo (purono DB-teo jeno thake)
   const bookingCols = [
@@ -113,6 +133,30 @@ function initDb() {
   });
   // Comments: reply column (post-er comment-e uttor deoar jonno)
   try { db.exec(`ALTER TABLE comments ADD COLUMN reply TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Orders: flagged/exported/custom-status/test flags (Orders book pills)
+  [['flagged', 'INTEGER DEFAULT 0'], ['exported', 'INTEGER DEFAULT 0'],
+   ['custom_status', "TEXT DEFAULT ''"], ['is_test', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
+    try { db.exec(`ALTER TABLE orders ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
+  // Products: featured/hidden/deleted/edited-in-panel flags (Products page stat cards)
+  [['featured', 'INTEGER DEFAULT 0'], ['hidden', 'INTEGER DEFAULT 0'],
+   ['deleted', 'INTEGER DEFAULT 0'], ['edited_in_panel', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
+    try { db.exec(`ALTER TABLE products ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
+  // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").
+  try { db.exec(`ALTER TABLE products ADD COLUMN code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Messages: product_id (product-card message kon product-er, render-er jonno).
+  try { db.exec(`ALTER TABLE messages ADD COLUMN product_id INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
+  // Reviews: is_page_review flag (purono DB-teo jeno thake).
+  try { db.exec(`ALTER TABLE reviews ADD COLUMN is_page_review INTEGER DEFAULT 1`); } catch (e) { /* already exists */ }
+  // Notun setting-er default (purono DB-teo jeno thake — seed sudhu khali DB-te chole).
+  db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)')
+    .run('delivery_free_threshold', '2000');
+  // Code backfill: khali code thakle naam theke banao (seed-er motoi niyom).
+  db.prepare('SELECT id,name FROM products WHERE code IS NULL OR code=?').all('').forEach(p => {
+    const prefix = p.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase();
+    db.prepare('UPDATE products SET code=? WHERE id=?').run(`IB-${prefix}-${String(p.id).padStart(4, '0')}`, p.id);
+  });
   // Inbox (real screenshot): conversations — done / assignee / last_sender;
   // customers — labels (Add a label); notifications — rich handover fields.
   const convCols = [
@@ -132,8 +176,14 @@ function initDb() {
   });
   // Seed sudhu tokhon-i jokhon users table khali — file ache kintu khali thakleo
   // (Render restart/redeploy-e file wipe holeo) demo data abar toiri hobe.
+  // Seed-ta ekta transaction-e hoy — majhkhane process morle half-seed roll
+  // back hobe, porer start-e abar chesta korbe (half-seeded DB atke thakbe na).
   const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
-  if (userCount === 0) seed(db);
+  if (userCount === 0) {
+    db.exec('BEGIN IMMEDIATE');
+    try { seed(db); db.exec('COMMIT'); }
+    catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} throw e; }
+  }
   return db;
 }
 
@@ -147,24 +197,53 @@ function seed(db) {
   // --- settings ---
   const s = db.prepare('INSERT INTO settings (key,value) VALUES (?,?)');
   s.run('practice_mode', '0');
-  s.run('shop_name', '[bracket — Siam pore dibe]');
+  s.run('shop_name', 'InboxBondhu');
   s.run('desktop_notify', '1');
-  // --- products (12) ---
-  const p = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  // Business type: product (demo default — product-selling demo; drives sidebar + tabs)
+  s.run('business_type', 'product');
+  s.run('business_sells', 'পোশাক, জুতা, ব্যাগ');
+  s.run('open_hours', 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা');
+  // Delivery defaults (inside ৳70 / 1–2 days, outside ৳100 / 3–5 days)
+  s.run('delivery_inside_charge', '70');
+  s.run('delivery_inside_fast', '1');
+  s.run('delivery_inside_slow', '2');
+  s.run('delivery_outside_charge', '100');
+  s.run('delivery_outside_fast', '3');
+  s.run('delivery_outside_slow', '5');
+  s.run('delivery_cutoff', '17');
+  s.run('delivery_off_days', '5,6');
+  s.run('delivery_country', 'bd');
+  s.run('delivery_courier', 'self');
+  s.run('delivery_order_start', '1001');
+  // Free-delivery threshold — initDb-er backfill-e INSERT OR IGNORE hoy
+  // (seed ekhane abar INSERT korle UNIQUE constraint fail korto).
+  // Customer-message step toggles (Delivery > গ্রাহককে মেসেজ — real defaults)
+  s.run('msg_step_approved', '0');
+  s.run('msg_step_processing', '1');
+  s.run('msg_step_ready', '0');
+  s.run('msg_step_courier', '1');
+  s.run('msg_step_out', '1');
+  s.run('msg_step_failed', '1');
+  s.run('msg_step_delivered', '1');
+  s.run('msg_step_cancelled', '1');
+  // Stock counting (Products > Stock)
+  s.run('stock_counting', '1');
+  // --- products (12) — code: IB-<naam-er prothom 3 okkhor>-<4-digit id> ---
+  const p = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
   const products = [
-    ['Panjabi','পাঞ্জাবি',2250,'M, L, XL',18,'👘','Men','Premium cotton panjabi — Eid collection','','2-3 din'],
-    ['Saree','শাড়ি',2850,'Free size',12,'🥻','Women','Handloom saree, soft silk blend','','2-3 din'],
-    ['Kurti','কুর্তি',1450,'S, M, L',25,'👗','Women','Cotton kurti, daily wear','','2-3 din'],
-    ['T-shirt','টি-শার্ট',650,'M, L, XL',40,'👕','Men','Combed cotton t-shirt','','1-2 din'],
-    ['Shirt','শার্ট',1150,'M, L, XL',22,'👔','Men','Formal shirt, slim fit','','2-3 din'],
-    ['Jeans','জিন্স',1800,'30, 32, 34',15,'👖','Men','Stretch denim jeans','','2-3 din'],
-    ['Jacket','জ্যাকেট',2950,'M, L',8,'🧥','Men','Winter jacket, warm lining','','3-4 din'],
-    ['Dress','ড্রেস',1950,'S, M, L',14,'👗','Women','Party dress, georgette','','2-3 din'],
-    ['Hijab','হিজাব',550,'Free size',60,'🧕','Women','Soft chiffon hijab','','1-2 din'],
-    ['Shoe','জুতা',2400,'39-44',10,'👟','Men','Sneaker, comfortable sole','','3-4 din'],
-    ['Bag','ব্যাগ',1650,'Free size',20,'👜','Women','Leather handbag','','2-3 din'],
-    ['Watch','ঘড়ি',3000,'Free size',6,'⌚','Accessories','Analog watch, water resistant','','3-4 din'],
+    ['Panjabi','পাঞ্জাবি',2250,'M, L, XL',18,'👘','Men','Premium cotton panjabi — Eid collection','','2-3 din','IB-PAN-0001'],
+    ['Saree','শাড়ি',2850,'Free size',12,'🥻','Women','Handloom saree, soft silk blend','','2-3 din','IB-SAR-0002'],
+    ['Kurti','কুর্তি',1450,'S, M, L',25,'👗','Women','Cotton kurti, daily wear','','2-3 din','IB-KUR-0003'],
+    ['T-shirt','টি-শার্ট',650,'M, L, XL',40,'👕','Men','Combed cotton t-shirt','','1-2 din','IB-TSH-0004'],
+    ['Shirt','শার্ট',1150,'M, L, XL',22,'👔','Men','Formal shirt, slim fit','','2-3 din','IB-SHI-0005'],
+    ['Jeans','জিন্স',1800,'30, 32, 34',15,'👖','Men','Stretch denim jeans','','2-3 din','IB-JEA-0006'],
+    ['Jacket','জ্যাকেট',2950,'M, L',8,'🧥','Men','Winter jacket, warm lining','','3-4 din','IB-JAC-0007'],
+    ['Dress','ড্রেস',1950,'S, M, L',14,'👗','Women','Party dress, georgette','','2-3 din','IB-DRE-0008'],
+    ['Hijab','হিজাব',550,'Free size',60,'🧕','Women','Soft chiffon hijab','','1-2 din','IB-HIJ-0009'],
+    ['Shoe','জুতা',2400,'39-44',10,'👟','Men','Sneaker, comfortable sole','','3-4 din','IB-SHO-0010'],
+    ['Bag','ব্যাগ',1650,'Free size',20,'👜','Women','Leather handbag','','2-3 din','IB-BAG-0011'],
+    ['Watch','ঘড়ি',3000,'Free size',6,'⌚','Accessories','Analog watch, water resistant','','3-4 din','IB-WAT-0012'],
   ];
   products.forEach(r => p.run(...r));
   // --- customers (8) ---
@@ -201,7 +280,7 @@ function seed(db) {
       ['customer','text','Assalamu Alaikum, Panjabi-ta ki stock-e ache?','2026-11-27 10:00:00'],
       ['agent','text','Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?','2026-11-27 10:01:00'],
       ['customer','text','L size lagbe. Delivery charge koto?','2026-11-28 03:20:00'],
-      ['agent','text','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.','2026-11-28 03:21:00'],
+      ['agent','text','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.','2026-11-28 03:21:00'],
       ['customer','text','Dhaka, Mirpur 10. Ar ekta T-shirt-o nibo.','2026-11-29 07:15:00'],
       ['agent','text','Thik ache! Panjabi (L) ৳2,250 + T-shirt ৳650 = ৳2,900. Delivery ৳70. Mot ৳2,970. Confirm korbo?','2026-11-29 07:16:00'],
       ['customer','text','Panjabi-ta ki stock-e ache?','2026-11-30 11:20:00'],
@@ -267,7 +346,7 @@ function seed(db) {
   // --- saved replies (8) ---
   const sr = db.prepare('INSERT INTO saved_replies (trigger_text,reply_text,kind,auto_reply,use_count,product_id) VALUES (?,?,?,?,?,?)');
   const replies = [
-    ['delivery charge|delivery koto|delivery fee','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available.','text',1,24,0],
+    ['delivery charge|delivery koto|delivery fee','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available.','text',1,24,0],
     ['cod|cash on delivery','Ji, Cash on Delivery (COD) available ache. Product hate peye taka diben.','text',1,18,0],
     ['size chart|size ki|size gulo','Size chart: Panjabi M, L, XL | T-shirt M, L, XL | Jeans 30, 32, 34 | Kurti S, M, L. Kon product-er size lagbe?','text',1,15,0],
     ['daam koto|price|dam koto','Daam jante kon product-ta bolun — Panjabi ৳2,250, Saree ৳2,850, Kurti ৳1,450, T-shirt ৳650, Shirt ৳1,150.','text',1,31,0],
@@ -300,7 +379,7 @@ function seed(db) {
   ar.run('Raate 10 tar por order confirm hole porer din sokale confirm kora hobe.','owner','',0,1);
   // --- ai training ---
   const at = db.prepare('INSERT INTO ai_training (wrong_reply,reason,correct_reply,feedback) VALUES (?,?,?,?)');
-  at.run('Delivery charge ৳50','Vul daam boleche — asol charge Dhaka ৳70','Delivery charge Dhaka-r vitore ৳70, baire ৳120.','down');
+  at.run('Delivery charge ৳50','Vul daam boleche — asol charge Dhaka ৳70','Delivery charge Dhaka-r vitore ৳70, baire ৳100.','down');
   at.run('Ji, stock-e ache.','Customer khushi hoyeche','Ji, stock-e ache!','up');
   // --- notifications ---
   const n = db.prepare(`INSERT INTO notifications
@@ -326,7 +405,7 @@ function seed(db) {
   an.run('নতুন: Call Desk — যাঁরা লিখেছেন কিন্তু কেনেননি, তাঁদের কল লিস্ট নিজে থেকেই তৈরি হয়','Call Desk-e jara likheche kintu keneni, tader call list nije thekei toiri hoy.','top-line','live');
   // --- knowledge (AI jekhan theke uttor ney) ---
   const kn = db.prepare('INSERT INTO knowledge (title,body) VALUES (?,?)');
-  kn.run('Delivery charge','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available.');
+  kn.run('Delivery charge','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available.');
   kn.run('Return policy','7 din-er vitore product ferot/exchange kora jabe, jodi product-e kono somossa thake.');
   kn.run('bKash payment','bKash number: 01700000000 (Send Money). Taka pathanor por screenshot-ta diben. 11 digit thik ache kina check koro.');
   // --- activity log ---
@@ -343,6 +422,10 @@ function seed(db) {
   cl.run('Karim Hossain','0173•••••••','pending','—','09:40 AM','Daam shune chup — call-back dite hobe.');
   cl.run('Mizanur Rahman','0177•••••••','ticket','8:14','02:12 AM','Ragi customer — parcel na peye rege geche, ticket khula.');
   cl.run('Tania Akter','0178•••••••','done','2:47','11:55 AM','"Eita ache?" — Kurti dekhano hoyeche.');
+  // --- reviews (page reviews — public page-e dekhano hoy) ---
+  const rv = db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review,created_at) VALUES (?,?,?,?,?,?)');
+  rv.run(1, 1, 5, 'Panjabi-ta khub valo quality, delivery-o somoy moto pelam. Dhonnobad!', 1, '2026-11-28 06:00:00');
+  rv.run(10, 2, 5, 'Hijab-gulo soft ar rong thik motoi. Abar kinbo inshaAllah.', 1, '2026-11-29 05:30:00');
 }
 
 module.exports = { initDb };

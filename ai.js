@@ -47,15 +47,71 @@ function findSaveReplies(db, text) {
   return matched;
 }
 
+// Banglish banan-er variant (sharee/saree/shari, punjabi/panjabi...) —
+// customer jevabei likhuk, catalogue-er sathe milte hobe.
+const SPELL_VARIANTS = { sharee: 'saree', shari: 'saree', sari: 'saree', punjabi: 'panjabi', kurtee: 'kurti', tshirt: 'tshirt', tee: 'tshirt' };
+function canonicalize(s) {
+  return String(s || '').toLowerCase().replace(/-/g, '')
+    .split(/[^a-z\u0980-\u09FF0-9]+/).map(w => SPELL_VARIANTS[w] || w).join(' ');
+}
+
 // --- Product lookup from the seller's own list (never invented). ---
 function findProducts(db, text) {
-  const norm = normalize(text);
+  const norm = canonicalize(normalize(text));
   const rows = db.prepare('SELECT * FROM products').all();
   return rows.filter(p => {
-    const hay = normalize(p.name + ' ' + p.name_bn + ' ' + p.category);
+    const hay = canonicalize(normalize(p.name + ' ' + p.name_bn + ' ' + p.category + ' ' + (p.code || '')));
     return norm.split(' ').some(w => w.length > 2 && hay.includes(w)) ||
       hay.split(' ').some(w => w.length > 2 && norm.includes(w));
   });
+}
+function findProductByCode(db, code) {
+  if (!code) return null;
+  return db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(String(code).trim().toUpperCase()) || null;
+}
+
+// --- Chat order draft: postback theke confirm porjonto naam/thikana/phone. ---
+function getDraft(db, conversationId) {
+  return db.prepare('SELECT * FROM order_drafts WHERE conversation_id=?').get(conversationId) || null;
+}
+function saveDraft(db, conversationId, fields) {
+  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,stage)
+    VALUES (?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
+    product_id=excluded.product_id, customer_name=excluded.customer_name,
+    address=excluded.address, phone=excluded.phone, stage=excluded.stage`);
+  const cur = getDraft(db, conversationId) || {};
+  upsert.run(conversationId,
+    fields.product_id != null ? fields.product_id : (cur.product_id || 0),
+    fields.customer_name != null ? fields.customer_name : (cur.customer_name || ''),
+    fields.address != null ? fields.address : (cur.address || ''),
+    fields.phone != null ? fields.phone : (cur.phone || ''),
+    fields.stage || cur.stage || 'awaiting-details');
+  return getDraft(db, conversationId);
+}
+function deleteDraft(db, conversationId) {
+  db.prepare('DELETE FROM order_drafts WHERE conversation_id=?').run(conversationId);
+}
+// Customer-er deoa text theke naam / thikana / phone ber koro (burst: "MD Siam |
+// middle badda, ... dhaka 1212" — prothom-ta naam, porer-ta thikana).
+const AREA_WORDS = ['dhaka', 'badda', 'mirpur', 'uttara', 'banani', 'dhanmondi', 'chittagong', 'sylhet', 'khulna', 'rajshahi', 'barisal', 'rangpur', 'mymensingh', 'cumilla', 'gazipur', 'narayanganj', 'basa', 'basha', 'road', 'house', 'flat', 'sector', 'nagar', 'bazar', 'thana', 'zilla', 'goli', 'lane', 'block'];
+function parseOrderDetails(text) {
+  const joined = String(text || '');
+  const phone = (joined.match(/01[3-9]\d{8}/) || [null])[0];
+  let name = '', address = '';
+  joined.split('|').map(s => s.trim()).filter(Boolean).forEach(seg => {
+    const clean = seg.replace(/01[3-9]\d{8}/g, '').replace(/[,\s]+/g, ' ').trim();
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    const hasDigit = /\d/.test(clean);
+    const hasArea = AREA_WORDS.some(w => low.includes(w));
+    if (!hasDigit && !hasArea && clean.split(' ').length <= 4 && !name) name = clean;
+    else if (!address) address = clean;
+    else address += ', ' + clean;
+  });
+  return { name, address, phone };
+}
+function wantKeywords(text) {
+  return /lagbe|chai|nibo|kinte|kinbo|need|want|dekhte|order korte|dite parben/.test(normalize(text));
 }
 function priceAsked(text) {
   const t = normalize(text);
@@ -155,6 +211,65 @@ function agentReply(db, conversation, text, opts = {}) {
   const salam = hasSalam(text) ? (customer && customer.gender === 'female' ? 'Wa Alaikum Assalam' : 'Wa Alaikum Assalam') : '';
   const greet = salam ? `${salam} ${name} ${honorific}! ` : '';
 
+  // 0a) Postback "এটি নিতে চাই — CODE · name · category" (product card-er button):
+  // card abar pathao + naam/phone/thikana chao. Draft kholo.
+  const postback = String(text || '').match(/এটি নিতে চাই|eti nite chai/i);
+  if (postback) {
+    const codeM = String(text || '').match(/IB-[A-Z]+-\d+/i);
+    let p = codeM ? findProductByCode(db, codeM[0]) : null;
+    if (!p) { const found = findProducts(db, text); p = found.length ? found[0] : null; }
+    if (p) {
+      saveDraft(db, conversation.id, { product_id: p.id, stage: 'awaiting-details' });
+      const bn = p.name_bn || p.name;
+      return { card: p, reply: `${bn}টা অর্ডারে রাখছি। 🚚 এখন কনফার্ম করলে আজকেই শিপ করার চেষ্টা করছি। অর্ডারটা কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।`,
+        source: 'postback', steps: ['seen', 'typing'], cost: 0 };
+    }
+    // Code/name milche na — kokhono banano product dhoro na.
+    return clarifyAndDefer(db, conversation, customer, greet, text);
+  }
+
+  // 0b) Draft cholche (postback-er por): naam + thikana -> phone chao; phone pele
+  // order confirm (server order banay, card + bill + rating pathay).
+  const draft = getDraft(db, conversation.id);
+  if (draft && draft.product_id) {
+    const prod = db.prepare('SELECT * FROM products WHERE id=?').get(draft.product_id);
+    if (prod) {
+      // Proshno (daam/charge/stock/jante chaoa) naam-thikana noy — draft-e na
+      // dhukiye normal uttor-e pathao; draft porer message-er jonno khola thakbe.
+      const det = parseOrderDetails(text);
+      const looksLikeQuestion = !det.phone && (isQuestionLike(text) || priceAsked(text) || stockAsked(text) || findSaveReplies(db, text).length > 0);
+      if (looksLikeQuestion) { /* fall through to normal handling below */ }
+      else {
+      const hasProductRequest = findProducts(db, text).length > 0 && wantKeywords(text) &&
+        !findProducts(db, text).some(x => x.id === prod.id);
+      if (!hasProductRequest) {
+        const merged = {
+          customer_name: det.name || draft.customer_name || '',
+          address: det.address || draft.address || '',
+          phone: det.phone || draft.phone || '',
+        };
+        if (merged.customer_name && merged.address && merged.phone) {
+          return { confirmOrder: { product_id: prod.id, customer_name: merged.customer_name, phone: merged.phone, address: merged.address },
+            source: 'order-confirm', steps: ['seen', 'typing'], cost: 0 };
+        }
+        if (merged.customer_name && merged.address) {
+          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-phone' });
+          return { reply: 'ফোন নম্বরটা দিলে অর্ডারটা এখনই কনফার্ম করছি।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+        }
+        if (merged.phone && (!merged.customer_name || !merged.address)) {
+          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-details' });
+          return { reply: 'অর্ডারটা কনফার্ম করতে আপনার নাম আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+        }
+        if (merged.customer_name || merged.address) {
+          saveDraft(db, conversation.id, { ...merged, stage: 'awaiting-details' });
+          return { reply: 'অর্ডারটা কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+        }
+        return { reply: 'অর্ডারটা কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।', source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
+      }
+      } // end else (not a question)
+    }
+  }
+
   // 0) No-invention FIRST for a named product that is NOT in our own list:
   // never invent its price/stock — say "jene janacchi" + notify team.
   // Per question segment, so a burst ("daam koto? size ache? Dhakar baire
@@ -203,6 +318,17 @@ function agentReply(db, conversation, text, opts = {}) {
   if (/eita|eta|ei ta|this|oita/.test(normalize(text)) && prods.length) {
     const p = prods[0];
     return { reply: `${greet}Ji! Chobi-r product-ta amader ${p.name} — daam ৳${p.price}, stock-e ache. Size ${p.size}. Order korte chaile bolun.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 4b) Generic category/want request ("sharee lagbe", "saree", "punjabi chai"):
+  // catalogue theke product card pathao + bornona, daam, shipping, contact chao.
+  // Kono product na mille card pathano jabe na — clarify-then-defer (kokhono banabe na).
+  if (prods.length && (wantKeywords(text) || canonicalize(normalize(text)).split(' ').filter(Boolean).length <= 2)) {
+    const p = prods[0];
+    const desc = p.description || `${p.name_bn || p.name} — ${p.category || ''}`.trim();
+    return { card: p,
+      reply: `${desc} 💰 দাম: ৳${p.price} 🚚 কনফার্ম করলে আজকেই শিপ করার চেষ্টা করছি। শিপিংয়ের সময়টাও নিশ্চিত করে জানাচ্ছি। অর্ডার কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।`,
+      source: 'product-card', steps: ['seen', 'typing'], cost: 0 };
   }
 
   // 5) Parcel where?
@@ -277,4 +403,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups };
+module.exports = { normalize, canonicalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };

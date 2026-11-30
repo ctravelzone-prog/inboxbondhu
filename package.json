@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.19.2"},"description":"InboxBondhu — AiPraktor-style AI unified inbox + order management for Bangladeshi Facebook shops. Free-cost: Node + Express + SQLite, no paid API.","engines":{"node":">=20"},"main":"server.js","name":"inboxbondhu","scripts":{"dev":"node server.js","start":"node server.js"},"version":"1.0.0"}

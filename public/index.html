@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loading…</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- ============ LOGIN SCREEN ============ -->
+<div id="loginScreen" class="login-screen">
+  <div class="login-card">
+    <div class="login-logo">💬</div>
+    <h1 id="loginBrand">…</h1>
+    <p class="login-tagline" id="loginTagline">…</p>
+    <p class="login-sub">Facebook shop-er Messenger, Instagram, WhatsApp ar Website — sob chat ek jaygay, AI diye.</p>
+    <form id="loginForm">
+      <label>Email</label>
+      <input type="email" id="loginEmail" value="admin@inboxbondhu.local" required>
+      <label>Password</label>
+      <input type="password" id="loginPassword" value="demo1234" required>
+      <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Login korun</button>
+      <p class="login-error" id="loginError" hidden></p>
+    </form>
+    <div class="login-demo">
+      <strong>Demo login</strong><br>
+      admin@inboxbondhu.local<br>demo1234
+      <span id="loginModeNote">Backend na thakle demo mode-e cholbe.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ APP SHELL ============ -->
+<div id="appShell" class="app-shell" hidden>
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="brand-icon">💬</span>
+      <span class="brand-text"><strong id="brandName">…</strong><small id="brandTagline">…</small></span>
+    </div>
+    <nav class="nav" id="mainNav">
+      <button class="nav-item active" data-view="inbox">📥 Inbox <span class="nav-badge" id="navUnread" hidden></span></button>
+      <button class="nav-item" data-view="team">👥 Team</button>
+      <button class="nav-item" data-view="assistant">🤖 Assistant</button>
+      <button class="nav-item" data-view="leads">🎯 Lead</button>
+      <button class="nav-item" data-view="orders">📦 Orders</button>
+      <button class="nav-item" data-view="followups">🔔 Follow-ups</button>
+      <button class="nav-item" data-view="bookings">📅 Bookings</button>
+      <button class="nav-item" data-view="aiagent">✨ AI Agent</button>
+      <button class="nav-item" data-view="savereply">💾 Save Reply</button>
+      <button class="nav-item" data-view="products">🛍️ Products</button>
+      <button class="nav-item" data-view="coupons">🎟️ Coupons</button>
+      <button class="nav-item" data-view="tickets">🎫 Tickets</button>
+      <button class="nav-item" data-view="settings">⚙️ Settings</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="me"><span class="avatar">A</span><span><strong id="meName">Admin</strong><small id="meRole">Owner</small></span></div>
+      <button class="btn btn-ghost btn-block" id="logoutBtn">Logout</button>
+      <p class="demo-note" id="demoModeNote" hidden>Demo mode — backend connect hoy ni</p>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger" aria-label="Menu">☰</button>
+      <h2 id="viewTitle">Inbox</h2>
+      <div class="topbar-right">
+        <span class="api-pill" id="apiPill">● API</span>
+        <button class="btn btn-outline" id="broadcastBtn">📣 Broadcast</button>
+      </div>
+    </header>
+    <section id="view" class="view"></section>
+  </main>
+</div>
+
+<!-- ============ GENERIC MODAL ============ -->
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3 id="modalTitle"></h3><button class="modal-x" id="modalClose">✕</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

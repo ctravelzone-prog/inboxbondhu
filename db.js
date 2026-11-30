@@ -1,0 +1,261 @@
+// InboxBondhu — SQLite schema + demo seed data (MASTER_PROMPT.md section 15-16).
+// Free local DB file in data/. No paid service. Demo data only — asol naam/daam noy.
+const { DatabaseSync } = require('node:sqlite');
+const path = require('path');
+const fs = require('fs');
+
+const DB_PATH = path.join(__dirname, 'data', 'inboxbondhu.db');
+
+function initDb() {
+  // Render free clone-e data/ folder thake na (git empty dir track kore na) —
+  // folder na thakle DatabaseSync open-ei fail korto. Tai age folder banai.
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const db = new DatabaseSync(DB_PATH);
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE,
+    password TEXT, role TEXT DEFAULT 'moderator', created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, gender TEXT DEFAULT 'male',
+    channel TEXT DEFAULT 'Messenger', first_seen TEXT, note TEXT DEFAULT '', hidden_note TEXT DEFAULT '',
+    ai_off INTEGER DEFAULT 0, do_not_contact INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, channel TEXT DEFAULT 'Messenger',
+    status TEXT DEFAULT 'AI', unread INTEGER DEFAULT 0, is_test INTEGER DEFAULT 0,
+    last_message TEXT DEFAULT '', updated_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(customer_id) REFERENCES customers(id));
+  CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER, sender TEXT,
+    type TEXT DEFAULT 'text', text TEXT, created_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id));
+  CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_bn TEXT, price INTEGER, size TEXT,
+    stock INTEGER, photo TEXT, category TEXT, description TEXT, video_link TEXT DEFAULT '',
+    delivery_days TEXT DEFAULT '2-3 din', created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE, customer_id INTEGER,
+    product_id INTEGER, quantity INTEGER DEFAULT 1, total INTEGER, customer_name TEXT,
+    phone TEXT, address TEXT, status TEXT DEFAULT 'Pending', courier TEXT DEFAULT '',
+    tracking_link TEXT DEFAULT '', note TEXT DEFAULT '', coupon_code TEXT DEFAULT '',
+    discount INTEGER DEFAULT 0, delivery_charge INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(customer_id) REFERENCES customers(id), FOREIGN KEY(product_id) REFERENCES products(id));
+  CREATE TABLE IF NOT EXISTS coupons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, type TEXT, value INTEGER,
+    expiry TEXT, min_order INTEGER DEFAULT 0, usage_limit INTEGER DEFAULT 0, used_count INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS saved_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, trigger_text TEXT, reply_text TEXT,
+    kind TEXT DEFAULT 'text', auto_reply INTEGER DEFAULT 1, use_count INTEGER DEFAULT 0,
+    product_id INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, want TEXT, followup_date TEXT,
+    status TEXT DEFAULT 'new', lost_reason TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime')), FOREIGN KEY(customer_id) REFERENCES customers(id));
+  CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, message TEXT, due_at TEXT,
+    sent INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(lead_id) REFERENCES leads(id));
+  CREATE TABLE IF NOT EXISTS tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, owner TEXT DEFAULT 'Team',
+    reason TEXT, state TEXT DEFAULT 'open', created_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(customer_id) REFERENCES customers(id));
+  CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, item TEXT, when_text TEXT,
+    status TEXT DEFAULT 'booked', created_at TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY(customer_id) REFERENCES customers(id));
+  CREATE TABLE IF NOT EXISTS ai_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, rule_text TEXT, written_by TEXT DEFAULT 'owner',
+    test_result TEXT DEFAULT '', live INTEGER DEFAULT 0, version INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS ai_training (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, wrong_reply TEXT, reason TEXT, correct_reply TEXT,
+    feedback TEXT DEFAULT 'down', created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, target TEXT, text TEXT, read INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS broadcasts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, offer TEXT, audience TEXT, hours INTEGER DEFAULT 12,
+    sent_count INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY, value TEXT);
+  `);
+  // Seed sudhu tokhon-i jokhon users table khali — file ache kintu khali thakleo
+  // (Render restart/redeploy-e file wipe holeo) demo data abar toiri hobe.
+  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+  if (userCount === 0) seed(db);
+  return db;
+}
+
+function seed(db) {
+  const now = () => new Date().toISOString();
+  // --- users / team ---
+  const u = db.prepare('INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)');
+  u.run('Admin', 'admin@inboxbondhu.local', 'demo1234', 'owner');
+  u.run('Rina Akter', 'rina@inboxbondhu.local', 'demo1234', 'moderator');
+  u.run('Tanvir Hasan', 'tanvir@inboxbondhu.local', 'demo1234', 'moderator');
+  // --- settings ---
+  const s = db.prepare('INSERT INTO settings (key,value) VALUES (?,?)');
+  s.run('practice_mode', '0');
+  s.run('shop_name', '[bracket — Siam pore dibe]');
+  s.run('desktop_notify', '1');
+  // --- products (12) ---
+  const p = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  const products = [
+    ['Panjabi','পাঞ্জাবি',2250,'M, L, XL',18,'👘','Men','Premium cotton panjabi — Eid collection','','2-3 din'],
+    ['Saree','শাড়ি',2850,'Free size',12,'🥻','Women','Handloom saree, soft silk blend','','2-3 din'],
+    ['Kurti','কুর্তি',1450,'S, M, L',25,'👗','Women','Cotton kurti, daily wear','','2-3 din'],
+    ['T-shirt','টি-শার্ট',650,'M, L, XL',40,'👕','Men','Combed cotton t-shirt','','1-2 din'],
+    ['Shirt','শার্ট',1150,'M, L, XL',22,'👔','Men','Formal shirt, slim fit','','2-3 din'],
+    ['Jeans','জিন্স',1800,'30, 32, 34',15,'👖','Men','Stretch denim jeans','','2-3 din'],
+    ['Jacket','জ্যাকেট',2950,'M, L',8,'🧥','Men','Winter jacket, warm lining','','3-4 din'],
+    ['Dress','ড্রেস',1950,'S, M, L',14,'👗','Women','Party dress, georgette','','2-3 din'],
+    ['Hijab','হিজাব',550,'Free size',60,'🧕','Women','Soft chiffon hijab','','1-2 din'],
+    ['Shoe','জুতা',2400,'39-44',10,'👟','Men','Sneaker, comfortable sole','','3-4 din'],
+    ['Bag','ব্যাগ',1650,'Free size',20,'👜','Women','Leather handbag','','2-3 din'],
+    ['Watch','ঘড়ি',3000,'Free size',6,'⌚','Accessories','Analog watch, water resistant','','3-4 din'],
+  ];
+  products.forEach(r => p.run(...r));
+  // --- customers (8) ---
+  const c = db.prepare(`INSERT INTO customers (name,phone,gender,channel,first_seen,note,hidden_note)
+    VALUES (?,?,?,?,?,?,?)`);
+  const customers = [
+    ['Rahim Uddin','01711111111','male','Messenger','2026-11-27','Regular customer','Ager 2 ta order niyeche, kono return nei'],
+    ['Farzana Rahman','01722222222','female','Instagram','2026-11-28','Voice-e order dite pochondo kore','Voice note theke thikana nite hoy'],
+    ['Karim Hossain','01733333333','male','WhatsApp','2026-11-25','Daam shune chup hoye gechilo','Follow-up dite hobe, ekbar-i'],
+    ['Nusrat Jahan','01744444444','female','Messenger','2026-11-29','Saree kinte chay',''],
+    ['Sakib Ahmed','01755555555','male','Website','2026-11-26','Parcel return korechilo ekbar','RETURN RISK: ager parcel ferot diyeche — pathanor age check koro'],
+    ['Ayesha Siddika','01766666666','female','Messenger','2026-11-29','Panjabi kinbe gift-er jonno',''],
+    ['Mizanur Rahman','01777777777','male','Instagram','2026-11-24','Ragi customer — raat 2 tay message korechilo','Ragi hole torko na kore team-e pathao'],
+    ['Tania Akter','01788888888','female','WhatsApp','2026-11-30','Notun customer, "eita ache?" jigges kore',''],
+  ];
+  customers.forEach(r => c.run(...r));
+  // --- conversations + messages (demo chats) ---
+  const conv = db.prepare(`INSERT INTO conversations (customer_id,channel,status,unread,last_message,updated_at) VALUES (?,?,?,?,?,?)`);
+  const msg = db.prepare(`INSERT INTO messages (conversation_id,sender,type,text,created_at) VALUES (?,?,?,?,?)`);
+  const convIds = [];
+  const convDefs = [
+    [1,'Messenger','AI',1,'Panjabi-ta ki stock-e ache?','2026-11-30 11:20:00'],
+    [2,'Instagram','AI',2,'Voice note pathalam, order-ta confirm koren','2026-11-30 10:05:00'],
+    [3,'WhatsApp','AI',0,'Daam koto?','2026-11-29 06:40:00'],
+    [4,'Messenger','AI',1,'Saree-r aro chobi din to','2026-11-30 09:15:00'],
+    [5,'Website','Human',0,'Amar parcel koi?','2026-11-29 08:30:00'],
+    [6,'Messenger','AI',1,'Gift-er jonno panjabi lagbe','2026-11-30 11:45:00'],
+    [7,'Instagram','Human',3,'Apnara ki manush naki robot? Baje service!','2026-11-30 02:10:00'],
+    [8,'WhatsApp','AI',1,'Eita ache?','2026-11-30 11:55:00'],
+  ];
+  convDefs.forEach(d => { const r = conv.run(...d); convIds.push(Number(r.lastInsertRowid)); });
+  const chats = {
+    1: [ // long 3-day chat — Rahim
+      ['customer','text','Assalamu Alaikum, Panjabi-ta ki stock-e ache?','2026-11-27 10:00:00'],
+      ['agent','text','Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?','2026-11-27 10:01:00'],
+      ['customer','text','L size lagbe. Delivery charge koto?','2026-11-28 03:20:00'],
+      ['agent','text','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.','2026-11-28 03:21:00'],
+      ['customer','text','Dhaka, Mirpur 10. Ar ekta T-shirt-o nibo.','2026-11-29 07:15:00'],
+      ['agent','text','Thik ache! Panjabi (L) ৳2,250 + T-shirt ৳650 = ৳2,900. Delivery ৳70. Mot ৳2,970. Confirm korbo?','2026-11-29 07:16:00'],
+      ['customer','text','Panjabi-ta ki stock-e ache?','2026-11-30 11:20:00'],
+    ],
+    2: [ // voice-order chat — Farzana
+      ['customer','text','Assalamu Alaikum','2026-11-30 09:50:00'],
+      ['agent','text','Wa Alaikum Assalam Farzana apu! Kivabe sahajjo korte pari?','2026-11-30 09:51:00'],
+      ['customer','voice','[Voice note] Naam Farzana Rahman, phone 01722222222, thikana Basa 14, Road 7, Dhanmondi, Dhaka. Kurti ekta order korte chai.','2026-11-30 10:05:00'],
+      ['agent','text','Dhonnobad apu! Voice note theke order-ta nilam — Kurti ৳1,450, delivery ৳70. Mot ৳1,520. Confirm korbo?','2026-11-30 10:06:00'],
+    ],
+    3: [ // price then silent — Karim (follow-up lead)
+      ['customer','text','Daam koto?','2026-11-29 06:40:00'],
+      ['agent','text','Assalamu Alaikum Karim bhai! Kon product-er daam jante chan? Panjabi ৳2,250, T-shirt ৳650, Jacket ৳2,950.','2026-11-29 06:41:00'],
+    ],
+    4: [ // more photos — Nusrat
+      ['customer','text','Saree-r aro chobi din to','2026-11-30 09:15:00'],
+      ['agent','text','Ji apu, Saree-r aro chobi pathiye dicchi. Daam ৳2,850. Apnar pochondo hole "Eti nite chai" button-e tap korun.','2026-11-30 09:16:00'],
+    ],
+    5: [ // parcel where — Sakib
+      ['customer','text','Amar parcel koi?','2026-11-29 08:30:00'],
+      ['human','text','Apnar parcel In Transit-e ache, ajkei peye jaben inshaAllah. Tracking link pathiye dicchi.','2026-11-29 08:35:00'],
+    ],
+    6: [ // gift panjabi — Ayesha
+      ['customer','text','Gift-er jonno panjabi lagbe','2026-11-30 11:45:00'],
+      ['agent','text','Assalamu Alaikum Ayesha apu! Gift-er jonno Panjabi khub valo choice — ৳2,250. Size M, L, XL ache. Kar jonno nicchen?','2026-11-30 11:46:00'],
+    ],
+    7: [ // angry customer — Mizanur
+      ['customer','text','Apnara ki manush naki robot? Baje service!','2026-11-30 02:10:00'],
+      ['customer','text','2 din holo parcel pai nai!','2026-11-30 02:11:00'],
+      ['customer','text','Keu ki ache?','2026-11-30 02:12:00'],
+    ],
+    8: [ // "eita ache?" — Tania (reply to photo)
+      ['customer','text','Eita ache?','2026-11-30 11:55:00'],
+      ['agent','text','Ji apu! Chobi-r product-ta amader Kurti — daam ৳1,450, stock-e ache. Size S, M, L. Order korte chaile bolun.','2026-11-30 11:56:00'],
+    ],
+  };
+  Object.entries(chats).forEach(([ci, list]) => {
+    list.forEach(([sender, type, text, at]) => msg.run(convIds[Number(ci) - 1], sender, type, text, at));
+  });
+  // --- orders (12) across 7 statuses ---
+  const o = db.prepare(`INSERT INTO orders (order_number,customer_id,product_id,quantity,total,customer_name,phone,address,status,courier,tracking_link,note,coupon_code,discount,delivery_charge,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const orders = [
+    ['IB-1001',1,1,1,2320,'Rahim Uddin','01711111111','Mirpur 10, Dhaka','Delivered','Steadfast','https://track.example/IB-1001','','',0,70,'2026-11-27 10:30:00'],
+    ['IB-1002',2,3,1,1520,'Farzana Rahman','01722222222','Basa 14, Road 7, Dhanmondi, Dhaka','In Transit','Pathao','https://track.example/IB-1002','','',0,70,'2026-11-30 10:10:00'],
+    ['IB-1003',5,5,1,1220,'Sakib Ahmed','01755555555','Uttara, Dhaka','In Transit','Steadfast','https://track.example/IB-1003','','',0,70,'2026-11-29 08:00:00'],
+    ['IB-1004',4,2,1,2970,'Nusrat Jahan','01744444444','Chittagong','Ready to Ship','Pathao','','','',0,120,'2026-11-30 09:20:00'],
+    ['IB-1005',6,1,1,2250,'Ayesha Siddika','01766666666','Banani, Dhaka','Approved','','','','WELCOME10',225,0,'2026-11-30 11:50:00'],
+    ['IB-1006',1,4,2,1370,'Rahim Uddin','01711111111','Mirpur 10, Dhaka','Processing','','','','',0,70,'2026-11-29 07:30:00'],
+    ['IB-1007',8,3,1,1570,'Tania Akter','01788888888','Sylhet','Pending','','','','',0,120,'2026-11-30 11:56:00'],
+    ['IB-1008',3,7,1,3070,'Karim Hossain','01733333333','Khulna','On Hold','','','Customer daam shune chup — follow-up baki','',0,120,'2026-11-29 06:45:00'],
+    ['IB-1009',7,10,1,2470,'Mizanur Rahman','01777777777','Rajshahi','Processing','','Ragi customer — ticket khula','','',0,70,'2026-11-30 02:15:00'],
+    ['IB-1010',2,9,2,1170,'Farzana Rahman','01722222222','Dhanmondi, Dhaka','Delivered','Steadfast','https://track.example/IB-1010','','FREEDEL',0,0,'2026-11-28 04:00:00'],
+    ['IB-1011',4,8,1,2070,'Nusrat Jahan','01744444444','Chittagong','Pending','','','','FLAT100',100,120,'2026-11-30 09:25:00'],
+    ['IB-1012',5,6,1,1870,'Sakib Ahmed','01755555555','Uttara, Dhaka','Approved','','','Return risk — phone record check kora hoyeche','',0,70,'2026-11-29 08:05:00'],
+  ];
+  orders.forEach(r => o.run(...r));
+  // --- coupons (3) ---
+  const cp = db.prepare('INSERT INTO coupons (code,type,value,expiry,min_order,usage_limit,used_count) VALUES (?,?,?,?,?,?,?)');
+  cp.run('WELCOME10','percent',10,'2026-12-31',0,100,2);
+  cp.run('FLAT100','taka',100,'2026-12-31',1000,50,1);
+  cp.run('FREEDEL','free_delivery',0,'2026-12-31',500,50,1);
+  // --- saved replies (8) ---
+  const sr = db.prepare('INSERT INTO saved_replies (trigger_text,reply_text,kind,auto_reply,use_count,product_id) VALUES (?,?,?,?,?,?)');
+  const replies = [
+    ['delivery charge|delivery koto|delivery fee','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available.','text',1,24,0],
+    ['cod|cash on delivery','Ji, Cash on Delivery (COD) available ache. Product hate peye taka diben.','text',1,18,0],
+    ['size chart|size ki|size gulo','Size chart: Panjabi M, L, XL | T-shirt M, L, XL | Jeans 30, 32, 34 | Kurti S, M, L. Kon product-er size lagbe?','text',1,15,0],
+    ['daam koto|price|dam koto','Daam jante kon product-ta bolun — Panjabi ৳2,250, Saree ৳2,850, Kurti ৳1,450, T-shirt ৳650, Shirt ৳1,150.','text',1,31,0],
+    ['stock ache|stock-e ache|available','Ji, stock-e ache. Kon product-ta lagbe bolun, stock check kore dicchi.','text',1,12,0],
+    ['offer|discount|char ache','Ekhon WELCOME10 code-e 10% char, ar FREEDEL code-e free delivery!','text',1,9,0],
+    ['bkash|bikash','bKash number: 01700000000 (Send Money). Taka pathanor por screenshot-ta diben.','text',1,21,0],
+    ['return|ferot|exchange','Return policy: 7 din-er vitore product ferot/exchange kora jabe, jodi product-e kono somossa thake.','text',1,6,0],
+  ];
+  replies.forEach(r => sr.run(...r));
+  // --- leads ---
+  const l = db.prepare('INSERT INTO leads (customer_id,want,followup_date,status,lost_reason) VALUES (?,?,?,?,?)');
+  l.run(3,'Jacket kinte chay — daam shune chup','2026-11-30','new','');
+  l.run(4,'Saree — aro chobi dekhe decide korbe','2026-12-01','new','');
+  l.run(8,'Kurti — "eita ache?" jigges koreche','2026-11-30','contacted','');
+  // --- followups ---
+  const f = db.prepare('INSERT INTO followups (lead_id,message,due_at,sent) VALUES (?,?,?,?)');
+  f.run(1,'Assalamu Alaikum Karim bhai! Jacket-ta ekhono stock-e ache — ৳2,950. Aaj order korle delivery charge-e 10% char paben.','2026-11-30 06:00:00',0);
+  f.run(2,'Assalamu Alaikum Nusrat apu! Saree-r aro chobi pathiye dicchi — pochondo hole bolben.','2026-12-01 10:00:00',0);
+  // --- tickets ---
+  const t = db.prepare('INSERT INTO tickets (customer_id,owner,reason,state,created_at) VALUES (?,?,?,?,?)');
+  t.run(7,'Team','Ragi customer — raat 2 tay parcel na peye rege geche, torko na kore team-e pathano hoyeche','open','2026-11-30 02:12:00');
+  t.run(5,'Team','Parcel return — customer parcel ney ni, courier record check','open','2026-11-29 09:00:00');
+  // --- bookings ---
+  const b = db.prepare('INSERT INTO bookings (customer_id,item,when_text,status) VALUES (?,?,?,?)');
+  b.run(4,'Saree booking — live theke','2026-12-02 08:00:00','booked');
+  b.run(6,'Panjabi gift booking','2026-12-01 06:00:00','booked');
+  // --- ai rules ---
+  const ar = db.prepare('INSERT INTO ai_rules (rule_text,written_by,test_result,live,version) VALUES (?,?,?,?,?)');
+  ar.run('Shukrobar amra bondho — Shukrobare order nile delivery Shonibar hobe.','owner','Test pass — customer-ke thik moto janano hoyeche',1,1);
+  ar.run('Raate 10 tar por order confirm hole porer din sokale confirm kora hobe.','owner','',0,1);
+  // --- ai training ---
+  const at = db.prepare('INSERT INTO ai_training (wrong_reply,reason,correct_reply,feedback) VALUES (?,?,?,?)');
+  at.run('Delivery charge ৳50','Vul daam boleche — asol charge Dhaka ৳70','Delivery charge Dhaka-r vitore ৳70, baire ৳120.','down');
+  at.run('Ji, stock-e ache.','Customer khushi hoyeche','Ji, stock-e ache!','up');
+  // --- notifications ---
+  const n = db.prepare('INSERT INTO notifications (target,text,read) VALUES (?,?,?)');
+  n.run('Team','Ragi customer Mizanur Rahman-er chat team-e pathano hoyeche — ticket khula ache.','2026-11-30 02:12:00');
+  n.run('Owner','Notun order IB-1007 — Tania Akter, Kurti ৳1,450.','2026-11-30 11:56:00');
+}
+
+module.exports = { initDb };

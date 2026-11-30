@@ -1,0 +1,232 @@
+// InboxBondhu — FREE local rule-based AI engine (MASTER_PROMPT.md section 17).
+// No paid API, no per-reply cost. Save Reply is the zero-cost core.
+// HARD RULES: never invent price/stock/discount — price comes only from the
+// seller's own product list. Unknown -> "jene janacchi" + notify team.
+const SALAM_WORDS = ['assalamu alaikum','assalamualaikum','assalamu','alaikum','salam','hello','hi','hey','adaab'];
+const FILLER_WORDS = ['please','plz','bhai','bhaiya','apu','sir','maam','madam','ta','ti','na','ki','ekta','ektu'];
+
+function stripEmojis(s) {
+  return s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, ' ');
+}
+function normalize(s) {
+  let t = stripEmojis(String(s || '')).toLowerCase();
+  t = t.replace(/[?!।.,;:()"']/g, ' ');
+  t = t.replace(/\s+/g, ' ').trim();
+  // drop salam + filler words for fuzzy matching
+  const words = t.split(' ').filter(w => w && !SALAM_WORDS.includes(w) && !FILLER_WORDS.includes(w));
+  return words.join(' ');
+}
+function hasSalam(s) {
+  const t = stripEmojis(String(s || '')).toLowerCase();
+  return SALAM_WORDS.some(w => t.includes(w));
+}
+function isGreetingOnly(s) {
+  return normalize(s) === '';
+}
+
+// Split a burst of messages into question segments (for multi-question handling).
+function splitQuestions(text) {
+  return String(text || '').split(/[?।\n]+/).map(x => x.trim()).filter(Boolean);
+}
+
+// --- Save Reply matching (exact + fuzzy). Returns matched replies. ---
+function findSaveReplies(db, text) {
+  const norm = normalize(text);
+  const rows = db.prepare('SELECT * FROM saved_replies').all();
+  const matched = [];
+  for (const r of rows) {
+    const triggers = r.trigger_text.split('|').map(t => normalize(t)).filter(Boolean);
+    for (const trig of triggers) {
+      if (!trig) continue;
+      // exact trigger phrase OR all trigger words present
+      const trigWords = trig.split(' ').filter(Boolean);
+      const allWords = trigWords.length > 0 && trigWords.every(w => norm.includes(w));
+      if (norm === trig || norm.includes(trig) || allWords) { matched.push(r); break; }
+    }
+  }
+  return matched;
+}
+
+// --- Product lookup from the seller's own list (never invented). ---
+function findProducts(db, text) {
+  const norm = normalize(text);
+  const rows = db.prepare('SELECT * FROM products').all();
+  return rows.filter(p => {
+    const hay = normalize(p.name + ' ' + p.name_bn + ' ' + p.category);
+    return norm.split(' ').some(w => w.length > 2 && hay.includes(w)) ||
+      hay.split(' ').some(w => w.length > 2 && norm.includes(w));
+  });
+}
+function priceAsked(text) {
+  const t = normalize(text);
+  return /daam|dam|price|koto|taka|rate/.test(t);
+}
+function stockAsked(text) {
+  const t = normalize(text);
+  return /stock|ache|available|ase/.test(t);
+}
+
+// --- Unknown product mention: price/stock asked for something NOT in the
+// seller's own list (and not a Save Reply trigger word) -> no-invention. ---
+function unknownProductMention(db, text) {
+  const stop = new Set([...SALAM_WORDS, ...FILLER_WORDS, 'daam', 'dam', 'price', 'koto', 'taka', 'rate', 'stock', 'ache', 'available', 'ase', 'ki', 'er', 'r', 'ta', 'te', 'e']);
+  const trigWords = new Set();
+  db.prepare('SELECT trigger_text FROM saved_replies').all().forEach(r => {
+    r.trigger_text.split('|').forEach(t => normalize(t).split(' ').forEach(w => trigWords.add(w)));
+  });
+  const prodWords = new Set();
+  db.prepare('SELECT name,name_bn,category FROM products').all().forEach(p => {
+    normalize(p.name + ' ' + p.name_bn + ' ' + p.category).split(' ').forEach(w => prodWords.add(w));
+  });
+  return normalize(text).split(' ')
+    .filter(w => w.length >= 3 && !stop.has(w) && !trigWords.has(w) && !prodWords.has(w) && !/^\d+$/.test(w));
+}
+
+// --- bKash digit check: 11 digits starting 01 ---
+function bkashCheck(text) {
+  const m = String(text || '').match(/01[3-9]\d*/g) || [];
+  for (const num of m) {
+    if (num.length !== 11) return { ok: false, warning: `bKash number ${num}-e digit kom/beshi ache — 11 digit hote hobe. Doya kore thik number-ta din.` };
+  }
+  return { ok: true };
+}
+
+// --- Main agent reply. Returns {reply, source, steps, cost:0, notifyTeam} ---
+function agentReply(db, conversation, text, opts = {}) {
+  const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
+  const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
+  const honorific = customer && customer.gender === 'female' ? 'apu' : 'bhai';
+  const name = customer ? customer.name.split(' ')[0] : 'Customer';
+
+  // Practice mode: asol customer-er kache kichu jabe na (test conv chara)
+  if (settings.practice_mode === '1' && !conversation.is_test && !opts.isTest) {
+    return { reply: null, source: 'practice-mode', steps: [], cost: 0, blocked: 'Practice mode-e asol customer-er kache kichu jay na.' };
+  }
+  // AI off for this customer only
+  if (customer && customer.ai_off) {
+    return { reply: null, source: 'ai-off', steps: [], cost: 0, blocked: 'AI ei customer-er jonno off.' };
+  }
+  // Human takeover (status Human) — agent chup
+  if (conversation.status === 'Human') {
+    return { reply: null, source: 'human', steps: [], cost: 0, blocked: 'Chat human-er hate — agent chup.' };
+  }
+
+  const salam = hasSalam(text) ? (customer && customer.gender === 'female' ? 'Wa Alaikum Assalam' : 'Wa Alaikum Assalam') : '';
+  const greet = salam ? `${salam} ${name} ${honorific}! ` : '';
+
+  // 0) No-invention FIRST for a named product that is NOT in our own list:
+  // never invent its price/stock — say "jene janacchi" + notify team.
+  // Per question segment, so a burst ("daam koto? size ache? Dhakar baire
+  // den? kobe pabo?") does not falsely trigger on delivery words.
+  for (const seg of splitQuestions(text)) {
+    if ((priceAsked(seg) || stockAsked(seg)) && !findProducts(db, seg).length) {
+      const unknown = unknownProductMention(db, seg);
+      if (unknown.length) {
+        db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
+          `${name}-er proshno-r uttor jana nei ("${text}") — "jene janacchi" bola hoyeche. Team check koro.`);
+        return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
+      }
+    }
+  }
+
+  // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question
+  const sr = findSaveReplies(db, text);
+  if (sr.length) {
+    const reply = sr.map(r => r.reply_text).join('\n');
+    sr.forEach(r => db.prepare('UPDATE saved_replies SET use_count = use_count + 1 WHERE id=?').run(r.id));
+    return { reply: greet + reply, source: 'save-reply', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 2) Greeting only
+  if (isGreetingOnly(text)) {
+    return { reply: `${greet}Kivabe sahajjo korte pari? Kon product lagbe bolun.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 3) Product price / stock — ONLY from own product list (no-invention rule)
+  const prods = findProducts(db, text);
+  if (priceAsked(text) || stockAsked(text)) {
+    if (prods.length) {
+      const lines = prods.map(p => `${p.name} (${p.name_bn}) — ৳${p.price}, size ${p.size}, stock ${p.stock > 0 ? p.stock + ' ta ache' : 'sesh'}`).join('\n');
+      return { reply: `${greet}${lines}\nOrder korte chaile bolun — COD available.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+    }
+    // No product found -> never invent: "jene janacchi" + notify team
+    db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
+      `${name}-er proshno-r uttor jana nei ("${text}") — "jene janacchi" bola hoyeche. Team check koro.`);
+    return { reply: `${greet}Jene janacchi — ektu somoy din, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
+  }
+
+  // 4) "Eita ache?" / reply-to-photo — match catalogue by description keywords
+  if (/eita|eta|ei ta|this|oita/.test(normalize(text)) && prods.length) {
+    const p = prods[0];
+    return { reply: `${greet}Ji! Chobi-r product-ta amader ${p.name} — daam ৳${p.price}, stock-e ache. Size ${p.size}. Order korte chaile bolun.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 5) Parcel where?
+  if (/parcel koi|parcel kothay|delivery koi|order koi|order-er ki khobor/.test(normalize(text))) {
+    const ord = db.prepare(`SELECT * FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 1`).get(conversation.customer_id);
+    if (ord) {
+      return { reply: `${greet}Apnar order ${ord.order_number} ekhon "${ord.status}" obosthay ache.${ord.tracking_link ? ' Tracking link: ' + ord.tracking_link : ''}`, source: 'order', steps: ['seen', 'typing'], cost: 0 };
+    }
+    return { reply: `${greet}Apnar kono order khuje pelam na — order number-ta dile check kore dicchi.`, source: 'order', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 6) More photos / video
+  if (/aro chobi|ar chobi|more photo|video/.test(normalize(text)) && prods.length) {
+    const p = prods[0];
+    return { reply: `${greet}${p.name}-er aro chobi pathiye dicchi. Video chaile link-tao dicchi: ${p.video_link || '[bracket — video link pore jog hobe]'}. Daam ৳${p.price}.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 7) Voice note (demo text) -> order intent
+  if (/voice/.test(normalize(text))) {
+    return { reply: `${greet}Voice note-ta pelam! Naam, phone ar thikana-ta likhe dilei order-ta confirm kore dicchi.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 8) Multi-message batching: caller passes the whole burst; answer once.
+  // 9) Default persuasive template reply (never invents price/discount)
+  return { reply: `${greet}Dhonnobad message korar jonno! Kon product lagbe bolun — amader Panjabi, Saree, Kurti, T-shirt soho 12 ta product ache. Daam ar stock janate parbo.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+}
+
+// --- Conversation summary (one click) ---
+function summarizeChat(db, conversationId) {
+  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id').all(conversationId);
+  const cust = db.prepare('SELECT * FROM customers WHERE id=(SELECT customer_id FROM conversations WHERE id=?)').get(conversationId);
+  const topics = [];
+  const all = msgs.map(m => m.text).join(' ');
+  if (/daam|price/i.test(all)) topics.push('daam jigges koreche');
+  if (/order/i.test(all)) topics.push('order niye kotha hoyeche');
+  if (/delivery|parcel/i.test(all)) topics.push('delivery/parcel niye kotha hoyeche');
+  if (/stock/i.test(all)) topics.push('stock jigges koreche');
+  return {
+    customer: cust ? cust.name : 'Unknown',
+    totalMessages: msgs.length,
+    lastMessage: msgs.length ? msgs[msgs.length - 1].text : '',
+    topics: topics.length ? topics : ['sadharon kotha'],
+    summary: `${msgs.length} ta message. ${topics.length ? 'Bisoy: ' + topics.join(', ') + '.' : ''} Sesh message: "${msgs.length ? msgs[msgs.length - 1].text : '-'}"`,
+  };
+}
+
+// --- Voice order parsing (demo text transcript) ---
+function parseVoiceOrder(transcript) {
+  const t = String(transcript || '');
+  const phone = (t.match(/01[3-9]\d{8}/) || [null])[0];
+  const nameM = t.match(/naam\s+([A-Za-z\u0980-\u09FF ]+?)(,|phone|thikana|$)/i);
+  const addrM = t.match(/thikana\s+(.+)$/i);
+  return {
+    name: nameM ? nameM[1].trim() : null,
+    phone,
+    address: addrM ? addrM[1].trim() : null,
+    raw: t,
+  };
+}
+
+// --- Follow-up engine: who/when/what, polite once, skip do-not-contact ---
+function dueFollowups(db) {
+  const rows = db.prepare(`
+    SELECT f.*, l.want, l.status AS lead_status, c.name AS customer_name, c.phone, c.do_not_contact
+    FROM followups f JOIN leads l ON l.id=f.lead_id JOIN customers c ON c.id=l.customer_id
+    WHERE f.sent=0 AND c.do_not_contact=0 AND l.status != 'lost'
+    ORDER BY f.due_at`).all();
+  return rows;
+}
+
+module.exports = { normalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups };

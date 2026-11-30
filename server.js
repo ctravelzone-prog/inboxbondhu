@@ -336,9 +336,21 @@ function publicHost(req) { return baseUrl(req); }
 async function sendItemToMessenger(recipientId, pageToken, item, req) {
   const host = publicHost(req);
   const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`;
+  // Send-er result log koro: Meta reject korleo age kichu jana jeto na —
+  // 30 Nov 10:32 PM-e "এটি নিতে চাই" tap-er reply dashboard-e toiri hoyeo
+  // Messenger-e jay ni, ar kono error kothao chilo na। Tai prottek send-er
+  // non-ok result ekhane log hobe (kind + status + Meta-r error body)।
+  const post = async (kind, body) => {
+    const r = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (r && !r.ok) {
+      let eb = '';
+      try { eb = JSON.stringify(await r.json()).slice(0, 400); } catch (_) { eb = 'unreadable body'; }
+      console.log('[fb-send-error]', kind, 'status=', r.status, eb);
+    }
+    return r;
+  };
   if (item.kind === 'text') {
-    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: item.text } }) });
+    return post('text', { recipient: { id: recipientId }, message: { text: item.text } });
   }
   if (item.kind === 'card') {
     const p = item.product;
@@ -346,14 +358,13 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
     // dekhabe; emoji photo hole image_url deoa jay na — card tao asbe.
     const ph = String((p && p.photo) || '');
     const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
-    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
-        payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
-          ...(imageUrl ? { image_url: imageUrl } : {}),
-          buttons: [
-            { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
-            { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
-          ] }] } } } }) });
+    return post('card', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        buttons: [
+          { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
+          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+        ] }] } } } });
   }
   if (item.kind === 'carousel') {
     // Pasapasi card (Messenger generic template, sorboccho 10 ta element) —
@@ -368,21 +379,18 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
           { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
         ] };
     });
-    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
-        payload: { template_type: 'generic', elements } } } }) });
+    return post('carousel', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'generic', elements } } } });
   }
   if (item.kind === 'bill') {
     const b = item.bill;
     // Bill image thakle (page logo + designed receipt) setai pathao — text
     // sudhu fallback (image banano na gele).
     if (item.imageUrl) {
-      return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'image', payload: { url: item.imageUrl, is_reusable: true } } } }) });
+      return post('bill-image', { recipient: { id: recipientId }, message: { attachment: { type: 'image', payload: { url: item.imageUrl, is_reusable: true } } } });
     }
     const text = `🧾 Order ${b.order_number} — ${b.customerStatus}\n${b.items.map(i => `${i.name}${i.size ? ' (size ' + i.size + ')' : ''} ×${i.qty} — ৳${i.price * i.qty}`).join('\n')}\nSubtotal ৳${b.subtotal} · Delivery ${b.deliveryFree ? 'Free' : '৳' + b.delivery}\nTotal ৳${b.total} (Cash on delivery)\nOrder page: ${host}/order/${encodeURIComponent(b.order_number)}`;
-    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }) });
+    return post('bill-text', { recipient: { id: recipientId }, message: { text } });
   }
   if (item.kind === 'rating') {
     // Meta-r Customer Feedback template — Messenger-er vitorei native rating
@@ -415,11 +423,10 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
     // na bole fallback keno holo bujha jeto na.
     try { const eb = await fbRes.json(); console.log('[fb-feedback-error]', JSON.stringify(eb).slice(0, 600)); }
     catch (_) { console.log('[fb-feedback-error] unreadable body, ok=', fbRes && fbRes.ok); }
-    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
-        payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
-          buttons: [{ type: 'web_url', url: `${host}/order/${encodeURIComponent(orderNumber)}?rate=1`, title: 'Rate us', webview_height_ratio: 'compact' }] } },
-        quick_replies: [1, 2, 3, 4, 5].map(n => ({ content_type: 'text', title: `⭐ ${n}`, payload: `RATE_${n}` })) } }) });
+    return post('rating-fallback', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
+        buttons: [{ type: 'web_url', url: `${host}/order/${encodeURIComponent(orderNumber)}?rate=1`, title: 'Rate us', webview_height_ratio: 'compact' }] } },
+      quick_replies: [1, 2, 3, 4, 5].map(n => ({ content_type: 'text', title: `⭐ ${n}`, payload: `RATE_${n}` })) } });
   }
   return Promise.resolve({ ok: true });
 }
@@ -461,12 +468,20 @@ async function handleMessagingEvent(obj, event, req) {
     } catch (_) { /* naam na pele fallback-i thakbe */ }
   }
   const conv = findOrCreateChannelConv(cust, channel);
+  // Ekta item-er send fail/throw korleo baki-gulo jabe — age ekta send-e
+  // throw hole loop theme jeto (10:32 PM-e card-e atke gele text-o jeto na)।
+  const sendAll = async (items) => {
+    for (const item of items) {
+      try { await sendItemToMessenger(senderId, page.page_token, item, req); }
+      catch (e) { console.log('[webhook] send fail:', item.kind, String(e && e.message || e).slice(0, 120)); }
+    }
+  };
   // Postback (button tap): payload theke text banao, tarpor eki AI path.
   if (event.postback && event.postback.payload) {
     const payload = String(event.postback.payload);
     if (payload === 'GET_STARTED') {
       const { outbound } = runAgentReply(conv, ['hi']);
-      for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+      await sendAll(outbound);
       return;
     }
     const rate = payload.match(/^RATE_([1-5])$/);
@@ -490,7 +505,7 @@ async function handleMessagingEvent(obj, event, req) {
       const p = ai.findProductByCode(db, want[1]) || db.prepare('SELECT * FROM products WHERE id=?').get(Number(want[1]) || 0);
       const text = p ? `এটি নিতে চাই — ${p.code || p.id} · ${p.name} · ${p.category || ''}` : 'এটি নিতে চাই';
       const { outbound } = runAgentReply(conv, [text], { host: publicHost(req) });
-      for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+      await sendAll(outbound);
       return;
     }
     return; // ochena postback — kichu korbo na
@@ -571,7 +586,7 @@ async function handleMessagingEvent(obj, event, req) {
       });
       if (pngPath) billItem.imageUrl = publicHost(req) + pngPath;
     }
-    for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+    await sendAll(outbound);
     return;
   }
   // Chobi/attachment: free local AI chobi dekhte pare na — tai chobi-ta inbox-e

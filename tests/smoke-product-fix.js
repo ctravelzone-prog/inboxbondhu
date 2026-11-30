@@ -30,6 +30,15 @@ async function sendWebhook(text) {
     headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(payload) }, body: payload });
   return r.status;
 }
+async function sendPostback(payload) {
+  const body = JSON.stringify({ object: 'page', entry: [{ id: PAGE_ID, messaging: [{
+    sender: { id: PSID }, recipient: { id: PAGE_ID }, timestamp: Date.now(),
+    postback: { payload, title: 'এটি নিতে চাই' },
+  }] }] });
+  const r = await fetch(BASE + '/webhook/facebook', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sign(body) }, body });
+  return r.status;
+}
 const outbox = () => {
   try { return fs.readFileSync('/tmp/ib-outbox.log', 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); }
   catch (_) { return []; }
@@ -76,6 +85,11 @@ const outbox = () => {
   await sleep(2500);
   console.log('webhook statuses:', await sendWebhook('Amar naam Siam, phone 01712345678, thikana Dhanmondi, Dhaka'));
   await sleep(12000);
+  // Postback tap ("এটি নিতে চাই" button on a carousel card) — 30 Nov 10:32 PM-e
+  // ei tap-er reply dashboard-e toiri hoyeo Messenger-e jay ni. Tap Light
+  // Olive card (2nd carousel card, code 21072600002).
+  console.log('postback status:', await sendPostback('WANT_21072600002'));
+  await sleep(3000);
   const box = outbox();
   console.log('outbox entries:', box.length);
   const bodies = box.map(e => { try { return JSON.parse(e.body); } catch (_) { return {}; } }).filter(b => b && typeof b === 'object');
@@ -96,6 +110,8 @@ const outbox = () => {
   const fbp = ratingMsg && ratingMsg.message.attachment.payload;
   check('feedback title is short (<=80 bytes)', !!fbp && Buffer.byteLength(fbp.title || '', 'utf8') <= 80, JSON.stringify(fbp && fbp.title));
   check('feedback question is CSAT 5 stars + free-form', !!fbp && fbp.feedback_screens[0].questions[0].type === 'csat' && fbp.feedback_screens[0].questions[0].score_option === 'five_stars' && fbp.feedback_screens[0].questions[0].follow_up.type === 'free_form');
+  check('postback tap: single Light Olive card sent', generic.some(t => (t.message.attachment.payload.elements || []).length === 1 && JSON.stringify(t.message.attachment.payload.elements[0] || {}).includes('Light Olive')));
+  check('postback tap: order-hold reply text sent', texts.some(t => /Light Olive.*অর্ডারে রাখছি/.test(t)));
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);

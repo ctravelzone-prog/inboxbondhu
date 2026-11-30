@@ -222,6 +222,15 @@ function bkashCheck(text) {
 }
 
 // --- Main agent reply. Returns {reply, source, steps, cost:0, notifyTeam} ---
+// Chobi theke product chena gele (hubhu chobi mil ba naam mil) — card +
+// bornona/daam/shipping + phone/thikana chao (4b-r eki format).
+function photoCardReply(db, conversation, p) {
+  const desc = p.description || `${p.name_bn || p.name} — ${p.category || ''}`.trim();
+  return { card: p,
+    reply: `${desc} 💰 দাম: ৳${p.price} 🚚 কনফার্ম করলে আজকেই শিপ করার চেষ্টা করছি। শিপিংয়ের সময়টাও নিশ্চিত করে জানাচ্ছি। অর্ডার কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।`,
+    source: 'photo-match', steps: ['seen', 'typing'], cost: 0 };
+}
+
 function agentReply(db, conversation, text, opts = {}) {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
@@ -304,6 +313,20 @@ function agentReply(db, conversation, text, opts = {}) {
       }
       } // end else (not a question)
     }
+  }
+
+  // 0c) Code diye khonja (\"IB-SAR-0002\") — code mille oi product-er card
+  // pathao; code pattern thakleo list-e na thakle kokhono banabe na.
+  const codeM = String(text || '').match(/IB-[A-Za-z]+-\d+/i);
+  if (codeM) {
+    const byCode = findProductByCode(db, codeM[0]);
+    if (byCode) {
+      const desc = byCode.description || `${byCode.name_bn || byCode.name} — ${byCode.category || ''}`.trim();
+      return { card: byCode,
+        reply: `${desc} 💰 দাম: ৳${byCode.price} 🚚 কনফার্ম করলে আজকেই শিপ করার চেষ্টা করছি। শিপিংয়ের সময়টাও নিশ্চিত করে জানাচ্ছি। অর্ডার কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।`,
+        source: 'product-card', steps: ['seen', 'typing'], cost: 0 };
+    }
+    return { reply: `${greet}Dukkhito — \"${codeM[0]}\" code-er kono product amader list-e pelam na. Code-ta abar check kore din, ba product-er naam-ta bolun.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0 };
   }
 
   // 0) No-invention FIRST for a named product that is NOT in our own list:
@@ -439,4 +462,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };
+module.exports = { normalize, canonicalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };

@@ -3,6 +3,7 @@
 // engine in ai.js. Brand name comes only from config.js.
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const config = require('./config');
 const { initDb } = require('./db');
@@ -11,7 +12,7 @@ const ai = require('./ai');
 const db = initDb();
 const app = express();
 const PORT = process.env.PORT || 3000;
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '10mb', verify: (req, res, buf) => { req.rawBody = buf; } })); // 10mb: product/customer photo data URL (base64) JSON-e ashe
 // index:false — '/' must reach the landing route below, not auto-serve index.html
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
@@ -180,7 +181,9 @@ app.get('/product/:code', (req, res) => {
   <title>${escHtml(p.name)} — ${escHtml(shop)}</title><style>
   body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
   .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;overflow:hidden}
-  .photo{font-size:96px;text-align:center;background:#F7F5EF;padding:36px 16px}
+  .photo{background:#F7F5EF}
+  .photo .emoji{font-size:96px;text-align:center;padding:36px 16px}
+  .photo img{width:100%;display:block;max-height:360px;object-fit:cover}
   .body{padding:20px}
   .shop{font-weight:800;font-size:15px}.shop small{display:block;color:#6B7280;font-weight:400}
   h1{font-size:22px;margin:10px 0 4px}.code{color:#6B7280;font-size:13px}
@@ -198,7 +201,7 @@ app.get('/product/:code', (req, res) => {
   .badge{display:inline-block;background:#F0F9D8;color:#3F6212;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
   .muted{color:#6B7280;font-size:13px}
   </style></head><body><div class="card">
-  <div class="photo">${escHtml(p.photo || '🛍️')}</div>
+  <div class="photo">${(/^\/|^https?:\/\//i.test(p.photo || '')) ? `<img src="${escHtml(p.photo)}" alt="${escHtml(p.name)}">` : `<div class="emoji">${escHtml(p.photo || '🛍️')}</div>`}</div>
   <div class="body">
   <div class="shop">${escHtml(shop)}<small>Official shop page</small></div>
   <h1>${escHtml(p.name)}${p.name_bn ? ' | ' + escHtml(p.name_bn) : ''}</h1>
@@ -212,7 +215,8 @@ app.get('/product/:code', (req, res) => {
   ${p.description ? `<div class="kv"><span>Bistarito</span><b>${escHtml(p.description)}</b></div>` : ''}
   </div>
   <div class="btns"><a class="btn btn-ask" href="/app">Ask in chat</a>
-  <a class="btn btn-buy" href="#" id="buyBtn">Buy Now · ৳${p.price}</a></div>
+  ${p.stock > 0 ? `<a class="btn btn-buy" href="#" id="buyBtn">Buy Now · ৳${p.price}</a>` : `<span class="btn btn-buy" style="opacity:.45;cursor:not-allowed">Stock sesh</span>`}</div>
+  ${p.stock > 0 ? '' : `<p class="muted" style="margin-top:10px">Ei product-ta ekhon stock-e nei — chat-e janale team janiye dibe kobe asbe.</p>`}
   <div id="buyBox" hidden><form id="buyForm">
   <label>Apnar naam</label><input id="bName" required>
   <label>Phone</label><input id="bPhone" required placeholder="01XXXXXXXXX">
@@ -224,7 +228,8 @@ app.get('/product/:code', (req, res) => {
   </div></div>
   <script>
   fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'view'})});
-  document.getElementById('buyBtn').addEventListener('click',e=>{e.preventDefault();
+  const buyBtn=document.getElementById('buyBtn');
+  if(buyBtn) buyBtn.addEventListener('click',e=>{e.preventDefault();
     fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'buy'})});
     document.getElementById('buyBox').hidden=false;document.getElementById('buyBox').scrollIntoView();});
   document.getElementById('buyForm').addEventListener('submit',async e=>{e.preventDefault();
@@ -241,6 +246,353 @@ app.get('/product/:code', (req, res) => {
       +'<p><a href="'+b.orderUrl+'">Order status dekhun →</a></p></div>';
   });
   </script></body></html>`);
+});
+
+// ================================================================
+// REAL CHANNELS — Meta OAuth + webhooks (Facebook/Instagram/WhatsApp)
+// + website chat widget. Config sudhu env var theke (kokhono repo-te noy):
+// FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, FACEBOOK_VERIFY_TOKEN,
+// FACEBOOK_API_VERSION (default v21.0), WHATSAPP_TOKEN,
+// WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN (default FACEBOOK_VERIFY_TOKEN).
+// App secret kokhono log ba API response-e jay na.
+// Env na thakle Channels-e "Meta app setup kora hoy ni" dekhay ar demo
+// connect fallback hisebe thake — demo evabei cholte thake.
+// ================================================================
+const FB_VERSION = process.env.FACEBOOK_API_VERSION || 'v21.0';
+const FB_APP_ID = process.env.FACEBOOK_APP_ID || '';
+const FB_APP_SECRET = process.env.FACEBOOK_APP_SECRET || '';
+const FB_VERIFY_TOKEN = process.env.FACEBOOK_VERIFY_TOKEN || '';
+const FB_SCOPES = ['pages_messaging', 'pages_read_engagement', 'pages_manage_metadata', 'pages_show_list', 'business_management'];
+const WA_TOKEN = process.env.WHATSAPP_TOKEN || '';
+const WA_PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
+const WA_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || FB_VERIFY_TOKEN;
+function metaConfigured() { return Boolean(FB_APP_ID && FB_APP_SECRET && FB_VERIFY_TOKEN); }
+function whatsappConfigured() { return Boolean(WA_TOKEN && WA_PHONE_ID && WA_VERIFY_TOKEN); }
+function baseUrl(req) {
+  return (process.env.RENDER_EXTERNAL_URL || ((req.protocol || 'http') + '://' + req.get('host'))).replace(/\/$/, '');
+}
+// Graph API call — test mode-e (IB_TEST_MODE=1) network-e jay na, fake ok dey.
+// Asol send-e kono error holeo webhook handler crash kore na (log kore chole).
+async function graphFetch(url, opts = {}) {
+  if (process.env.IB_TEST_MODE === '1') {
+    (global.__ibTestOutbox = global.__ibTestOutbox || []).push({ url, method: opts.method || 'GET', body: opts.body || null });
+    // Test fixture: OAuth token exchange + page list (asol Meta login chara
+    // callback flow-ta end-to-end test korar jonno).
+    if (String(url).includes('/oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'TEST_USER_TOKEN', token_type: 'bearer' }) };
+    if (String(url).includes('/me/accounts')) return { ok: true, json: async () => ({ data: [{ id: '111222333', name: 'Test Shop Page', access_token: 'TEST_PAGE_TOKEN', instagram_business_account: { id: '444555666', username: 'testshop' } }] }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  }
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(url, { ...opts, signal: ctrl.signal });
+    clearTimeout(t);
+    return r;
+  } catch (e) {
+    console.log('[channels] graph fetch fail:', String(e && e.message || e).slice(0, 120));
+    return { ok: false, json: async () => ({}) };
+  }
+}
+function verifySignature(req, secret) {
+  const sig = req.headers['x-hub-signature-256'];
+  if (!sig || !secret || !req.rawBody) return false;
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody).digest('hex');
+  try { return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)); } catch (_) { return false; }
+}
+function publicHost(req) { return baseUrl(req); }
+function sendItemToMessenger(recipientId, pageToken, item, req) {
+  const host = publicHost(req);
+  const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`;
+  if (item.kind === 'text') {
+    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: item.text } }) });
+  }
+  if (item.kind === 'card') {
+    const p = item.product;
+    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
+        payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+          buttons: [
+            { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
+            { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+          ] }] } } } }) });
+  }
+  if (item.kind === 'bill') {
+    const b = item.bill;
+    const text = `🧾 Order ${b.order_number} — ${b.customerStatus}\n${b.items.map(i => `${i.name} ×${i.qty} — ৳${i.price * i.qty}`).join('\n')}\nSubtotal ৳${b.subtotal} · Delivery ${b.deliveryFree ? 'Free' : '৳' + b.delivery}\nTotal ৳${b.total} (Cash on delivery)\nOrder page: ${host}/order/${encodeURIComponent(b.order_number)}`;
+    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }) });
+  }
+  if (item.kind === 'rating') {
+    return graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
+        quick_replies: [1, 2, 3, 4, 5].map(n => ({ content_type: 'text', title: `⭐ ${n}`, payload: `RATE_${n}` })) } }) });
+  }
+  return Promise.resolve({ ok: true });
+}
+function findOrCreateChannelCustomer(channel, externalId, fallbackName) {
+  let cust = db.prepare('SELECT * FROM customers WHERE channel=? AND external_id=?').get(channel, externalId);
+  if (!cust) {
+    const r = db.prepare("INSERT INTO customers (name,phone,channel,external_id,first_seen) VALUES (?,?,?,?,'')").run(fallbackName, '', channel, externalId);
+    cust = db.prepare('SELECT * FROM customers WHERE id=?').get(Number(r.lastInsertRowid));
+  }
+  return cust;
+}
+function findOrCreateChannelConv(cust, channel) {
+  let conv = db.prepare("SELECT * FROM conversations WHERE customer_id=? AND channel=? ORDER BY id DESC LIMIT 1").get(cust.id, channel);
+  if (!conv) {
+    const r = db.prepare("INSERT INTO conversations (customer_id,channel,status,unread,last_message,updated_at) VALUES (?,?,'AI',0,'',?)").run(cust.id, channel, nowLocal());
+    conv = db.prepare('SELECT * FROM conversations WHERE id=?').get(Number(r.lastInsertRowid));
+  }
+  return conv;
+}
+// Ekta messaging event (Facebook page ba Instagram) — inbox-e dhukiye AI
+// chalao, uttor-ta Send API diye ferot pathao.
+async function handleMessagingEvent(obj, event, req) {
+  const senderId = event.sender && event.sender.id;
+  const recipientId = event.recipient && event.recipient.id;
+  if (!senderId || !recipientId) return;
+  const channel = obj === 'instagram' ? 'Instagram' : 'Messenger';
+  // Instagram-e recipient holo IG business account id; Messenger-e page id.
+  const page = db.prepare('SELECT * FROM connected_pages WHERE channel=? AND (page_id=? OR ig_id=?)')
+    .get('facebook', recipientId, recipientId);
+  if (!page) return; // amader connect kora page noy — ignore
+  const cust = findOrCreateChannelCustomer(channel, senderId, channel === 'Instagram' ? 'Instagram user' : 'Messenger user');
+  const conv = findOrCreateChannelConv(cust, channel);
+  // Postback (button tap): payload theke text banao, tarpor eki AI path.
+  if (event.postback && event.postback.payload) {
+    const payload = String(event.postback.payload);
+    if (payload === 'GET_STARTED') {
+      const { outbound } = runAgentReply(conv, ['hi']);
+      for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+      return;
+    }
+    const rate = payload.match(/^RATE_([1-5])$/);
+    if (rate) {
+      const ord = db.prepare('SELECT * FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(cust.id);
+      addMessage(conv.id, 'customer', 'text', `⭐ ${rate[1]} rating`);
+      if (ord) {
+        db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, Number(rate[1]), '');
+        const thanks = `Dhonnobad! ⭐${rate[1]} rating-ta page review hisebe save holo.`;
+        addMessage(conv.id, 'agent', 'text', thanks);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req);
+      } else {
+        const t2 = 'Dhonnobad! Rating-ta pelam.';
+        addMessage(conv.id, 'agent', 'text', t2);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: t2 }, req);
+      }
+      return;
+    }
+    const want = payload.match(/^WANT_(.+)$/);
+    if (want) {
+      const p = ai.findProductByCode(db, want[1]) || db.prepare('SELECT * FROM products WHERE id=?').get(Number(want[1]) || 0);
+      const text = p ? `এটি নিতে চাই — ${p.code || p.id} · ${p.name} · ${p.category || ''}` : 'এটি নিতে চাই';
+      const { outbound } = runAgentReply(conv, [text]);
+      for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+      return;
+    }
+    return; // ochena postback — kichu korbo na
+  }
+  if (!event.message) return; // read/delivery receipt — ignore
+  const msg = event.message;
+  // Quick reply (rating stars) — message hisebeo ashte pare
+  if (msg.quick_reply && msg.quick_reply.payload) {
+    await handleMessagingEvent(obj, { ...event, postback: { payload: msg.quick_reply.payload }, message: undefined }, req);
+    return;
+  }
+  if (msg.is_echo) return; // nijer pathano message-er echo — ignore
+  if (msg.text) {
+    const { outbound } = runAgentReply(conv, [msg.text]);
+    for (const item of outbound) await sendItemToMessenger(senderId, page.page_token, item, req);
+    return;
+  }
+  // Chobi/attachment: free local AI chobi dekhte pare na — tai chobi-ta inbox-e
+  // save kore customer-ke jigges kore kon product-ta.
+  if (msg.attachments && msg.attachments.length) {
+    const att = msg.attachments[0];
+    const url = (att.payload && att.payload.url) || '';
+    addMessage(conv.id, 'customer', 'image', url || 'Chobi pathiyechen');
+    const ask = 'Chobi-ta pelam! Kon product-ta lagbe, naam ba code-ta likhe din — tahole daam ar stock janiye dicchi.';
+    addMessage(conv.id, 'agent', 'text', ask);
+    await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: ask }, req);
+  }
+}
+// WhatsApp event (Meta WhatsApp Business Platform): entry.changes[].value.
+async function handleWhatsAppEvent(change, req) {
+  const value = change.value || {};
+  const phoneId = value.metadata && value.metadata.phone_number_id;
+  if (!phoneId || !whatsappConfigured() || phoneId !== WA_PHONE_ID) return;
+  const msgs = value.messages || [];
+  for (const m of msgs) {
+    const from = m.from;
+    if (!from) continue;
+    const cust = findOrCreateChannelCustomer('WhatsApp', from, 'WhatsApp user');
+    const conv = findOrCreateChannelConv(cust, 'WhatsApp');
+    let text = '';
+    if (m.type === 'text' && m.text) text = m.text.body || '';
+    else if (m.type === 'interactive' && m.interactive) {
+      const r = m.interactive.button_reply || m.interactive.list_reply || {};
+      if (String(r.id || '').startsWith('RATE_')) {
+        await handleWhatsAppEvent({ value: { ...value, messages: [{ ...m, type: 'text', text: { body: r.title || r.id } }] } }, req);
+        continue;
+      }
+      text = r.title || '';
+    }
+    if (!text) continue;
+    const { outbound } = runAgentReply(conv, [text]);
+    for (const item of outbound) {
+      const body = item.kind === 'text' ? item.text
+        : item.kind === 'card' ? `${item.product.name} — দাম ৳${item.product.price} · কোড ${item.product.code || ''}\nবিস্তারিত: ${publicHost(req)}/product/${encodeURIComponent(item.product.code || item.product.id)}`
+        : item.kind === 'bill' ? `🧾 Order ${item.bill.order_number} — Total ৳${item.bill.total} (Cash on delivery)\nOrder page: ${publicHost(req)}/order/${encodeURIComponent(item.bill.order_number)}`
+        : item.kind === 'rating' ? 'আমাদের সেবা কেমন লেগেছে? 1-5 er moddhe rating din 🙏'
+        : '';
+      if (!body) continue;
+      await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${WA_PHONE_ID}/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${WA_TOKEN}` },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: from, type: 'text', text: { body } }),
+      });
+    }
+  }
+}
+
+// ---------- Facebook / Instagram webhook ----------
+// GET: Meta-r verification (hub.challenge ferot). POST: messaging events.
+app.get('/webhook/facebook', (req, res) => {
+  const mode = req.query['hub.mode'], token = req.query['hub.verify_token'], challenge = req.query['hub.challenge'];
+  if (mode === 'subscribe' && token && token === FB_VERIFY_TOKEN) return res.status(200).send(challenge);
+  return res.status(403).send('Verify token milche na.');
+});
+app.post('/webhook/facebook', async (req, res) => {
+  if (!verifySignature(req, FB_APP_SECRET)) return res.status(401).json({ error: 'Signature milche na.' });
+  const body = req.body || {};
+  if (body.object !== 'page' && body.object !== 'instagram') return res.status(404).json({ error: 'Unknown object.' });
+  res.status(200).send('EVENT_RECEIVED');
+  for (const entry of (body.entry || [])) {
+    for (const ev of (entry.messaging || [])) {
+      try { await handleMessagingEvent(body.object, ev, req); } catch (e) { console.log('[webhook] event fail:', String(e && e.message || e).slice(0, 120)); }
+    }
+  }
+});
+// ---------- WhatsApp webhook (Meta WhatsApp Business Platform) ----------
+app.get('/webhook/whatsapp', (req, res) => {
+  const mode = req.query['hub.mode'], token = req.query['hub.verify_token'], challenge = req.query['hub.challenge'];
+  if (mode === 'subscribe' && token && token === WA_VERIFY_TOKEN) return res.status(200).send(challenge);
+  return res.status(403).send('Verify token milche na.');
+});
+app.post('/webhook/whatsapp', async (req, res) => {
+  if (!verifySignature(req, FB_APP_SECRET)) return res.status(401).json({ error: 'Signature milche na.' });
+  const body = req.body || {};
+  if (body.object !== 'whatsapp_business_account') return res.status(404).json({ error: 'Unknown object.' });
+  res.status(200).send('EVENT_RECEIVED');
+  for (const entry of (body.entry || [])) {
+    for (const ch of (entry.changes || [])) {
+      try { await handleWhatsAppEvent(ch, req); } catch (e) { console.log('[webhook-wa] event fail:', String(e && e.message || e).slice(0, 120)); }
+    }
+  }
+});
+
+// ---------- Facebook OAuth (real connect) ----------
+const oauthStates = new Map(); // state -> { createdAt }
+const oauthPicks = new Map(); // pickToken -> { userToken, pages, createdAt }
+function metaSetupPage(title, bodyHtml) {
+  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title} — ${config.brandName}</title><style>
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
+  .card{max-width:560px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;padding:22px}
+  h1{font-size:20px;margin:0 0 10px}.btn{display:inline-block;background:#C3F53C;color:#0B0C0A;font-weight:800;padding:12px 18px;border-radius:10px;text-decoration:none;margin-top:14px}
+  .btn-o{display:inline-block;border:1px solid #D8D5C8;padding:12px 18px;border-radius:10px;text-decoration:none;color:#17181A;margin-top:14px;margin-left:8px}
+  li{margin:6px 0}.page{display:block;width:100%;text-align:left;background:#F7F5EF;border:1px solid #E4E2D8;border-radius:10px;padding:12px;margin:8px 0;font-size:15px;cursor:pointer}
+  </style></head><body><div class="card">${bodyHtml}</div></body></html>`;
+}
+app.get('/auth/facebook', (req, res) => {
+  if (!metaConfigured()) {
+    return res.send(metaSetupPage('Meta app setup kora hoy ni', `<h1>Meta app setup kora hoy ni</h1>
+      <p>Facebook page asol-vabe connect korte age Meta app setup korte hobe — nahole Facebook apnar page-er message ei server-e pathabe na।</p>
+      <ol><li><a href="https://developers.facebook.com" target="_blank">developers.facebook.com</a>-e giye ekta app banan।</li>
+      <li>App-e <strong>Messenger</strong> product jog korun।</li>
+      <li>Webhook URL bosan: <code>${baseUrl(req)}/webhook/facebook</code> — Verify token-ta Render env var <code>FACEBOOK_VERIFY_TOKEN</code>-e ja ache tai hobe।</li>
+      <li>Render-e env var bosan: <code>FACEBOOK_APP_ID</code>, <code>FACEBOOK_APP_SECRET</code>, <code>FACEBOOK_VERIFY_TOKEN</code> — tarpor redeploy korun।</li></ol>
+      <p class="small">Puro step-by-step guide: repo-r <code>META_SETUP.md</code> file-e ache।</p>
+      <p>Meta setup na thakleo demo cholbe — Channels page theke \"Demo hisebe connect korun\" diye try korte parben।</p>
+      <a class="btn" href="/app">Dashboard-e firun</a>`));
+  }
+  const state = crypto.randomBytes(16).toString('hex');
+  oauthStates.set(state, { createdAt: Date.now() });
+  const redirectUri = `${baseUrl(req)}/auth/facebook/callback`;
+  const url = `https://www.facebook.com/${FB_VERSION}/dialog/oauth?client_id=${encodeURIComponent(FB_APP_ID)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(FB_SCOPES.join(','))}&state=${state}`;
+  res.redirect(url);
+});
+app.get('/auth/facebook/callback', async (req, res) => {
+  const { code, state, error, error_description } = req.query;
+  if (error) return res.send(metaSetupPage('Connect hoy ni', `<h1>Facebook connect hoy ni</h1><p>${escHtml(error_description || error)}</p><a class="btn" href="/app">Dashboard-e firun</a>`));
+  const st = state && oauthStates.get(String(state));
+  if (!code || !st) return res.status(400).send(metaSetupPage('Connect hoy ni', '<h1>Connect hoy ni</h1><p>State ba code milche na — abar chesta korun।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
+  oauthStates.delete(String(state));
+  if (Date.now() - st.createdAt > 10 * 60 * 1000) return res.status(400).send(metaSetupPage('Connect hoy ni', '<h1>Connect hoy ni</h1><p>Link-ta purono hoye geche — abar chesta korun।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
+  const redirectUri = `${baseUrl(req)}/auth/facebook/callback`;
+  try {
+    const tokRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/oauth/access_token?client_id=${encodeURIComponent(FB_APP_ID)}&redirect_uri=${encodeURIComponent(redirectUri)}&client_secret=${encodeURIComponent(FB_APP_SECRET)}&code=${encodeURIComponent(code)}`);
+    const tok = await tokRes.json();
+    if (!tok.access_token) throw new Error((tok.error && tok.error.message) || 'Token paoa jay ni.');
+    const userToken = tok.access_token;
+    const accRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(userToken)}`);
+    const acc = await accRes.json();
+    const pages = (acc.data || []).filter(p => p.id && p.access_token);
+    if (!pages.length) return res.send(metaSetupPage('Kono page pawa jay ni', '<h1>Kono Facebook page pawa jay ni</h1><p>Apnar account-e kono page nei, ba page-er admin non — je page-er admin, sei account diye login korun।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
+    if (pages.length === 1) { await finishFacebookConnect(pages[0], req, res); return; }
+    const pickToken = crypto.randomBytes(16).toString('hex');
+    oauthPicks.set(pickToken, { userToken, pages, createdAt: Date.now() });
+    return res.send(metaSetupPage('Page beche nin', `<h1>Kon page connect korben?</h1><p>Ekadhik page pawa geche — ektate click korun। Instagram-o sathe asbe।</p>
+      <form method="POST" action="/auth/facebook/pick"><input type="hidden" name="pickToken" value="${pickToken}">
+      ${pages.map(p => `<button class="page" type="submit" name="pageId" value="${escHtml(p.id)}">📘 ${escHtml(p.name)}${p.instagram_business_account ? ` <span style="color:#6B7280">· IG @${escHtml(p.instagram_business_account.username || '')}</span>` : ''}</button>`).join('')}
+      </form><a class="btn-o" href="/app">Cancel</a>`));
+  } catch (e) {
+    return res.status(500).send(metaSetupPage('Connect hoy ni', `<h1>Facebook connect hoy ni</h1><p>${escHtml(String(e && e.message || e).slice(0, 200))}</p><a class="btn" href="/app">Dashboard-e firun</a>`));
+  }
+});
+app.post('/auth/facebook/pick', express.urlencoded({ extended: false }), async (req, res) => {
+  const { pickToken, pageId } = req.body || {};
+  const pick = pickToken && oauthPicks.get(String(pickToken));
+  if (!pick) return res.status(400).send(metaSetupPage('Connect hoy ni', '<h1>Connect hoy ni</h1><p>Link-ta purono hoye geche — abar chesta korun।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
+  const page = (pick.pages || []).find(p => String(p.id) === String(pageId));
+  if (!page) return res.status(400).send(metaSetupPage('Connect hoy ni', '<h1>Connect hoy ni</h1><p>Page-ta khuje paoa jay ni।</p><a class="btn" href="/app">Dashboard-e firun</a>'));
+  oauthPicks.delete(String(pickToken));
+  await finishFacebookConnect(page, req, res);
+});
+async function finishFacebookConnect(page, req, res) {
+  // App-ke page-er subscriber banao (nahole Meta message pathabe na)
+  await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
+  const ig = page.instagram_business_account || {};
+  db.prepare(`INSERT INTO connected_pages (channel,page_id,page_name,page_token,ig_id,ig_username,connected_at)
+    VALUES ('facebook',?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).run(
+    String(page.id), page.name || '', page.access_token || '', ig.id || '', ig.username || '', nowLocal());
+  // Ekta page-i active thake (demo single-tenant) — purono row thakle bodle dao
+  const rows = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id").all();
+  if (rows.length > 1) {
+    const keep = rows[rows.length - 1].id;
+    db.prepare("DELETE FROM connected_pages WHERE channel='facebook' AND id!=?").run(keep);
+  }
+  const upsert = db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  upsert.run('connect_messenger', '1');
+  upsert.run('ch_connected_at', new Date().toISOString());
+  upsert.run('shop_page_url', `https://www.facebook.com/${page.id}`);
+  logActivity('Owner', 'Channels', 'Facebook page connect', `${page.name || page.id}${ig.username ? ' · IG @' + ig.username : ''}`);
+  res.redirect('/app');
+}
+
+// ---------- Website chat (public, no login) ----------
+// Visitor-er message — eki AI, eki inbox. website_chat_live='1' holei uttor jay.
+app.post('/api/public/chat', (req, res) => {
+  const { visitor_id, text } = req.body || {};
+  if (!text || !String(text).trim()) return res.status(400).json({ error: 'Message khali.' });
+  if (getSetting('website_chat_live') !== '1') {
+    return res.json({ blocked: true, reply: 'Website chat ekhono live noy — shop owner setup korle uttor paben.', source: 'not-live' });
+  }
+  const vid = String(visitor_id || 'anon').slice(0, 64) || 'anon';
+  const cust = findOrCreateChannelCustomer('Website', 'web:' + vid, 'Website visitor');
+  const conv = findOrCreateChannelConv(cust, 'Website');
+  const { result } = runAgentReply(conv, [String(text)]);
+  res.json({ ...result, conversation_id: conv.id });
 });
 
 app.use('/api', auth);
@@ -309,50 +661,89 @@ app.post('/api/conversations/:id/message', (req, res) => {
   res.json({ id, bkashWarning: bk.ok ? null : bk.warning });
 });
 // Agent reply: seen -> typing -> reply (simulated instantly, steps returned)
+// Agent reply — ek jayga theke (dashboard simulate, Messenger/Instagram
+// webhook, website chat — sobai eki function diye jay, tai AI-er achoron
+// sob channel-e eki thakbe). Returns { result, outbound } — outbound holo
+// customer-ke pathanor moto item: {kind:'text'|'card'|'bill'|'rating', ...}.
+function runAgentReply(conv, texts, opts = {}) {
+  // Customer chobi pathale: age chobi-ta chat-e save koro, tarpor catalogue-er
+  // chobi-r sathe hubhu mil ache kina dekho (hash). Hubhu mille oi product-er
+  // card pathao; na mille file-er naam diye text match; tao na mille niche
+  // normal flow (clarify-then-defer — kokhono banano product noy).
+  if (opts.photoDataUrl) {
+    const img = parseDataImage(opts.photoDataUrl);
+    if (img) {
+      const photoUrl = saveUpload(opts.photoDataUrl, 'incoming');
+      addMessage(conv.id, 'customer', 'photo', photoUrl);
+      const exact = exactPhotoMatch(img.buf);
+      const byName = exact ? [] : ai.findProducts(db, String(opts.photoFilename || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+      const hit = exact || (byName.length === 1 ? byName[0] : null);
+      if (hit) {
+        const pr = ai.photoCardReply(db, conv, hit);
+        addMessage(conv.id, 'agent', 'product-card', hit.name, hit.id);
+        addMessage(conv.id, 'agent', 'text', pr.reply);
+        db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+        return { result: { ...pr, display_steps: pr.steps }, outbound: [{ kind: 'card', product: hit }, { kind: 'text', text: pr.reply }] };
+      }
+      if (opts.photoFilename) texts = [...texts, opts.photoFilename];
+    }
+  }
+  const joined = texts.join(' | ');
+  // save incoming customer messages first (multi-message batching: one reply)
+  texts.forEach(t => addMessage(conv.id, 'customer', 'text', t));
+  db.prepare('UPDATE conversations SET unread = unread + ? WHERE id=?').run(texts.length, conv.id);
+  const result = ai.agentReply(db, conv, joined);
+  const outbound = [];
+  // Order confirm (postback flow): card 3rd time + bill + confirm text +
+  // delivery line (bill-er sathe mile) + rating request. Draft muche dao.
+  if (result.confirmOrder) {
+    const created = createOrderInternal({ customer_id: conv.customer_id, ...result.confirmOrder });
+    if (created.error) {
+      const errText = created.error + ' Abar naam/phone/thikana-ta din.';
+      addMessage(conv.id, 'agent', 'text', errText);
+      outbound.push({ kind: 'text', text: errText });
+      return { result: { reply: errText, source: 'order-error', steps: ['seen', 'typing'], cost: 0, display_steps: ['seen', 'typing'] }, outbound };
+    }
+    const { order, calc } = created;
+    const bill = billPayload(order, calc.product);
+    addMessage(conv.id, 'agent', 'product-card', calc.product.name, calc.product.id);
+    addMessage(conv.id, 'agent', 'bill', JSON.stringify(bill));
+    const confirmText = `✅ অর্ডার ${order.order_number} কনফার্ম হয়েছে। মোট ৳${order.total}।`;
+    const deliveryLine = calc.delivery === 0 ? '🚚 ডেলিভারি ফ্রি।' : `🚚 ডেলিভারি চার্জ ৳${calc.delivery}।`;
+    addMessage(conv.id, 'agent', 'text', confirmText);
+    addMessage(conv.id, 'agent', 'text', deliveryLine);
+    addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
+    ai.deleteDraft(db, conv.id);
+    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+    outbound.push({ kind: 'card', product: calc.product });
+    outbound.push({ kind: 'bill', bill });
+    outbound.push({ kind: 'text', text: confirmText });
+    outbound.push({ kind: 'text', text: deliveryLine });
+    outbound.push({ kind: 'rating', order });
+    return { result: { source: 'order-confirmed', card: calc.product, bill, reply: confirmText,
+      followUp: deliveryLine, rating: { order_id: order.id, order_number: order.order_number },
+      order_number: order.order_number, total: order.total,
+      display_steps: ['seen', 'typing'], cost: 0 }, outbound };
+  }
+  // Product card (prothom): card age, tarpor bornona/daam/shipping-er text.
+  if (result.card) { addMessage(conv.id, 'agent', 'product-card', result.card.name, result.card.id); outbound.push({ kind: 'card', product: result.card }); }
+  if (result.reply) {
+    addMessage(conv.id, 'agent', 'text', result.reply);
+    outbound.push({ kind: 'text', text: result.reply });
+    // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
+    // (real inbox-er multi-turn behaviour) — dwitiyo bubble hisebe jay.
+    if (result.followUp) { addMessage(conv.id, 'agent', 'text', result.followUp); outbound.push({ kind: 'text', text: result.followUp }); }
+    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+  }
+  return { result: { ...result, display_steps: result.steps }, outbound };
+}
+
 app.post('/api/conversations/:id/agent-reply', (req, res) => {
   const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Chat pawa jay ni.' });
   const texts = req.body && req.body.texts ? req.body.texts : [req.body && req.body.text].filter(Boolean);
-  const joined = texts.join(' | ');
-  // save incoming customer messages first (multi-message batching: one reply)
-  texts.forEach(t => addMessage(c.id, 'customer', 'text', t));
-  db.prepare('UPDATE conversations SET unread = unread + ? WHERE id=?').run(texts.length, c.id);
-  const result = ai.agentReply(db, c, joined);
-  // Order confirm (postback flow): card 3rd time + bill + confirm text +
-  // delivery line (bill-er sathe mile) + rating request. Draft muche dao.
-  if (result.confirmOrder) {
-    const created = createOrderInternal({ customer_id: c.customer_id, ...result.confirmOrder });
-    if (created.error) {
-      const errText = created.error + ' Abar naam/phone/thikana-ta din.';
-      addMessage(c.id, 'agent', 'text', errText);
-      return res.json({ reply: errText, source: 'order-error', steps: ['seen', 'typing'], cost: 0, display_steps: ['seen', 'typing'] });
-    }
-    const { order, calc } = created;
-    const bill = billPayload(order, calc.product);
-    addMessage(c.id, 'agent', 'product-card', calc.product.name, calc.product.id);
-    addMessage(c.id, 'agent', 'bill', JSON.stringify(bill));
-    const confirmText = `✅ অর্ডার ${order.order_number} কনফার্ম হয়েছে। মোট ৳${order.total}।`;
-    const deliveryLine = calc.delivery === 0 ? '🚚 ডেলিভারি ফ্রি।' : `🚚 ডেলিভারি চার্জ ৳${calc.delivery}।`;
-    addMessage(c.id, 'agent', 'text', confirmText);
-    addMessage(c.id, 'agent', 'text', deliveryLine);
-    addMessage(c.id, 'agent', 'rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
-    ai.deleteDraft(db, c.id);
-    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(c.id);
-    return res.json({ source: 'order-confirmed', card: calc.product, bill, reply: confirmText,
-      followUp: deliveryLine, rating: { order_id: order.id, order_number: order.order_number },
-      order_number: order.order_number, total: order.total,
-      display_steps: ['seen', 'typing'], cost: 0 });
-  }
-  // Product card (prothom): card age, tarpor bornona/daam/shipping-er text.
-  if (result.card) addMessage(c.id, 'agent', 'product-card', result.card.name, result.card.id);
-  if (result.reply) {
-    addMessage(c.id, 'agent', 'text', result.reply);
-    // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
-    // (real inbox-er multi-turn behaviour) — dwitiyo bubble hisebe jay.
-    if (result.followUp) addMessage(c.id, 'agent', 'text', result.followUp);
-    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(c.id);
-  }
-  res.json({ ...result, display_steps: result.steps });
+  const { result } = runAgentReply(c, texts, { photoDataUrl: req.body && req.body.photoDataUrl, photoFilename: req.body && req.body.filename });
+  res.json(result);
 });
 // "." dot takeover: AI -> Human, next "." -> AI (agent remembers owner's words)
 app.post('/api/conversations/:id/dot', (req, res) => {
@@ -451,6 +842,79 @@ app.post('/api/products/match', (req, res) => {
   if (matched.length > 1) return res.json({ sure: false, close: matched.slice(0, 3), message: 'Nishchit na — kachakachi koyta dekhlam, konta bolun?' });
   const all = db.prepare('SELECT * FROM products ORDER BY id LIMIT 3').all();
   res.json({ sure: false, close: all, message: 'Chobi theke thik product khuje pelam na — kachakachi koyta dekhlam.' });
+});
+
+// ---------- product photo upload + photo matching ----------
+// Product-er chobi upload: file input theke data URL hisebe ase (JSON-e),
+// public/uploads/-e save hoy, products.photo-te path thake. Image URL dileo
+// cholbe (fallback). Uploads kokhono git-e jay na (.gitignore).
+const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+function parseDataImage(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return null;
+  return { ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
+}
+function saveUpload(dataUrl, prefix) {
+  const img = parseDataImage(dataUrl);
+  if (!img) return null;
+  const name = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${img.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), img.buf);
+  return '/uploads/' + name;
+}
+// Catalogue-er kon chobi-r sathe ei file-ta hubhu mile (SHA-256 hash diye)?
+// Asol image recognition noy — eki file holei nishchit match; eta-i sototar
+// sathe kora jay free-te, kono paid API chara.
+function exactPhotoMatch(buf) {
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const rows = db.prepare("SELECT * FROM products WHERE photo LIKE '/uploads/%'").all();
+  for (const p of rows) {
+    try {
+      const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, 'public', p.photo))).digest('hex');
+      if (h === hash) return p;
+    } catch (_) { /* file nei — skip */ }
+  }
+  return null;
+}
+app.post('/api/products/:id/photo', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  const { dataUrl = '', url = '' } = req.body || {};
+  let photo = '';
+  if (dataUrl) {
+    photo = saveUpload(dataUrl, 'product-' + p.id);
+    if (!photo) return res.status(400).json({ error: 'Chobi-ta pora gelo na — JPG/PNG/WebP (5MB-er moddhe) din.' });
+    // Purono uploaded chobi thakle muche dao (emoji/URL-e haat deo na).
+    if (p.photo && p.photo.startsWith('/uploads/')) { try { fs.unlinkSync(path.join(__dirname, 'public', p.photo)); } catch (_) {} }
+  } else if (url && /^https?:\/\//i.test(String(url))) {
+    photo = String(url).trim();
+  } else {
+    return res.status(400).json({ error: 'Chobi file ba image URL dite hobe.' });
+  }
+  db.prepare('UPDATE products SET photo=?, edited_in_panel=1 WHERE id=?').run(photo, p.id);
+  res.json(db.prepare('SELECT * FROM products WHERE id=?').get(p.id));
+});
+// Photo theke product chena — sototar sathe: catalogue-er chobi-r sathe
+// hubhu mille tobei nishchit; na mille file-er naam/bornona diye kachakachi
+// koyta dekhay ar jiggasa kore; kokhono banano product dey na.
+app.post('/api/products/match-photo', (req, res) => {
+  const { dataUrl = '', filename = '', description = '' } = req.body || {};
+  let photoUrl = '';
+  if (dataUrl) {
+    const img = parseDataImage(dataUrl);
+    if (!img) return res.status(400).json({ error: 'Chobi-ta pora gelo na — JPG/PNG/WebP din.' });
+    photoUrl = saveUpload(dataUrl, 'incoming');
+    const exact = exactPhotoMatch(img.buf);
+    if (exact) return res.json({ sure: true, product: exact, method: 'exact-photo', photoUrl });
+  }
+  const text = [String(filename || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), description].join(' ').trim();
+  const matched = ai.findProducts(db, text);
+  if (matched.length === 1) return res.json({ sure: true, product: matched[0], method: 'filename', photoUrl });
+  if (matched.length > 1) return res.json({ sure: false, close: matched.slice(0, 3), message: 'Nishchit na — kachakachi koyta dekhlam, konta bolun?', photoUrl });
+  const all = db.prepare('SELECT * FROM products ORDER BY id LIMIT 3').all();
+  res.json({ sure: false, close: all, message: 'Chobi theke thik product khuje pelam na — kachakachi koyta dekhlam.', photoUrl });
 });
 
 // ---------- orders ----------
@@ -979,6 +1443,39 @@ app.post('/api/notifications/:id/read', (req, res) => {
   db.prepare('UPDATE notifications SET read=1 WHERE id=?').run(req.params.id);
   res.json({ ok: true });
 });
+// ---------- channels status + disconnect (real connect) ----------
+// Page token kokhono response-e jay na — sudhu naam/id/username.
+app.get('/api/channels/status', (req, res) => {
+  const s = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
+  const fb = db.prepare("SELECT id,page_id,page_name,ig_id,ig_username,connected_at FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  const demo = String(s.connect_messenger) === '1' && !fb;
+  res.json({
+    metaConfigured: metaConfigured(),
+    facebook: fb ? { connected: true, real: true, pageId: fb.page_id, pageName: fb.page_name,
+      igId: fb.ig_id || '', igUsername: fb.ig_username || '', connectedAt: fb.connected_at } : null,
+    demoConnected: demo,
+    instagram: fb && fb.ig_username ? { connected: true, username: fb.ig_username, via: 'facebook' }
+      : { connected: false, note: 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe — আলাদা করে লাগে না।' },
+    website: { live: String(s.website_chat_live) === '1' },
+    whatsapp: whatsappConfigured()
+      ? { configured: true }
+      : { configured: false, needs: ['WhatsApp Business number', 'WABA (WhatsApp Business Account)', 'Meta approval', 'Env var: WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID'] },
+  });
+});
+app.post('/api/channels/facebook/disconnect', async (req, res) => {
+  const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  if (fb) {
+    // App-ke page theke unsubscribe (best-effort — fail korleo token muchbo)
+    await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(fb.page_id)}/subscribed_apps?access_token=${encodeURIComponent(fb.page_token)}`, { method: 'DELETE' });
+    db.prepare("DELETE FROM connected_pages WHERE channel='facebook'").run();
+  }
+  const upsert = db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  upsert.run('connect_messenger', '0');
+  upsert.run('ch_last_logout', new Date().toISOString());
+  logActivity('Owner', 'Channels', 'Facebook page disconnect', fb ? fb.page_name : 'demo');
+  res.json({ ok: true, message: 'Facebook page disconnect kora hoyeche.' });
+});
+
 app.get('/api/settings', (req, res) => {
   res.json(Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value])));
 });

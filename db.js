@@ -174,6 +174,15 @@ function initDb() {
   notifCols.forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE notifications ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
   });
+  // Channels (real connect): connected Facebook page + Instagram + WhatsApp.
+  // Page token kokhono API response-e pathano hoy na, log-eo lekha hoy na.
+  db.exec(`CREATE TABLE IF NOT EXISTS connected_pages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT DEFAULT 'facebook',
+    page_id TEXT DEFAULT '', page_name TEXT DEFAULT '', page_token TEXT DEFAULT '',
+    ig_id TEXT DEFAULT '', ig_username TEXT DEFAULT '',
+    phone_number_id TEXT DEFAULT '', connected_at TEXT DEFAULT (datetime('now','localtime')))`);
+  // Customers: external channel id (Messenger PSID / Instagram scoped id / web visitor id).
+  try { db.exec(`ALTER TABLE customers ADD COLUMN external_id TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Seed sudhu tokhon-i jokhon users table khali — file ache kintu khali thakleo
   // (Render restart/redeploy-e file wipe holeo) demo data abar toiri hobe.
   // Seed-ta ekta transaction-e hoy — majhkhane process morle half-seed roll

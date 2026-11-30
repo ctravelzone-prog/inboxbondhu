@@ -918,7 +918,7 @@ function renderChatPanel(msgs) {
 }
 function openAttachModal() {
   openModal('📎 Photo attach', '<p class="muted">Photo attach korte product-er chobi beche nin, ba pore upload korun.</p>' +
-    '<div class="product-grid">' + state.products.map(p => `<div class="product-card-grid" data-pid="${p.id}"><div class="pc-photo">${esc(p.photo || '🛍️')}</div><div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="pc-price">${fmtMoney(p.price)}</div></div></div>`).join('') + '</div>');
+    '<div class="product-grid">' + state.products.map(p => `<div class="product-card-grid" data-pid="${p.id}"><div class="pc-photo">${photoHtml(p.photo)}</div><div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="pc-price">${fmtMoney(p.price)}</div></div></div>`).join('') + '</div>');
   $$('#modalBody .product-card-grid').forEach(el => el.addEventListener('click', () => {
     closeModal();
     appendMessage({ sender: 'human', type: 'product-card', text: '', product_id: Number(el.dataset.pid) });
@@ -929,10 +929,12 @@ function renderMessage(m, agentIdx) {
   const sender = m.sender || m.from || 'customer';
   const type = m.type || 'text';
   const text = m.text || m.message || '';
+  // Customer-er pathano chobi (URL/path) hole chobi dekhaw, na hole text.
+  const bodyHtml = (type === 'photo' && isRealPhoto(text)) ? `<img class="msg-photo-img" src="${esc(text)}" alt="Customer photo">` : esc(text);
   if (type === 'product-card') {
     const p = productById(m.product_id) || state.products.find(x => x.name === text) || null;
     if (p) {
-      return `<div class="product-card"><div class="pc-photo">${esc(p.photo || '🛍️')}</div><div class="pc-body">
+      return `<div class="product-card"><div class="pc-photo">${photoHtml(p.photo)}</div><div class="pc-body">
         <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}</div>
         <div class="pc-price">দাম ${fmtMoney(p.price)}${p.code ? ' · কোড ' + esc(p.code) : ''}</div>
         <div class="small muted">Size: ${esc(p.size || '[bracket]')} • Stock: ${p.stock != null ? p.stock : '[bracket]'}</div>
@@ -963,14 +965,14 @@ function renderMessage(m, agentIdx) {
   const tag = type !== 'text' ? '<span class="msg-type-tag">' + esc(type === 'voice' ? '🎤 Voice note' : type === 'photo' ? '🖼️ Photo' : type) + '</span>' : '';
   if (sender === 'customer') {
     const initial = ((state.activeCustomer && state.activeCustomer.name) || '?').charAt(0);
-    return `<div class="msg-row msg-row-customer"><span class="avatar avatar-sm">${esc(initial)}</span><div class="msg msg-customer" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)}</span></div></div>`;
+    return `<div class="msg-row msg-row-customer"><span class="avatar avatar-sm">${esc(initial)}</span><div class="msg msg-customer" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)}</span></div></div>`;
   }
   if (sender === 'human') {
-    return `<div class="msg msg-human" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+    return `<div class="msg msg-human" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
   }
   // AI reply — prothom-ta pale yellow/cream, porer-gulo light blue (real inbox)
   const cls = (agentIdx === 0) ? 'msg-agent-first' : 'msg-agent-next';
-  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
 }
 
 // Bill card — chat-er bill message (JSON payload) + public order page-er sathe eki
@@ -980,7 +982,7 @@ function billCardHtml(b) {
   const brand = esc((state.brand && state.brand.brandName) || 'InboxBondhu');
   const st = b.steps || {};
   const step = (done, label) => `<div style="flex:1;text-align:center"><div style="height:6px;border-radius:3px;background:${done ? '#C3F53C' : '#E4E2D8'}"></div><div style="font-size:10px;margin-top:5px;color:${done ? '#17181A' : '#9AA0A6'};font-weight:${done ? 700 : 400}">${label}</div></div>`;
-  const items = (b.items || []).map(it => `<div class="bill-item-row"><div class="bill-item-ph">${esc(it.photo || '🛍️')}</div>
+  const items = (b.items || []).map(it => `<div class="bill-item-row"><div class="bill-item-ph">${photoHtml(it.photo, 'bill-img')}</div>
     <div><div class="bill-item-nm">${esc(it.name)}</div><div class="small muted">${it.qty} × ৳${it.price}${it.code ? ' · ' + esc(it.code) : ''}</div></div>
     <div class="bill-item-pr">৳${it.qty * it.price}</div></div>`).join('');
   return `<div class="bill-card">
@@ -1088,11 +1090,13 @@ async function toggleDotTakeover() {
   toast(toHuman ? '"." — AI chup thakbe, apni nije uttor dicchen.' : '"." — chat abar agent-er hate gelo.', 'ok');
   openChat(c.id);
 }
-async function triggerAgentReply(lastText) {
+async function triggerAgentReply(lastText, opts) {
   const id = state.activeConvId;
   if (!id) return;
   showTyping();
-  const data = await api('/api/conversations/' + id + '/agent-reply', { method: 'POST', body: lastText ? { text: lastText } : {}, quiet: true });
+  const body = lastText ? { text: lastText } : {};
+  if (opts && opts.photoDataUrl) { body.photoDataUrl = opts.photoDataUrl; body.filename = opts.filename || ''; }
+  const data = await api('/api/conversations/' + id + '/agent-reply', { method: 'POST', body, quiet: true });
   hideTyping();
   if (data === null) { toast('Agent reply ante parlam na — backend check korun.', 'err'); return; }
   const reply = pick(data, ['reply', 'text', 'message'], '');
@@ -1111,17 +1115,30 @@ async function triggerAgentReply(lastText) {
 }
 function simulateCustomerMessage() {
   openModal('💬 Customer message (simulate)', `
-    <p class="muted">Test korar jonno customer hisebe ekta message likhun — tarpor agent seen → typing → reply dibe.</p>
+    <p class="muted">Test korar jonno customer hisebe ekta message likhun — ba chobi pathan — tarpor agent seen → typing → reply dibe.</p>
     <form id="simForm">
       <label>Customer message</label>
-      <input type="text" id="simText" required placeholder="jemon: Daam koto?">
+      <input type="text" id="simText" placeholder="jemon: Daam koto?">
+      <label style="margin-top:10px">ba chobi pathan (product-er chobi)</label>
+      <input type="file" id="simPhoto" accept="image/*">
       <div class="btn-row"><button class="btn" type="submit">Pathan + Agent reply</button></div>
     </form>`);
   $('#simForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = $('#simText').value.trim();
+    const file = $('#simPhoto').files && $('#simPhoto').files[0];
+    if (!text && !file) { toast('Message ba chobi — ekta dite hobe.', 'err'); return; }
     closeModal();
     const id = state.activeConvId;
+    if (file) {
+      // Chobi: data URL hisebe agent-reply-te pathao — AI catalogue-er chobi-r
+      // sathe miliye dekhbe (hubhu mille card, na mille kachakachi + jiggasa).
+      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+      appendMessage({ sender: 'customer', type: 'photo', text: dataUrl, created_at: new Date().toISOString() });
+      await new Promise(res => setTimeout(res, 600));
+      await triggerAgentReply(text || '', { photoDataUrl: dataUrl, filename: file.name });
+      return;
+    }
     const r = await api('/api/conversations/' + id + '/messages', { method: 'POST', body: { sender: 'customer', type: 'text', text }, quiet: true });
     if (r === null) { toast('Customer message pathano gelo na.', 'err'); return; }
     appendMessage({ sender: 'customer', type: 'text', text, created_at: new Date().toISOString() });
@@ -2687,7 +2704,7 @@ async function drawProdTab(tab, live, deleted) {
           <span class="small muted">or upload any photo</span>
         </div>
         <div class="btn-row" id="photoTryBtns" style="margin-top:8px">
-          ${live.slice(0, 6).map(p => `<button class="btn btn-outline btn-sm" data-try-photo="${esc(p.name)}">${esc(p.photo || '🛍️')} ${esc(p.name)}</button>`).join('')}
+          ${live.slice(0, 6).map(p => `<button class="btn btn-outline btn-sm" data-try-photo="${esc(p.name)}">${isRealPhoto(p.photo) ? '🖼️' : esc(p.photo || '🛍️')} ${esc(p.name)}</button>`).join('')}
         </div>
         <p class="small muted" style="margin-top:10px">Test on a photo from your catalog — Try with the example photos</p>
         <form id="photoTryForm" style="margin-top:8px"><input id="photoTryText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
@@ -2696,7 +2713,7 @@ async function drawProdTab(tab, live, deleted) {
       </div>
       <h4 style="margin-top:16px">Catalogue-er chobi (${live.filter(x => x.photo && x.photo !== '🛍️').length} ta)</h4>
       <div class="product-grid">${live.map(p => `<div class="product-card-grid" data-pid="${p.id}">
-        <div class="pc-photo" style="font-size:56px">${esc(p.photo || '🛍️')}</div>
+        <div class="pc-photo" style="font-size:56px">${photoHtml(p.photo)}</div>
         <div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="small muted">${fmtMoney(p.price)}</div></div></div>`).join('') || '<p class="muted">Kono product nei।</p>'}</div></div>`;
     async function runPhotoTry(desc) {
       const out = $('#photoTryOut');
@@ -2716,7 +2733,24 @@ async function drawProdTab(tab, live, deleted) {
     $('#photoUpload').addEventListener('change', (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
-      runPhotoTry(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+      // Asol chobi upload: file-ta server-e pathao — catalogue-er chobi-r
+      // sathe hubhu mille nishchit match, na mille kachakachi koyta + jiggasa.
+      const r = new FileReader();
+      r.onload = async () => {
+        const out = $('#photoTryOut');
+        out.innerHTML = '<p class="muted">AI chobi-ta dekhche…</p>';
+        const data = await api('/api/products/match-photo', { method: 'POST', body: { dataUrl: r.result, filename: f.name } });
+        if (data === null) { out.innerHTML = ''; return; }
+        const prev = data.photoUrl ? `<div style="margin-bottom:10px"><img src="${esc(data.photoUrl)}" alt="" style="max-width:220px;border-radius:10px"></div>` : '';
+        const matched = data.product || null;
+        const close = asList(data.close || []);
+        out.innerHTML = prev + '<p class="small muted">The answer below shows what the AI would decide.</p>' +
+          (matched ? '<p><strong>✅ AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
+            : close.length ? '<p><strong>' + esc(data.message || 'Nishchit na — kachakachi koyta:') + '</strong></p><div class="product-grid">' + close.map(pp => productCardHtml(pp, true)).join('') + '</div>'
+            : '<p class="muted">Kono match pelam na।</p>');
+        bindProductCards(out);
+      };
+      r.readAsDataURL(f);
     });
     $$('.product-card-grid', box).forEach(card => card.addEventListener('click', () => openProductForm(productById(Number(card.dataset.pid)))));
     return;
@@ -2834,10 +2868,17 @@ async function drawProdTab(tab, live, deleted) {
     return;
   }
 }
+// Chobi render: asol chobi (upload kora file / image URL) hole <img>, na hole
+// emoji/text. Seed product-der emoji chobi evabei thake.
+function isRealPhoto(ph) { return typeof ph === 'string' && (/^\//.test(ph) || /^https?:\/\//i.test(ph) || /^data:image\//i.test(ph)); }
+function photoHtml(ph, cls) {
+  if (isRealPhoto(ph)) return `<img class="${cls || 'pc-img'}" src="${esc(ph)}" alt="">`;
+  return esc(ph || '🛍️');
+}
 function productCardHtml(p, withBtn) {
   const badges = `${p.featured ? ' <span class="badge badge-lime">Featured</span>' : ''}${p.hidden ? ' <span class="badge badge-grey">Hidden</span>' : ''}${p.deleted ? ' <span class="badge badge-red">Deleted</span>' : ''}`;
   return `<div class="product-card-grid" data-pid="${p.id}">
-    <div class="pc-photo">${esc(p.photo || '🛍️')}</div>
+    <div class="pc-photo">${photoHtml(p.photo)}</div>
     <div class="pc-body">
       <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}${badges}</div>
       <div class="pc-price">${fmtMoney(p.price)}</div>
@@ -2897,7 +2938,11 @@ function openProductForm(existing) {
         <div><label>Size</label><input id="pfSize" value="${esc(p.size || '')}" placeholder="jemon: M, L, XL"></div>
         <div><label>Stock</label><input id="pfStock" type="number" min="0" value="${p.stock != null ? p.stock : ''}"></div>
         <div><label>Category</label><input id="pfCat" value="${esc(p.category || '')}"></div>
-        <div><label>Photo (emoji / link)</label><input id="pfPhoto" value="${esc(p.photo || '')}" placeholder="jemon: 👕"></div>
+        <div><label>Photo — file upload ba image URL</label>
+          <div id="pfPhotoPrev" style="margin:4px 0;max-width:220px">${photoHtml(p.photo)}</div>
+          <input type="file" id="pfPhotoFile" accept="image/*">
+          <input id="pfPhoto" value="${esc(p.photo || '')}" placeholder="image URL (https://...) ba emoji 👕" style="margin-top:6px">
+          <small class="muted">File dile setai save hobe; na dile URL/emoji use hobe।</small></div>
         <div><label>Delivery din</label><input id="pfDays" value="${esc(p.delivery_days || '2-3 din')}"></div>
       </div>
       <label>Description</label><textarea id="pfDesc">${esc(p.description || '')}</textarea>
@@ -2924,8 +2969,25 @@ function openProductForm(existing) {
     if (existing) d = await api('/api/products/' + p.id, { method: 'PATCH', body });
     else d = await api('/api/products', { method: 'POST', body });
     if (d === null) return;
+    // File choose kora thakle chobi upload koro (data URL hisebe pathao).
+    const pfFile = $('#pfPhotoFile');
+    const file = pfFile && pfFile.files && pfFile.files[0];
+    if (file && d && d.id) {
+      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+      const up = await api('/api/products/' + d.id + '/photo', { method: 'POST', body: { dataUrl }, quiet: true });
+      if (!up) { toast('Product save hoyeche, kintu chobi upload holo na — pore abar try korun.', 'err'); }
+    }
     closeModal(); toast('Product save hoyeche.', 'ok');
     state.products = []; state.deletedProducts = []; await loadProducts(); renderProductGrid();
+  });
+  // File beche nilei preview dekhaw.
+  const pfFileInput = $('#pfPhotoFile');
+  if (pfFileInput) pfFileInput.addEventListener('change', () => {
+    const f = pfFileInput.files && pfFileInput.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { const prev = $('#pfPhotoPrev'); if (prev) prev.innerHTML = `<img class="pc-img" src="${r.result}" alt="">`; };
+    r.readAsDataURL(f);
   });
   const delBtn = $('#pfDelete');
   if (delBtn) delBtn.addEventListener('click', async () => {
@@ -2940,7 +3002,7 @@ function openProductPage(id, goBuy) {
   if (!p) return;
   trackProductEvent(id, 'view'); // Numbers tab-er jonno
   openModal('🛍️ ' + p.name + (p.name_bn ? ' (' + p.name_bn + ')' : ''), `
-    <div class="pc-photo" style="font-size:72px;text-align:center;background:var(--accent-soft);border-radius:12px;padding:18px">${esc(p.photo || '🛍️')}</div>
+    <div class="pc-photo" style="font-size:72px;text-align:center;background:var(--accent-soft);border-radius:12px;padding:18px">${photoHtml(p.photo)}</div>
     <dl class="kv" style="margin-top:14px">
       <dt>Daam</dt><dd class="money">${fmtMoney(p.price)}</dd>
       <dt>Size</dt><dd>${esc(p.size || '[bracket]')}</dd>
@@ -4398,8 +4460,13 @@ async function renderWebsiteChat() {
         ${live ? '<button class="btn btn-outline" id="wcOffBtn">Live off korun</button>' : ''}
       </div>
       ${live ? `<div style="margin-top:14px"><label>Embed code (website-e bosan)</label>
-        <textarea readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea></div>` : ''}
+        <textarea id="wcSnippet" readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea>
+        <div class="btn-row" style="margin-top:8px"><button class="btn btn-outline btn-sm" id="wcCopyBtn">📋 Copy korun</button></div></div>` : ''}
     </div>
+    <div class="card"><h3>🧪 Live test korun</h3>
+      <p class="muted small">Website chat live thakle ekhane likhe dekhun — visitor-er moto AI uttor dibe, ar chat-ta Inbox-eo jomte thakbe।</p>
+      <div class="toolbar"><input id="wcTestInput" placeholder="sharee lagbe" style="flex:1"><button class="btn btn-sm" id="wcTestSend">Pathan</button></div>
+      <div id="wcTestOut" style="margin-top:10px"></div></div>
     <div class="card"><h3>🎥 Video guide</h3>
       <div class="video-placeholder"><span>▶️</span>Website chat setup — ১ মিনিট<br><span class="small" style="font-size:13px">ডেমোতে ভিডিও ফাইল নেই — Video Guide-এ তালিকা আছে।</span></div></div>`;
   $('#wcSetupBtn').addEventListener('click', () => {
@@ -4422,6 +4489,30 @@ async function renderWebsiteChat() {
     if (r === null) return;
     toast('Website chat off hoyeche.', 'ok'); renderWebsiteChat();
   });
+  const _copy = $('#wcCopyBtn');
+  if (_copy) _copy.addEventListener('click', async () => {
+    const ta = $('#wcSnippet');
+    try { await navigator.clipboard.writeText(ta.value); toast('Embed code copy hoyeche!', 'ok'); }
+    catch (e) { ta.select(); document.execCommand('copy'); toast('Embed code copy hoyeche!', 'ok'); }
+  });
+  const _testSend = $('#wcTestSend');
+  if (_testSend) _testSend.addEventListener('click', async () => {
+    const t = $('#wcTestInput').value.trim();
+    if (!t) return;
+    const out = $('#wcTestOut');
+    out.innerHTML += `<p><strong>Visitor:</strong> ${esc(t)}</p>`;
+    let r = null;
+    try { r = await fetch('/api/public/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor_id: 'dashboard-test', text: t }) }).then(x => x.json()); } catch (e) { r = null; }
+    if (!r) { out.innerHTML += '<p class="muted">Server-er sathe connect kora jacche na।</p>'; return; }
+    if (r.blocked) { out.innerHTML += `<p><strong>AI:</strong> ${esc(r.reply || 'Website chat ekhono live noy.')}</p>`; return; }
+    let html = '';
+    if (r.card) html += `<p><strong>AI (card):</strong> ${esc(r.card.name)} — ৳${r.card.price} · কোড ${esc(r.card.code || '')}</p>`;
+    if (r.bill) html += `<p><strong>AI (bill):</strong> Order ${esc(r.bill.order_number)} — মোট ৳${r.bill.total}</p>`;
+    if (r.reply) html += `<p><strong>AI:</strong> ${esc(r.reply)}</p>`;
+    if (r.followUp) html += `<p><strong>AI:</strong> ${esc(r.followUp)}</p>`;
+    out.innerHTML += html || '<p class="muted">Kono uttor aseni।</p>';
+    $('#wcTestInput').value = '';
+  });
 }
 
 /* ================= CHANNELS ================= */
@@ -4431,6 +4522,13 @@ async function renderChannels() {
   const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
   const connected = String(s.connect_messenger) === '1';
   const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  // Real channel status (Meta configured? real page? IG? WhatsApp?)
+  const chStatus = await api('/api/channels/status', { quiet: true }) || {};
+  const fbReal = chStatus.facebook || null;
+  const metaOk = !!chStatus.metaConfigured;
+  const igInfo = chStatus.instagram || {};
+  const waInfo = chStatus.whatsapp || {};
+  const pageName = fbReal ? fbReal.pageName : brandName;
   await loadConversations();
   const convs = state.conversations;
   const aiCount = connected ? convs.filter(c => c.status === 'AI' && Number(c.done) !== 1).length : 0;
@@ -4463,9 +4561,12 @@ async function renderChannels() {
       <p>${chLang === 'bn' ? 'যেখান থেকে গ্রাহক আপনাকে লেখেন, ফেসবুক পেজ (ইনস্টাগ্রাম এর সাথেই উত্তর পায়), হোয়াটসঅ্যাপ নম্বর আর ওয়েবসাইট চ্যাট।' : 'The pages and numbers the AI answers from — connect one, and the AI answers there, too. A Facebook page also brings its Instagram.'}</p>
     </div>
     <button class="btn btn-outline" id="chAddBar" style="width:100%;margin-bottom:14px">+ চ্যানেল যোগ করুন</button>
+    ${(!metaOk && !fbReal) ? `<div class="banner banner-amber">⚠️ <strong>Meta app setup kora hoy ni</strong> — Facebook/Instagram asol-vabe connect korte age Meta app setup korte hobe। Nahole sudhu demo connect kora jabe। <button class="btn btn-sm" id="chMetaGuideBtn" style="margin-left:8px">Setup guide dekhun</button></div>` : ''}
     <div class="card" id="chPageCard">
-      <div class="list-row" style="padding:0"><span class="avatar">${esc(brandName.charAt(0))}</span>
-      <div class="list-row-main"><strong>${esc(brandName)}</strong> <span class="small muted">ফেসবুক পেজ</span>
+      <div class="list-row" style="padding:0"><span class="avatar">${esc(pageName.charAt(0))}</span>
+      <div class="list-row-main"><strong>${esc(pageName)}</strong> <span class="small muted">ফেসবুক পেজ</span>
+        ${fbReal ? '<span class="badge badge-green">Real connect</span>' : (connected ? '<span class="badge badge-amber">Demo</span>' : '')}
+        ${fbReal && fbReal.igUsername ? `<p class="small muted">📸 Instagram: @${esc(fbReal.igUsername)} — page-er sathei connected</p>` : ''}
         ${connected ? `<p class="small muted">${lastLogout ? 'শেষ লগআউট ' + fmtRelative(lastLogout) : connectedAt ? 'কানেক্ট করা হয়েছে ' + fmtRelative(connectedAt) : 'কানেক্ট করা আছে।'}</p>` : '<p><span class="badge badge-amber">Never connected</span></p>'}
         <p>${connected ? '✅ কানেক্ট করা আছে। ফেসবুকের ঠিকানায় কাজ করছে।' : 'Messenger মেসেজ — এখনো কানেক্ট হয়নি'}</p>
         <p class="small muted">${aiCount}টি AI-এর কাছে • ${teamCount}টি আপনার টিমের কাছে • মোট ${totalChats}টি চ্যাট • ${waitingCount ? waitingCount + ' জন অপেক্ষায়' : 'কেউ অপেক্ষায় নেই'}</p></div>
@@ -4519,6 +4620,21 @@ async function renderChannels() {
     const el = $('#chSettings');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   });
+  const _mg = $('#chMetaGuideBtn');
+  if (_mg) _mg.addEventListener('click', openMetaGuideModal);
+  function openMetaGuideModal() {
+    openModal('🔧 Meta app setup guide', `
+      <p class="muted">Facebook/Instagram asol-vabe connect korte ei 4 ta step korte hobe — ekbar-i korte hoy।</p>
+      <ol class="small">
+        <li><strong>Meta app banan:</strong> <a href="https://developers.facebook.com" target="_blank">developers.facebook.com</a>-e giye "Create App" → Use case: <strong>Other</strong> → Type: <strong>Business</strong>।</li>
+        <li><strong>Messenger product jog korun:</strong> app dashboard-e "Add Product" → <strong>Messenger</strong> → Set up।</li>
+        <li><strong>Webhook bosan:</strong> Messenger settings-e Webhooks → Callback URL: <code>${esc(location.origin)}/webhook/facebook</code> → Verify token: apnar nijer ekta gopon token (ja Render env var <code>FACEBOOK_VERIFY_TOKEN</code>-e bosaben) → Verify and Save → Subscribe: <strong>messages</strong> ar <strong>messaging_postbacks</strong>। Instagram-er jonno Webhooks-e <strong>Instagram</strong> object-eo <strong>messages</strong> subscribe korun।</li>
+        <li><strong>Render env var bosan:</strong> <code>FACEBOOK_APP_ID</code>, <code>FACEBOOK_APP_SECRET</code>, <code>FACEBOOK_VERIFY_TOKEN</code> — tarpor redeploy korun।</li>
+      </ol>
+      <p class="small muted">Puro guide repo-r <code>META_SETUP.md</code> file-e ache। App ID/Secret kokhono chat-e ba code-e bosaben na — sudhu Render env var-e।</p>
+      <div class="btn-row"><button class="btn" id="mgOk">ঠিক আছে</button></div>`);
+    $('#mgOk').addEventListener('click', closeModal);
+  }
   async function saveCh(patch, msg) {
     const r = await api('/api/settings', { method: 'PATCH', body: patch });
     if (r === null) return false;
@@ -4567,19 +4683,34 @@ async function renderChannels() {
     openModal('+ চ্যানেল যোগ করুন', `
       <div class="list-row"><div class="list-row-main"><strong>📘 Facebook পেজ</strong><p>Messenger + Instagram — একসাথে আসবে।</p></div>
       <button class="btn btn-sm" id="acFb">কানেক্ট করুন</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📸 Instagram</strong><p>Facebook পেজ কানেক্ট করলেই Instagram-o asbe — alada kore lage na।</p></div>
-      <button class="btn btn-outline btn-sm" id="acIg">জানুন</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>🟢 WhatsApp</strong><p>WhatsApp number jog korte Billing-e WhatsApp add korte hoy।</p></div>
-      <button class="btn btn-outline btn-sm" id="acWa">Billing khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📸 Instagram</strong><p>${igInfo.connected ? '@' + esc(igInfo.username) + ' — page-er sathei connected।' : 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe — alada kore lage na।'}</p></div>
+      <button class="btn ${igInfo.connected ? 'btn-outline' : 'btn-outline'} btn-sm" id="acIg" ${igInfo.connected ? 'disabled' : ''}>${igInfo.connected ? '✅ Connected' : 'জানুন'}</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>🟢 WhatsApp</strong><p>${waInfo.configured ? 'WhatsApp Business connected।' : 'WhatsApp Business number lage — ekhono setup kora hoy ni।'}</p></div>
+      <button class="btn btn-outline btn-sm" id="acWa">${waInfo.configured ? 'Connected' : 'Setup dekhun'}</button></div>
       <div class="list-row"><div class="list-row-main"><strong>🌐 Website chat</strong><p>Apnar website-e chat widget bosan।</p></div>
       <button class="btn btn-outline btn-sm" id="acWeb">সেটআপ করুন</button></div>`);
     $('#acFb').addEventListener('click', () => { closeModal(); openConnectModal(); });
-    $('#acIg').addEventListener('click', () => { closeModal(); toast('Facebook পেজ কানেক্ট করলেই Instagram-o asbe.'); });
-    $('#acWa').addEventListener('click', () => { closeModal(); switchView('billing'); });
+    $('#acIg').addEventListener('click', () => { closeModal(); toast(igInfo.connected ? ('Instagram @' + igInfo.username + ' connected — page-er sathei asche.') : 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe.'); });
+    $('#acWa').addEventListener('click', () => { closeModal(); openWhatsAppModal(); });
     $('#acWeb').addEventListener('click', () => { closeModal(); switchView('websitechat'); });
   }
+  function openWhatsAppModal() {
+    if (waInfo.configured) { toast('WhatsApp Business connected।', 'ok'); return; }
+    openModal('🟢 WhatsApp connect', `
+      <p class="muted">WhatsApp connect korte WhatsApp Business number lage — ekhono setup kora hoy ni, tai ekhane kono fake "connect" button nei।</p>
+      <ol class="small">
+        <li><strong>WABA banan:</strong> <a href="https://business.facebook.com" target="_blank">business.facebook.com</a>-e WhatsApp Business Account (WABA) banan।</li>
+        <li><strong>Number jog korun:</strong> ekta phone number WABA-te jog korun ar Meta-r approval nin।</li>
+        <li><strong>WhatsApp product:</strong> Meta app-e (developers.facebook.com) <strong>WhatsApp</strong> product jog korun।</li>
+        <li><strong>Webhook:</strong> WhatsApp settings-e Callback URL: <code>${esc(location.origin)}/webhook/whatsapp</code> — Verify token Render env var-e।</li>
+        <li><strong>Render env var:</strong> <code>WHATSAPP_TOKEN</code> (permanent access token), <code>WHATSAPP_PHONE_NUMBER_ID</code> — tarpor redeploy।</li>
+      </ol>
+      <p class="small muted">Meta WhatsApp message-e alada charge kore (per-conversation) — tai WhatsApp-er khoroch Billing-e alada dekhano hobe। Puro guide: <code>META_SETUP.md</code>।</p>
+      <div class="btn-row"><button class="btn" id="waOk">ঠিক আছে</button></div>`);
+    $('#waOk').addEventListener('click', closeModal);
+  }
   function openConnectModal() {
-    if (connected) { toast('Page-ta agei connect kora ache (demo).'); return; }
+    if (connected) { toast(fbReal ? 'Page-ta agei real connect kora ache.' : 'Page-ta agei connect kora ache (demo).'); return; }
     openModal('🔗 Facebook পেজ কানেক্ট করুন', `
       <p class="muted">Official Meta API diye connect hoy — Facebook password kokhono chawa hoy na, store-o kora hoy na.</p>
       <ol class="small">
@@ -4587,11 +4718,17 @@ async function renderChannels() {
         <li>Page-ta beche nin — Instagram-o sathe asbe.</li>
         <li>Permission din — sudhu message porar ar uttor deoar jonno.</li>
       </ol>
+      ${metaOk ? `<div class="btn-row"><button class="btn" id="chRealConnect">Facebook diye connect korun</button></div>` :
+        `<p class="small muted">⚠️ Asol connect-er jonno Meta app setup korte hobe — ekhono setup kora hoy ni। <a href="#" id="chMetaGuideLink">Setup guide dekhun</a></p>`}
       <label>Facebook page link (optional)</label>
       <input id="chPageUrl" placeholder="https://www.facebook.com/apnar-page">
       <div class="btn-row"><button class="btn" id="chDemoConnect">Demo hisebe connect korun</button>
       <button class="btn btn-outline" id="chCancel">Pore korbo</button></div>`);
     $('#chCancel').addEventListener('click', closeModal);
+    const _rc = $('#chRealConnect');
+    if (_rc) _rc.addEventListener('click', () => { location.href = '/auth/facebook'; });
+    const _mgl = $('#chMetaGuideLink');
+    if (_mgl) _mgl.addEventListener('click', (e) => { e.preventDefault(); closeModal(); openMetaGuideModal(); });
     $('#chDemoConnect').addEventListener('click', async () => {
       const patch = { connect_messenger: '1', ch_connected_at: new Date().toISOString() };
       const url = $('#chPageUrl').value.trim();
@@ -4616,6 +4753,12 @@ async function renderChannels() {
     openModal('🔌 ডিসকানেক্ট করুন', '<p class="muted">Facebook page disconnect korle AI ar ei page-er message-er uttor dibe na। Chat history theke jabe।</p><div class="btn-row"><button class="btn btn-danger" id="chDiscYes">ডিসকানেক্ট করুন</button><button class="btn btn-outline" id="chDiscNo">Cancel</button></div>');
     $('#chDiscNo').addEventListener('click', closeModal);
     $('#chDiscYes').addEventListener('click', async () => {
+      if (fbReal) {
+        const r = await api('/api/channels/facebook/disconnect', { method: 'POST' });
+        if (r === null) return;
+        closeModal(); toast('Facebook page disconnect kora hoyeche.', 'ok'); renderChannels();
+        return;
+      }
       const r = await api('/api/settings', { method: 'PATCH', body: { connect_messenger: '0', ch_last_logout: new Date().toISOString() } });
       if (r === null) return;
       closeModal(); toast('Page disconnect kora hoyeche.', 'ok'); renderChannels();

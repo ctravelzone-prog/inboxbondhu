@@ -97,6 +97,10 @@ const outbox = () => {
   // "Ar kono product nei?" (30 Nov 11:56 PM) — age clarify-defer-e jeto
   // ("টিমের কাছে কনফার্ম করে..."), ekhon sob product-er carousel ashar kotha.
   console.log('webhook statuses:', await sendWebhook('apnader ar kono product nei?'));
+  // Burst batching (audit P1-16): test mode-e 1.2s window — ditiyo webhook
+  // 1.5s pore pathale alada reply pabe; nahole duita ek burst-e dhuke
+  // ek reply hoye jeto ar suggesst check-ta fail korto।
+  await sleep(1500);
   // Webhook route 200 age pathay, handler pore chole — sesh webhook-er
   // send-gulo (text + carousel + followUp) log-e aste ektu somoy lage,
   // tai 3s noy, 6s opekkha (nahole outbox pore 3 ta check-e fail dekhay,
@@ -112,6 +116,18 @@ const outbox = () => {
   const templates = bodies.filter(b => b.message && b.message.attachment && b.message.attachment.type === 'template');
   const images = bodies.filter(b => b.message && b.message.attachment && b.message.attachment.type === 'image');
   const generic = templates.filter(t => t.message.attachment.payload.template_type === 'generic');
+  // Coalescing (1:18 AM fix): ek reply-e ekta message — choto intro text
+  // (jemon "Amader sob product dekhun") ar alada text hisebe jay na,
+  // carousel-er subtitle-e dhuke jay. Tai intro check-gulo send-order-e
+  // text + carousel subtitle duita miliye dekhte hobe।
+  const ordered = [];
+  for (const b of bodies) {
+    if (b.message && b.message.text) ordered.push(b.message.text);
+    else if (b.message && b.message.attachment && b.message.attachment.type === 'template'
+      && b.message.attachment.payload && b.message.attachment.payload.template_type === 'generic') {
+      (b.message.attachment.payload.elements || []).forEach(el => { if (el.subtitle) ordered.push(el.subtitle); });
+    }
+  }
   check('carousel: generic template with 6 elements', generic.some(t => (t.message.attachment.payload.elements || []).length === 6));
   check('carousel first card is Red Handloom', generic.some(t => JSON.stringify(t.message.attachment.payload.elements[0] || {}).includes('Red Handloom')));
   check('color question asked', texts.some(t => /lal, sada/.test(t)));
@@ -132,12 +148,65 @@ const outbox = () => {
   check('postback tap: single Light Olive card sent', generic.some(t => (t.message.attachment.payload.elements || []).length === 1 && JSON.stringify(t.message.attachment.payload.elements[0] || {}).includes('Light Olive')));
   check('postback tap: order-hold reply text sent', texts.some(t => /Light Olive.*অর্ডারে রাখছি/.test(t)));
   check('"ar kono product nei?" -> full catalog carousel (7 elements)', generic.some(t => (t.message.attachment.payload.elements || []).length === 7));
-  check('"ar kono product nei?" -> "Amader sob product dekhun"', texts.some(t => /Amader sob product dekhun/.test(t)));
-  const listIdx = texts.findIndex(t => /Amader sob product dekhun/.test(t));
-  check('"ar kono product nei?" does NOT defer to team', listIdx >= 0 && !texts.slice(listIdx).some(t => /টিমের কাছে কনফার্ম/.test(t)));
-  check('"suggesst korte paren?" -> "Apnar jonno ei option-gulo dekhun"', texts.some(t => /Apnar jonno ei option-gulo dekhun/.test(t)));
-  const suggIdx = texts.findIndex(t => /Apnar jonno ei option-gulo dekhun/.test(t));
-  check('"suggesst korte paren?" does NOT echo-clarify or defer to team', suggIdx >= 0 && !texts.slice(suggIdx).some(t => /আপনি কি জানতে চাইছেন|টিমের কাছে কনফার্ম/.test(t)));
+  check('"ar kono product nei?" -> "Amader sob product dekhun"', ordered.some(t => /Amader sob product dekhun/.test(t)));
+  const listIdx = ordered.findIndex(t => /Amader sob product dekhun/.test(t));
+  check('"ar kono product nei?" does NOT defer to team', listIdx >= 0 && !ordered.slice(listIdx).some(t => /টিমের কাছে কনফার্ম/.test(t)));
+  check('"suggesst korte paren?" -> "Apnar jonno ei option-gulo dekhun"', ordered.some(t => /Apnar jonno ei option-gulo dekhun/.test(t)));
+  const suggIdx = ordered.findIndex(t => /Apnar jonno ei option-gulo dekhun/.test(t));
+  check('"suggesst korte paren?" does NOT echo-clarify or defer to team', suggIdx >= 0 && !ordered.slice(suggIdx).some(t => /আপনি কি জানতে চাইছেন|টিমের কাছে কনফার্ম/.test(t)));
+
+  // ---------- Outbox / cooldown acceptance (Siam-er #1 bar, 1:37 AM) ----------
+  // "kajgulo jeno sob thikthak hoy, amar reply jeno konovabe na atkay" —
+  // fail → queue, cooldown-e hard stop, retry-te delivered, kokhono drop noy।
+  const authed = (path, opts = {}) => fetch(BASE + path, { ...opts, headers: { ...(opts.headers || {}), 'Content-Type': 'application/json', 'x-demo-token': login0.token } });
+  const outboxStatus = async () => (await (await authed('/api/outbox/status')).json());
+  const graphSends = () => outbox().filter(e => String(e.url || '').includes('/me/messages')).length;
+  const st0 = await outboxStatus();
+  check('outbox: baseline coolingDown false + queue empty', st0.coolingDown === false && st0.queued === 0, JSON.stringify(st0));
+  const sends0 = graphSends();
+  const sent0 = st0.sent;
+  // (a) fail-sends ON: greeting reply-r prothom send-e 1893063 → queue +
+  // cooldown. Ektai Graph attempt hobe (prothom item); cooldown-er por
+  // ar attempt noy।
+  await authed('/api/test/fail-sends', { method: 'POST', body: JSON.stringify({ fail: true }) });
+  console.log('webhook statuses:', await sendWebhook('hi'));
+  await sleep(2500);
+  const st1 = await outboxStatus();
+  check('outbox: failed send queued (never dropped)', st1.queued >= 1, JSON.stringify(st1));
+  check('outbox: 1893063 puts app in cooldown', st1.coolingDown === true, JSON.stringify(st1));
+  const sends1 = graphSends();
+  check('outbox: exactly 1 Graph attempt for the failed reply (no hammering)', sends1 - sends0 === 1, `sends0=${sends0} sends1=${sends1}`);
+  // (b) cooldown cholakalin ditiyo message: kono Graph attempt-i hobe na —
+  // reply shudhu queue-e jabe।
+  console.log('webhook statuses:', await sendWebhook('hello'));
+  await sleep(2500);
+  const st2 = await outboxStatus();
+  check('outbox: 2nd message queued during cooldown', st2.queued >= 2, JSON.stringify(st2));
+  check('outbox: NO Graph attempt during cooldown (hard stop)', graphSends() === sends1, `sends=${graphSends()} sends1=${sends1}`);
+  // (c) fail-sends OFF + force process: queued reply gulo delivered hobe,
+  // cooldown khulbe।
+  await authed('/api/test/fail-sends', { method: 'POST', body: JSON.stringify({ fail: false }) });
+  const proc = await (await authed('/api/test/outbox-process', { method: 'POST', body: JSON.stringify({ clearCooldown: true }) })).json();
+  const st3 = await outboxStatus();
+  check('outbox: queued rows delivered on retry', st3.queued === 0 && st3.sent >= sent0 + 2, JSON.stringify({ st3, proc }));
+  check('outbox: cooldown cleared after successful retry', st3.coolingDown === false, JSON.stringify(st3));
+  check('outbox: retry actually sent via Graph', graphSends() > sends1, `sends=${graphSends()} sends1=${sends1}`);
+
+  // ---------- Disconnect hold (LAST — page disconnect kore dei) ----------
+  // Connection na thakle dashboard-e boro warning (connected:false) +
+  // inbound message hariye jabe na — inbox-e thakbe, AI reply outbox-e
+  // queue-e jabe (re-connect hole outbox processor nije pathabe)।
+  const disc = await (await authed('/api/channels/facebook/disconnect', { method: 'POST', body: JSON.stringify({}) })).json();
+  const stD = await outboxStatus();
+  check('disconnect: dashboard reports not connected', disc.ok === true && stD.connected === false, JSON.stringify({ disc, stD }));
+  const qBefore = stD.queued;
+  console.log('webhook statuses:', await sendWebhook('hi'));
+  await sleep(3000);
+  const stH = await outboxStatus();
+  check('disconnect: inbound reply held in queue (not lost)', stH.queued >= qBefore + 1, JSON.stringify(stH));
+  const convs = await (await authed('/api/conversations')).json();
+  const mine = (Array.isArray(convs) ? convs : []).find(c => c.customer && String(c.customer.external_id || '') === PSID);
+  check('disconnect: inbound message visible in inbox (unread)', !!mine && mine.unread > 0 && /hi/.test(String(mine.last_message || '')), JSON.stringify(mine && { unread: mine.unread, last: mine.last_message }));
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
   process.exit(fail ? 1 : 0);

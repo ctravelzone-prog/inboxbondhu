@@ -162,7 +162,7 @@ const VIEW_TITLES = {
   websitechat: 'Website Chat', aiagent: 'Agent Desk', delivery: 'Delivery',
   posts: 'Posts', channels: 'Channels', business: 'Business Details',
   billing: 'Billing', team: 'Team', videoguide: 'Video Guide',
-  help: 'Help', feedback: 'Feedback', device: 'This device',
+  help: 'Help', feedback: 'Feedback', device: 'This device', outbox: 'Outbox',
 };
 
 /* ================= Toast & modal ================= */
@@ -301,7 +301,7 @@ const VIEW_RENDERERS = {
   aiagent: renderAiAgent, delivery: renderDelivery, posts: renderPosts,
   channels: renderChannels, business: renderBusinessDetails, billing: renderBilling,
   team: renderTeam, videoguide: renderVideoGuide, help: renderHelp,
-  feedback: renderFeedback, device: renderDevice,
+  feedback: renderFeedback, device: renderDevice, outbox: renderOutbox,
 };
 function switchView(view) {
   state.view = view;
@@ -312,6 +312,7 @@ function switchView(view) {
   const fn = VIEW_RENDERERS[view];
   if (fn) fn();
   updateNotifBadge();
+  updateAlertBanner();
 }
 // Notifications sidebar badge — attention (unread) item thakle count dekhay
 async function updateNotifBadge() {
@@ -1971,6 +1972,7 @@ function openOrderForm(existing) {
       address: $('#ofAddress').value.trim(), product_id: Number($('#ofProduct').value),
       quantity: Number($('#ofQty').value) || 1, status: $('#ofStatus').value,
       coupon_code: $('#ofCoupon').value.trim(), note: $('#ofNote').value.trim(),
+      source: 'team',
     };
     let data;
     if (existing) data = await api('/api/orders/' + o.id, { method: 'PATCH', body });
@@ -2597,6 +2599,14 @@ async function drawProdTab(tab, live, deleted) {
   // ---- Sync: kotha theke product ashe (upload/template/export/history) ----
   if (tab === 'sync') {
     box.innerHTML = `<div class="card"><h3>🔄 Sync</h3>
+      <div class="card" style="background:var(--surface-muted);margin-bottom:14px">
+        <h4>🌐 Website Sync — website-er product catalogue-e ano</h4>
+        <p class="muted small">Website-er URL dile Shopify / WooCommerce / CSV-JSON feed theke product sync hobe (source 'website') — AI tokhon oi product-o dekhate/bikri korte parbe। Site-e ja ache sudhu tai asbe, kokhono banano product noy।</p>
+        <div class="form-grid"><div><label>Website / Feed URL</label><input id="webSyncUrl" placeholder="https://apnar-website.com"></div>
+        <div><label>Type</label><select id="webSyncKind"><option value="auto">Auto (Shopify → WooCommerce → feed)</option><option value="feed">CSV/JSON feed URL</option><option value="shopify">Shopify</option><option value="woocommerce">WooCommerce</option></select></div></div>
+        <div class="btn-row"><button class="btn" id="webSyncBtn">🔄 Website sync korun</button><button class="btn btn-outline" id="pageSyncBtn">📘 Page-er post theke product anun</button></div>
+        <p class="small muted" id="webSyncStatus">Load hocche…</p>
+      </div>
       <p class="muted small">Where the products come from · ${esc((state.brand && state.brand.brandName) || 'AI Inbox Flow')}, last sync: never</p>
       <p class="muted">The catalog is read from here on every sync. A sync always shows a preview first; nothing changes until you approve it.</p>
       <label>Source</label>
@@ -2692,6 +2702,32 @@ async function drawProdTab(tab, live, deleted) {
         toast(ok + ' ta product catalogue-e jog hoyeche.', 'ok');
         state.products = []; state.deletedProducts = []; await loadProducts(); renderProducts();
       });
+    });
+    // Website + Page product sync (uporer card)
+    const webStatus = $('#webSyncStatus');
+    const loadSyncStatus = async () => {
+      const s = await api('/api/settings', { quiet: true });
+      if (!s || !webStatus) return;
+      const w = s.website_last_sync || '', p = s.page_last_sync || '';
+      webStatus.textContent = (w ? 'Website last sync: ' + w : 'Website sync: ekhono hoy ni.') + (p ? ' · Page products last sync: ' + p : '');
+      const u = $('#webSyncUrl'); if (u && s.website_feed_url) u.value = s.website_feed_url;
+    };
+    loadSyncStatus();
+    $('#webSyncBtn').addEventListener('click', async () => {
+      const url = $('#webSyncUrl').value.trim();
+      if (!/^https?:\/\//i.test(url)) { toast('Website / feed-er URL dite hobe.', 'err'); return; }
+      webStatus.textContent = 'Sync cholche…';
+      const out = await api('/api/products/sync-website', { method: 'POST', body: { url, kind: $('#webSyncKind').value } });
+      if (out && out.ok) toast(out.synced + ' ta product website theke sync holo (' + out.kind + ').', 'ok');
+      else toast('Sync hoy ni — ' + ((out && out.error) || 'unknown'), 'err');
+      await loadSyncStatus(); renderProducts();
+    });
+    $('#pageSyncBtn').addEventListener('click', async () => {
+      webStatus.textContent = 'Page-er post porchi…';
+      const out = await api('/api/products/sync-page', { method: 'POST', body: {} });
+      if (out && out.ok) toast(out.synced + ' ta product page-er post theke sync holo.', 'ok');
+      else toast('Sync hoy ni — ' + ((out && out.error) || 'unknown'), 'err');
+      await loadSyncStatus(); renderProducts();
     });
     return;
   }
@@ -3661,6 +3697,9 @@ function initShellExtras() {
   }
   // Notifications sidebar badge
   updateNotifBadge();
+  // Outbox/cooldown alert (sob page-e) — proti 60s-e refresh
+  updateAlertBanner();
+  setInterval(updateAlertBanner, 60 * 1000);
   // Agent pill (bottom-right, lime)
   const pill = $('#agentPill');
   if (pill) {
@@ -3778,6 +3817,57 @@ async function renderOverview() {
 }
 
 /* ================= NOTIFICATIONS ================= */
+/* ================= Outbox (Meta restriction resilience) ================= */
+// Dashboard-e boro alert (sob page-e): cooldown / page connect nei / queue-e atke ache.
+async function updateAlertBanner() {
+  const slot = $('#alertBannerSlot');
+  if (!slot) return;
+  const st = await api('/api/outbox/status', { quiet: true });
+  if (!st) { slot.innerHTML = ''; return; }
+  let html = '';
+  if (st.coolingDown) {
+    html += `<div class="banner banner-red">⛔ <strong>Meta temporarily restricted sending</strong> — reply gulo queue-e jomche, nije thekei pathano hobe। Outbox-e dekhte paren।</div>`;
+  } else if (!st.connected) {
+    html += `<div class="banner banner-amber">⚠️ <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>`;
+  } else if ((st.queued || 0) > 0) {
+    html += `<div class="banner banner-amber">📤 <strong>${st.queued} ta reply queue-e ache</strong> — Outbox-e dekhte paren।</div>`;
+  }
+  slot.innerHTML = html;
+  const badge = $('#navOutboxBadge');
+  if (badge) {
+    const n = (st.queued || 0) + (st.dead || 0);
+    badge.hidden = n === 0;
+    badge.textContent = String(n);
+  }
+}
+async function renderOutbox() {
+  const view = $('#view');
+  const st = await api('/api/outbox/status', { quiet: true }) || {};
+  const rows = asList(await api('/api/outbox', { quiet: true }));
+  const kindLabel = (k) => ({ text: 'Text', card: 'Product card', carousel: 'Carousel', bill: 'Bill', rating: 'Rating' }[k] || k);
+  view.innerHTML = `<div class="card"><h3>📤 Outbox — pathano hoyni emon reply</h3>
+    <p class="muted small">Meta restriction (1893063) ba page connect na thakle reply ekhane jome — haray na। Cooldown sesh hole / re-connect hole nije thekei pathano hoy। Backoff: 1h → 4h → 12h → 12h (ghonta hisebe, minute noy — bar bar chesta korle Meta-r ban bare); 24h par hole 'dead' — tokhon Retry chapte hoy।</p>
+    ${st.coolingDown ? `<div class="banner banner-red">⛔ <strong>Meta temporarily restricted sending</strong> — ${esc(st.cooldownReason || '')} Reply gulo queue-e jomche, nije thekei pathano hobe। <span class="muted">Cooldown sesh: ${esc(st.cooldownUntil || '')}</span></div>` : ''}
+    ${!st.connected ? `<div class="banner banner-amber">⚠️ <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>` : ''}
+    <p><span class="badge">Queued: ${st.queued || 0}</span> <span class="badge">Sent: ${st.sent || 0}</span> <span class="badge">Dead: ${st.dead || 0}</span></p>
+    <div class="btn-row"><button class="btn btn-sm" id="obProcessBtn">🔄 Ekhon-i retry korun</button></div>
+    ${rows.length === 0 ? '<p class="muted">Outbox khali — sob reply pathano hoyeche।</p>' : `<table class="table"><thead><tr><th>#</th><th>Kind</th><th>Status</th><th>Try</th><th>Error</th><th>Time</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${r.id}</td><td>${kindLabel(r.kind)}</td><td><span class="badge">${esc(r.status)}</span></td><td>${r.attempts || 0}</td><td class="small muted">${esc((r.last_error || '').slice(0, 80))}</td><td class="small muted">${esc(r.created_at || '')}</td><td>${r.status !== 'sent' ? `<button class="btn btn-sm" data-retry="${r.id}">Retry</button>` : ''}</td></tr>`).join('')}
+    </tbody></table>`}
+  </div>`;
+  const pb = $('#obProcessBtn');
+  if (pb) pb.addEventListener('click', async () => {
+    const out = await api('/api/outbox/process', { method: 'POST', body: {} });
+    toast(out ? `Outbox process holo — sent ${out.sent || 0}, failed ${out.failed || 0}.` : 'Process kora jay ni.', out && out.sent ? 'ok' : undefined);
+    renderOutbox();
+  });
+  view.querySelectorAll('[data-retry]').forEach(b => b.addEventListener('click', async () => {
+    await api('/api/outbox/' + b.dataset.retry + '/retry', { method: 'POST', body: {} });
+    toast('Retry queue-e dilam.', 'ok');
+    renderOutbox();
+  }));
+}
+
 async function renderNotifications() {
   const view = $('#view');
   const data = await api('/api/notifications', { quiet: true });

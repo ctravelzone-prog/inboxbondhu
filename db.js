@@ -39,7 +39,7 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS order_drafts (
     conversation_id INTEGER PRIMARY KEY, product_id INTEGER, customer_name TEXT DEFAULT '',
     address TEXT DEFAULT '', phone TEXT DEFAULT '', size TEXT DEFAULT '', stage TEXT DEFAULT 'awaiting-details',
-    created_at TEXT DEFAULT (datetime('now','localtime')));
+    coupon_code TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now','localtime')));
   -- Reviews: order confirm-er por "Rate us" (1-5 star + comment) ekhane jome.
   -- Page review: public page-e (landing / product page) dekhano hoy.
   CREATE TABLE IF NOT EXISTS reviews (
@@ -102,6 +102,28 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, source TEXT, action TEXT, detail TEXT,
     created_at TEXT DEFAULT (datetime('now','localtime')));
+  -- Outbox queue (Meta restriction resilience): Messenger-e pathanor moto
+  -- prottek message ekhane thake — send fail hole (1893063 restriction,
+  -- connection nei, network down) kokhono harabe na; backoff-e retry hobe.
+  -- status: queued | sent | dead (24h par ba 4 bar fail — owner retry korte parbe).
+  CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_id TEXT DEFAULT '', page_id TEXT DEFAULT '',
+    kind TEXT DEFAULT 'text', payload TEXT DEFAULT '', conversation_id INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0, next_try_at TEXT DEFAULT '',
+    last_error TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now','localtime')),
+    sent_at TEXT DEFAULT '');
+  -- Webhook message-id dedupe (audit P1-2): Meta 20s-er vitore 200 na pele
+  -- eki message abar pathay (cold start-e hoy) — eki mid dubar process
+  -- korle duplicate reply / duplicate order hobe। Age dekha mid hole skip।
+  CREATE TABLE IF NOT EXISTS processed_mids (
+    mid TEXT PRIMARY KEY, conversation_id INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  -- Comment replies (dedupe): ek comment-e ekbar-i reply — page comment-er
+  -- webhook dubar eleo abar reply jabe na.
+  CREATE TABLE IF NOT EXISTS comment_replies (
+    comment_id TEXT PRIMARY KEY, post_id TEXT DEFAULT '', commenter_id TEXT DEFAULT '',
+    commenter_name TEXT DEFAULT '', text TEXT DEFAULT '', reply_text TEXT DEFAULT '',
+    replied_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, text TEXT, screenshots TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now','localtime')));
@@ -151,12 +173,25 @@ function initDb() {
   try { db.exec(`ALTER TABLE orders ADD COLUMN short_code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").
   try { db.exec(`ALTER TABLE products ADD COLUMN code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Products: phash — product chobi-r 8x8 average-hash (photoHash.js);
+  // Messenger-e chobi ele screenshot/forward miliye product chena jay.
+  try { db.exec(`ALTER TABLE products ADD COLUMN phash TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: source — 'demo' (seed/website) na 'catalog' (Facebook page catalog sync).
   try { db.exec(`ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'demo'`); } catch (e) { /* already exists */ }
   // Messages: product_id (product-card message kon product-er, render-er jonno).
   try { db.exec(`ALTER TABLE messages ADD COLUMN product_id INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
   // Reviews: is_page_review flag (purono DB-teo jeno thake).
   try { db.exec(`ALTER TABLE reviews ADD COLUMN is_page_review INTEGER DEFAULT 1`); } catch (e) { /* already exists */ }
+  // Order drafts: coupon_code (chat-e coupon bolle draft-e boshe, confirm-e apply hoy).
+  try { db.exec(`ALTER TABLE order_drafts ADD COLUMN coupon_code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Orders: status_changed_at (scheduler: delivery-r 1 din por review request) +
+  // review_requested (ekbar-i pathano hobe).
+  try { db.exec(`ALTER TABLE orders ADD COLUMN status_changed_at TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  try { db.exec(`ALTER TABLE orders ADD COLUMN review_requested INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
+  // Comments: comment_id (dashboard theke asol Facebook comment-e reply dite lage).
+  try { db.exec(`ALTER TABLE comments ADD COLUMN comment_id TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Customers: do_not_contact (follow-up/broadcast-e somman korte hobe).
+  try { db.exec(`ALTER TABLE customers ADD COLUMN do_not_contact INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
   // Notun setting-er default (purono DB-teo jeno thake — seed sudhu khali DB-te chole).
   db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)')
     .run('delivery_free_threshold', '2000');

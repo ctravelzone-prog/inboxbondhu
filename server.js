@@ -9,6 +9,8 @@ const config = require('./config');
 const { initDb, makeShortCode } = require('./db');
 const ai = require('./ai');
 const billImage = require('./billImage');
+const brain = require('./ai-brain');
+const photoHash = require('./photoHash');
 
 const db = initDb();
 const app = express();
@@ -19,6 +21,23 @@ app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // ---------- helpers ----------
 const tokens = new Map(); // token -> user
+// Password hashing (audit P1-14): scrypt — plaintext store noy. Purono
+// demo account-er plaintext password prothom successful login-e hash hoye jabe।
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+function verifyPassword(pw, stored) {
+  if (!stored) return false;
+  if (!String(stored).startsWith('scrypt$')) return String(pw) === String(stored); // purono plaintext — login-e upgrade hobe
+  const parts = String(stored).split('$');
+  if (parts.length !== 3) return false;
+  try {
+    const h = crypto.scryptSync(String(pw), parts[1], 64).toString('hex');
+    return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(parts[2]));
+  } catch (_) { return false; }
+}
 function nowLocal() {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
@@ -92,21 +111,28 @@ app.get('/api/config', (req, res) => {
 });
 app.post('/api/login', (req, res) => {
   const { email, password } = req.body || {};
-  const user = db.prepare('SELECT * FROM users WHERE email=? AND password=?').get(email, password);
-  if (!user) return res.status(401).json({ error: 'Email ba password vul.' });
+  const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (!user || !verifyPassword(password, user.password)) return res.status(401).json({ error: 'Email ba password vul.' });
+  if (!String(user.password).startsWith('scrypt$')) {
+    db.prepare('UPDATE users SET password=? WHERE id=?').run(hashPassword(password), user.id); // plaintext → hash-e upgrade
+  }
   const token = crypto.randomBytes(16).toString('hex');
   tokens.set(token, { id: user.id, name: user.name, email: user.email, role: user.role });
   res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
 });
-// Signup (public, 3-step flow): account + optional first product + first AI rule
+// Signup (public, 3-step flow): account + optional first product + first AI rule.
+// Single-tenant demo shop — prothom owner chara ar keu nijer theke owner
+// account khulte parbe na (audit P1-14: age je keu self-register kore owner hoto)।
 app.post('/api/signup', (req, res) => {
   const { name, business, email, mobile, password, page, product, price, rule } = req.body || {};
   if (!name || !business || !email || !password) return res.status(400).json({ error: 'Naam, business-er naam, email ar password dite hobe.' });
   if (String(password).length < 6) return res.status(400).json({ error: 'Password kompokkhe 6 okkhor hote hobe.' });
+  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+  if (userCount > 0) return res.status(403).json({ error: 'Ei shop-e agei ekta owner account ache — notun account khulte owner-ke bolun.' });
   if (mobile && !/^01[3-9]\d{8}$/.test(mobile)) return res.status(400).json({ error: 'Mobile number-ta 11 digit hote hobe (01XXXXXXXXX).' });
   const exists = db.prepare('SELECT * FROM users WHERE email=?').get(email);
   if (exists) return res.status(400).json({ error: 'Ei email-e agei account ache — login korun.' });
-  const r = db.prepare('INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)').run(name, email, password, 'owner');
+  const r = db.prepare('INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)').run(name, email, hashPassword(password), 'owner');
   const userId = Number(r.lastInsertRowid);
   // Business info save (demo shop — single tenant)
   const upsert = db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
@@ -292,7 +318,7 @@ const FB_VERSION = process.env.FACEBOOK_API_VERSION || 'v21.0';
 const FB_APP_ID = process.env.FACEBOOK_APP_ID || '';
 const FB_APP_SECRET = process.env.FACEBOOK_APP_SECRET || '';
 const FB_VERIFY_TOKEN = process.env.FACEBOOK_VERIFY_TOKEN || '';
-const FB_SCOPES = ['pages_messaging', 'pages_read_engagement', 'pages_manage_metadata', 'pages_show_list', 'business_management'];
+const FB_SCOPES = ['pages_messaging', 'pages_read_engagement', 'pages_read_user_content', 'pages_manage_engagement', 'pages_manage_metadata', 'pages_show_list', 'business_management'];
 const WA_TOKEN = process.env.WHATSAPP_TOKEN || '';
 const WA_PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
 const WA_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || FB_VERIFY_TOKEN;
@@ -309,10 +335,21 @@ async function graphFetch(url, opts = {}) {
     // Test mode-e outbox-ta file-eo lekho, jate bahir theke verify kora jay
     // (production-e IB_TEST_MODE kokhono set hoy na).
     try { fs.appendFileSync('/tmp/ib-outbox.log', JSON.stringify({ url, method: opts.method || 'GET', body: opts.body || null }) + '\n'); } catch (_) {}
+    // Test seam (shudhu test mode): fail-sends on thakle Messenger send-e
+    // Meta 1893063 restriction-er moto error fire — queue/cooldown test-er jonno.
+    if (global.__ibFailSends && String(url).includes('/me/messages')) {
+      return { ok: false, status: 400, json: async () => ({ error: { code: 10, error_subcode: 1893063, message: 'You are temporarily restricted from sending messages.' } }) };
+    }
     // Test fixture: OAuth token exchange + page list (asol Meta login chara
     // callback flow-ta end-to-end test korar jonno).
     if (String(url).includes('/oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'TEST_USER_TOKEN', token_type: 'bearer' }) };
     if (String(url).includes('/me/accounts')) return { ok: true, json: async () => ({ data: [{ id: '111222333', name: 'Test Shop Page', access_token: 'TEST_PAGE_TOKEN', instagram_business_account: { id: '444555666', username: 'testshop' } }] }) };
+    // Test fixture: page posts (sync-page) — 1 ta daam-soho product post,
+    // 1 ta sadharon post (daam nei — product hobe na).
+    if (String(url).includes('/posts?')) return { ok: true, json: async () => ({ data: [
+      { id: 'post_1', message: 'Red Handloom Panjabi\nPremium handloom — daam ৳1873', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/red.jpg' } }, url: 'https://www.facebook.com/post_1' }] }, created_time: '2026-11-30T10:00:00+0000' },
+      { id: 'post_2', message: 'Shuvo sokal bondhura! Ajker offer dekhe nin.', created_time: '2026-11-30T09:00:00+0000' },
+    ] }) };
     return { ok: true, json: async () => ({ ok: true }) };
   }
   try {
@@ -332,22 +369,205 @@ function verifySignature(req, secret) {
   const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody).digest('hex');
   try { return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected)); } catch (_) { return false; }
 }
+// ================================================================
+// OUTBOX QUEUE + META COOLDOWN (restriction resilience — 1:09 AM)
+// Meta 1893063 = temporary Page messaging restriction (spam/velocity
+// filter). Eta Meta-side, kono button/API diye tola jay na, ~24h-e nije
+// theke uthe; restriction cholakalin prottek failed send ban-ta aro baray.
+// Siam-er kotha thik: Meta ei system-ta block kore na — onno boro
+// platform-rao eki system chalay, oder block hoy na. Amader block hoyeche
+// amader bebohar-er jonno: notun dev-mode app + notun 0-follower page +
+// ek sondhay burst test traffic
+// (ek second-e 6 ta call, ekoi message bar bar, admin nijer page-e nije,
+// vul page-e 3 ta message, restriction cholakalin-o send). Tai fix-ta
+// bebohar bodlano: (1) ek reply-e jekhane somvob EKTA message (text+card
+// miliye), (2) send-er majhe 1s gap — manush-er moto, (3) prottek Messenger
+// send age direct chesta; fail hole message outbox-e queue hoy — kokhono
+// harabe na — backoff-e (1h, 4h, 12h, 12h — ghonta hisebe, minute noy)
+// auto retry, 24h par hole 'dead' (owner retry korte parbe, chupchap
+// muchbe na). (4) Prothom 1893063-e cooldown — tarpor ar kono outbound
+// attempt noy, sob queue-e jome (pura app hard stop, ek conversation noy).
+// Cooldown 1h por processor ekta probe send kore: success hole cooldown
+// khule, abar 1893063 hole aro 1h bare.
+// ================================================================
+const OUTBOX_BACKOFF_MIN = [60, 240, 720, 720];
+const COOLDOWN_MIN = 60;
+const OUTBOX_MAX_AGE_H = 24;
+function setSettingRaw(key, value) { db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value)); }
+function getCooldownUntil() { const v = getSetting('meta_cooldown_until'); const t = v ? new Date(v).getTime() : 0; return Number.isFinite(t) ? t : 0; }
+function isCoolingDown() { return getCooldownUntil() > Date.now(); }
+function setCooldown(min, reason) {
+  const until = new Date(Date.now() + min * 60 * 1000).toISOString();
+  setSettingRaw('meta_cooldown_until', until);
+  setSettingRaw('meta_cooldown_reason', reason || 'Meta temporary messaging restriction (1893063)');
+  console.log('[cooldown] Meta restriction — outbound bondho,', min, 'min por probe hobe. Reason:', reason);
+}
+function clearCooldown() { db.prepare("DELETE FROM settings WHERE key IN ('meta_cooldown_until','meta_cooldown_reason')").run(); console.log('[cooldown] khule geche — send abar cholche.'); }
+function isRestrictionError(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.code === 10 && e.error_subcode === 1893063) return true;
+  return /temporarily restricted/i.test(String(e.message || ''));
+}
+function enqueueOutbox({ recipientId, pageId, body, kind, conversationId }) {
+  const now = new Date().toISOString();
+  const r = db.prepare(`INSERT INTO outbox (recipient_id,page_id,kind,payload,conversation_id,status,attempts,next_try_at,created_at)
+    VALUES (?,?,?,?,?,'queued',0,?,?)`).run(recipientId, pageId, kind, JSON.stringify(body), conversationId || 0, now, now);
+  return Number(r.lastInsertRowid);
+}
+function outboxCounts() {
+  const q = db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status='queued'").get().n;
+  const s = db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status='sent'").get().n;
+  const d = db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status='dead'").get().n;
+  return { queued: q, sent: s, dead: d };
+}
+// Queue processor: due row gulo pathao (700ms gap, max 10/run). Cooldown
+// thakle kichu pathabe na (force test-only). Cooldown sesh hole prothom
+// send-i probe — success hole cooldown khule, 1893063 hole abar 1h.
+async function processOutbox(opts = {}) {
+  if (isCoolingDown() && !opts.force) return { skipped: 'cooldown' };
+  const now = new Date().toISOString();
+  const rows = db.prepare(`SELECT * FROM outbox WHERE status='queued' AND (next_try_at<=? OR ?)
+    ORDER BY id LIMIT 10`).all(now, opts.force ? 1 : 0);
+  let sent = 0, failed = 0;
+  for (const row of rows) {
+    const page = db.prepare('SELECT * FROM connected_pages WHERE page_id=?').get(row.page_id);
+    if (!page || !page.page_token) {
+      // Token nei (connection wipe) — retry pore, 15 min por abar.
+      db.prepare("UPDATE outbox SET next_try_at=? WHERE id=?").run(new Date(Date.now() + 15 * 60 * 1000).toISOString(), row.id);
+      continue;
+    }
+    let body;
+    try { body = JSON.parse(row.payload); } catch (_) { db.prepare("UPDATE outbox SET status='dead', last_error='payload parse fail' WHERE id=?").run(row.id); continue; }
+    const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(page.page_token)}`;
+    let r = null, ej = null;
+    try {
+      r = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r && !r.ok) { try { ej = await r.json(); } catch (_) { ej = null; } }
+    } catch (e) { ej = { message: String(e && e.message || e).slice(0, 200) }; }
+    if (r && r.ok) {
+      db.prepare("UPDATE outbox SET status='sent', sent_at=? WHERE id=?").run(new Date().toISOString(), row.id);
+      sent++;
+      if (getCooldownUntil() > 0) clearCooldown();
+    } else {
+      const ge = (ej && ej.error) || ej || {};
+      const msg = String(ge.message || 'send fail').slice(0, 200);
+      if (isRestrictionError(ge)) {
+        // Abar restriction — cooldown aro 1h, baki row gulo ekhon ar try noy.
+        setCooldown(COOLDOWN_MIN, 'Meta 1893063 abar — probe fail');
+        db.prepare("UPDATE outbox SET attempts=attempts+1, last_error=?, next_try_at=? WHERE id=?")
+          .run(msg, new Date(Date.now() + COOLDOWN_MIN * 60 * 1000).toISOString(), row.id);
+        failed++;
+        break;
+      }
+      const attempts = (row.attempts || 0) + 1;
+      if (attempts >= OUTBOX_BACKOFF_MIN.length || (Date.now() - new Date(row.created_at).getTime()) > OUTBOX_MAX_AGE_H * 3600 * 1000) {
+        db.prepare("UPDATE outbox SET status='dead', attempts=?, last_error=? WHERE id=?").run(attempts, msg, row.id);
+      } else {
+        const waitMin = OUTBOX_BACKOFF_MIN[attempts - 1] || 60;
+        db.prepare("UPDATE outbox SET attempts=?, last_error=?, next_try_at=? WHERE id=?")
+          .run(attempts, msg, new Date(Date.now() + waitMin * 60 * 1000).toISOString(), row.id);
+      }
+      failed++;
+    }
+    await new Promise(r2 => setTimeout(r2, process.env.IB_TEST_MODE ? 50 : 700));
+  }
+  return { sent, failed, checked: rows.length };
+}
+// Outbound item ({kind:'text'|'card'|'carousel'|'bill'|'rating'}) theke
+// Messenger Send API body — held-message path-e (page connect nei) queue-e
+// rakhar jonno; sendItemToMessenger-er eki construction.
+function buildMessengerBody(item, host, recipientId) {
+  if (item.kind === 'text') return { recipient: { id: recipientId }, message: { text: item.text } };
+  if (item.kind === 'card') {
+    const p = item.product;
+    const ph = String((p && p.photo) || '');
+    const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
+    return { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        buttons: [
+          { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
+          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+        ] }] } } } };
+  }
+  if (item.kind === 'carousel') {
+    const elements = (item.products || []).slice(0, 10).map(p => {
+      const ph = String((p && p.photo) || '');
+      const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
+      return { title: String(p.name || '').slice(0, 80), subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        buttons: [
+          { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
+          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+        ] };
+    });
+    return { recipient: { id: recipientId }, message: { attachment: { type: 'template', payload: { template_type: 'generic', elements } } } };
+  }
+  if (item.kind === 'bill') {
+    const b = item.bill;
+    if (item.imageUrl) {
+      return { recipient: { id: recipientId }, message: { attachment: { type: 'image', payload: { url: item.imageUrl, is_reusable: true } } } };
+    }
+    const text = `🧾 Order ${b.order_number} — ${b.customerStatus}\n${b.items.map(i => `${i.name}${i.size ? ' (size ' + i.size + ')' : ''} ×${i.qty} — ৳${i.price * i.qty}`).join('\n')}\nSubtotal ৳${b.subtotal} · Delivery ${b.deliveryFree ? 'Free' : '৳' + b.delivery}\nTotal ৳${b.total} (Cash on delivery)\nOrder page: ${host}/order/${encodeURIComponent(b.order_number)}`;
+    return { recipient: { id: recipientId }, message: { text } };
+  }
+  if (item.kind === 'rating') {
+    const orderNumber = (item.order && item.order.order_number) || '';
+    return { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'customer_feedback',
+        title: 'অভিজ্ঞতা কেমন ছিল?',
+        subtitle: `Order ${orderNumber} — apnar rating-ta janale khushi hobo.`,
+        button_title: 'Rate us',
+        feedback_screens: [{ questions: [{ id: 'Q1', type: 'csat', title: 'অভিজ্ঞতা কেমন ছিল?',
+          score_option: 'five_stars',
+          follow_up: { type: 'free_form', placeholder: 'কিছু বলতে চান?' } }] }],
+        business_privacy: { url: `${host}/privacy` },
+        expires_in_days: 3 } } } };
+  }
+  return null;
+}
+function enqueueOutboundItem(recipientId, pageId, item, host, conversationId) {
+  const body = buildMessengerBody(item, host, recipientId);
+  if (!body) return null;
+  return enqueueOutbox({ recipientId, pageId, body, kind: item.kind, conversationId });
+}
+
 function publicHost(req) { return baseUrl(req); }
-async function sendItemToMessenger(recipientId, pageToken, item, req) {
+async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {}) {
   const host = publicHost(req);
   const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`;
+  const pageId = opts.pageId || '';
+  const convId = opts.conversationId || 0;
   // Send-er result log koro: Meta reject korleo age kichu jana jeto na —
   // 30 Nov 10:32 PM-e "এটি নিতে চাই" tap-er reply dashboard-e toiri hoyeo
   // Messenger-e jay ni, ar kono error kothao chilo na। Tai prottek send-er
   // non-ok result ekhane log hobe (kind + status + Meta-r error body)।
-  const post = async (kind, body) => {
+  // Raw attempt (kono queue noy) — rating-er moto du-dhap-e fallback-er jonno.
+  const tryPost = async (kind, body) => {
     const r = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r && !r.ok) {
-      let eb = '';
-      try { eb = JSON.stringify(await r.json()).slice(0, 400); } catch (_) { eb = 'unreadable body'; }
+      let ej = null, eb = '';
+      try { ej = await r.json(); eb = JSON.stringify(ej).slice(0, 400); } catch (_) { eb = 'unreadable body'; }
       console.log('[fb-send-error]', kind, 'status=', r.status, eb);
+      return { ok: false, status: r.status, error: (ej && ej.error) || {} };
     }
-    return r;
+    return { ok: true, res: r };
+  };
+  // Normal send: cooldown hole attempt-i noy — soja queue-e. Fail hole
+  // 1893063-e cooldown + queue, onno error-e sudhu queue (backoff-e retry).
+  const post = async (kind, body) => {
+    if (isCoolingDown()) {
+      enqueueOutbox({ recipientId, pageId, body, kind, conversationId: convId });
+      console.log('[outbox] cooldown — queued:', kind);
+      return { ok: false, queued: true };
+    }
+    const out = await tryPost(kind, body);
+    if (!out.ok) {
+      if (isRestrictionError(out.error)) setCooldown(COOLDOWN_MIN, 'Meta 1893063 — temporary messaging restriction');
+      enqueueOutbox({ recipientId, pageId, body, kind, conversationId: convId });
+      return { ok: false, queued: true, error: out.error };
+    }
+    return out.res;
   };
   if (item.kind === 'text') {
     return post('text', { recipient: { id: recipientId }, message: { text: item.text } });
@@ -356,10 +576,12 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
     const p = item.product;
     // Product-er asol chobi thakle (uploaded /uploads/... ba URL) card-e chobi
     // dekhabe; emoji photo hole image_url deoa jay na — card tao asbe.
+    // _subtitle: sendAll-er coalescing — age/pore-r choto text card-er
+    // subtitle-e bosano thakle setai dekhabe (alada send bachanor jonno).
     const ph = String((p && p.photo) || '');
     const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
     return post('card', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
-      payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+      payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
@@ -369,10 +591,11 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
   if (item.kind === 'carousel') {
     // Pasapasi card (Messenger generic template, sorboccho 10 ta element) —
     // prottek card-e asol chobi + daam + code + "এটি নিতে চাই"/"বিস্তারিত" button.
+    // _subtitle: sendAll-er coalescing theke ashle setai use koro.
     const elements = (item.products || []).slice(0, 10).map(p => {
       const ph = String((p && p.photo) || '');
       const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
-      return { title: String(p.name || '').slice(0, 80), subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
+      return { title: String(p.name || '').slice(0, 80), subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
@@ -406,8 +629,14 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
     // jeto, tai native sheet khuleni. Ekhon title choto (19 অক্ষর, ~55
     // byte) — template title + proshner title duitai ekoi choto proshno.
     const orderNumber = (item.order && item.order.order_number) || '';
-    const fbRes = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
+    const fallbackBody = { recipient: { id: recipientId }, message: { attachment: { type: 'template',
+      payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
+        buttons: [{ type: 'web_url', url: `${host}/order/${encodeURIComponent(orderNumber)}?rate=1`, title: 'Rate us', webview_height_ratio: 'compact' }] } },
+      quick_replies: [1, 2, 3, 4, 5].map(n => ({ content_type: 'text', title: `⭐ ${n}`, payload: `RATE_${n}` })) } };
+    // Cooldown cholle tryPost-i noy — fallback soja queue-e (post() attempt
+    // kore na, queue kore). Cooldown-er somoy ektao Graph call jabe na.
+    if (isCoolingDown()) return post('rating-fallback', fallbackBody);
+    const fbRes = await tryPost('rating', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
         payload: { template_type: 'customer_feedback',
           title: 'অভিজ্ঞতা কেমন ছিল?',
           subtitle: `Order ${orderNumber} — apnar rating-ta janale khushi hobo.`,
@@ -416,17 +645,19 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
             score_option: 'five_stars',
             follow_up: { type: 'free_form', placeholder: 'কিছু বলতে চান?' } }] }],
           business_privacy: { url: `${host}/privacy` },
-          expires_in_days: 3 } } } }) });
-    if (fbRes && fbRes.ok) return fbRes;
-    // Native sheet Meta reject korle karon-ta Render log-e likhe rakho, jate
-    // asol error (code + message) dekhe payload thik kora jay — age log chilo
-    // na bole fallback keno holo bujha jeto na.
-    try { const eb = await fbRes.json(); console.log('[fb-feedback-error]', JSON.stringify(eb).slice(0, 600)); }
-    catch (_) { console.log('[fb-feedback-error] unreadable body, ok=', fbRes && fbRes.ok); }
-    return post('rating-fallback', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
-      payload: { template_type: 'button', text: 'আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏',
-        buttons: [{ type: 'web_url', url: `${host}/order/${encodeURIComponent(orderNumber)}?rate=1`, title: 'Rate us', webview_height_ratio: 'compact' }] } },
-      quick_replies: [1, 2, 3, 4, 5].map(n => ({ content_type: 'text', title: `⭐ ${n}`, payload: `RATE_${n}` })) } });
+          expires_in_days: 3 } } } });
+    if (fbRes.ok) return fbRes.res;
+    // Restriction hole fallback-o pathano jabe na — niche post() fallback-tai
+    // queue-e rakhbe (cooldown dekhe attempt korbe na).
+    if (isRestrictionError(fbRes.error)) {
+      setCooldown(COOLDOWN_MIN, 'Meta 1893063 — temporary messaging restriction');
+    } else {
+      // Native sheet Meta reject korle karon-ta Render log-e likhe rakho, jate
+      // asol error (code + message) dekhe payload thik kora jay — age log chilo
+      // na bole fallback keno holo bujha jeto na.
+      console.log('[fb-feedback-error]', JSON.stringify(fbRes.error).slice(0, 600));
+    }
+    return post('rating-fallback', fallbackBody);
   }
   return Promise.resolve({ ok: true });
 }
@@ -446,8 +677,188 @@ function findOrCreateChannelConv(cust, channel) {
   }
   return conv;
 }
+function addOwnerNotification({ text, kind = 'ai-alert', customerName = '', reason = '', quote = '', action = '', conversationId = 0 }) {
+  db.prepare(`INSERT INTO notifications (target,text,kind,customer_name,reason,quote,ai_action,conversation_id)
+    VALUES (?,?,?,?,?,?,?,?)`).run('Owner', text, kind, customerName, reason, quote, action, conversationId);
+}
+
+// Page connect na thakle asha message (DB wipe — Render restart-e hoy) —
+// message hariye jabe na: inbox-e dhukiye rakho, owner-ke janiye dao, AI
+// reply outbox-e queue-e rakho (token nei bole ekhon pathano jabe na;
+// re-connect hole outbox processor nije thekei pathabe).
+async function holdMessageWithoutPage(obj, event, req, recipientId, senderId) {
+  const channel = obj === 'instagram' ? 'Instagram' : 'Messenger';
+  const cust = findOrCreateChannelCustomer(channel, senderId, channel === 'Instagram' ? 'Instagram user' : 'Messenger user');
+  const conv = findOrCreateChannelConv(cust, channel);
+  // Webhook message-id dedupe (audit P1-2): Meta 20s-er vitore 200 na pele
+  // eki message abar pathay (cold start-e hoy) — eki mid dubar process
+  // korle duplicate reply / duplicate order hobe। Age dekha mid hole skip।
+  if (event.message && event.message.mid) {
+    const mid = String(event.message.mid);
+    const seen = db.prepare('SELECT 1 FROM processed_mids WHERE mid=?').get(mid);
+    if (seen) { console.log('[webhook] duplicate mid ignored:', mid); return; }
+    try { db.prepare('INSERT INTO processed_mids (mid,conversation_id) VALUES (?,?)').run(mid, conv.id); }
+    catch (_) { /* race-e duplicate insert — ignore */ }
+  }
+  const msg = event.message || {};
+  let text = '';
+  if (msg.text) {
+    text = msg.text;
+    addMessage(conv.id, 'customer', 'text', text);
+  } else if (msg.attachments && msg.attachments.length) {
+    const url = (msg.attachments[0].payload && msg.attachments[0].payload.url) || '';
+    addMessage(conv.id, 'customer', 'image', url || 'Chobi pathiyechen');
+    text = 'Chobi pathiyechen';
+  } else if (event.postback && event.postback.payload) {
+    addMessage(conv.id, 'customer', 'text', 'Button tap: ' + event.postback.payload);
+    text = 'Button tap: ' + event.postback.payload;
+  } else {
+    return; // read/delivery receipt — ignore
+  }
+  db.prepare('UPDATE conversations SET unread = unread + 1 WHERE id=?').run(conv.id);
+  addOwnerNotification({
+    text: `${cust.name}-er message eseche kintu Facebook page connect nei — re-connect korle reply jabe.`,
+    kind: 'ai-alert', customerName: cust.name,
+    reason: 'Page connect nei — message hold-e ache', quote: text.slice(0, 200),
+    action: 'Reconnect the Facebook page — queued replies will send automatically',
+    conversationId: conv.id });
+  // AI reply toiri kore queue-e rakho (text message holei).
+  if (msg.text) {
+    try {
+      const { outbound } = await runAgentReply(conv, [msg.text], { host: publicHost(req), noPage: true });
+      for (const item of outbound) enqueueOutboundItem(senderId, recipientId, item, publicHost(req), conv.id);
+      if (outbound.length) console.log('[webhook] held reply queued:', outbound.length, 'items');
+    } catch (e) { console.log('[webhook] held reply build fail:', String(e && e.message || e).slice(0, 120)); }
+  }
+}
+
+// Voice note: audio download kore brain-ke shonao (Gemini audio input —
+// alada STT lage na). Brain ja bujhlo tar uttor text-e jay. Brain na thakle
+// null — caller "text-e likhe din" bolbe na, "shune janacchi" bolbe.
+async function handleVoiceAttachment(conv, url) {
+  if (!brain.brainConfigured() || !url) return null;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 5 * 1024 * 1024) return null;
+    const mime = /\.ogg$/i.test(url) ? 'audio/ogg' : /\.wav$/i.test(url) ? 'audio/wav' : /\.mp3$/i.test(url) ? 'audio/mpeg' : 'audio/mp4';
+    const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(conv.customer_id);
+    const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
+    const parsed = await brain.askAudio(db, conv, buf, mime, { settings, customer: cust, greet: '', name: '', honorific: 'Sir' });
+    if (!parsed || !parsed.reply) return null;
+    return parsed.reply;
+  } catch (e) { console.log('[voice] brain audio fail:', String(e && e.message || e).slice(0, 120)); return null; }
+}
+
+// Chobi: 1) pHash strong match -> card; 2) 2-3 close candidate -> carousel +
+// ask; 3) brain vision -> card; 4) kichu na -> null (caller ask kore).
+// Returns {items} or null.
+async function handlePhotoAttachment(conv, url) {
+  if (!url) return null;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 5 * 1024 * 1024) return null;
+    const matches = await photoHash.matchPhoto(db, buf, __dirname);
+    if (matches.length && matches[0].distance <= 8) {
+      const pr = ai.photoCardReply(db, conv, matches[0].product);
+      return { items: [{ kind: 'card', product: matches[0].product }, { kind: 'text', text: pr.reply }], source: 'phash' };
+    }
+    const close = matches.filter(m => m.distance <= 20).slice(0, 3);
+    if (close.length >= 2) {
+      return { items: [{ kind: 'carousel', products: close.map(m => m.product) },
+        { kind: 'text', text: 'Ei koyta-r moddhe konta? Naam-ta bollei daam ar stock janiye dicchi.' }], source: 'phash-candidates' };
+    }
+    if (brain.brainConfigured()) {
+      const mime = /\.png$/i.test(url) ? 'image/png' : /\.webp$/i.test(url) ? 'image/webp' : 'image/jpeg';
+      const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(conv.customer_id);
+      const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
+      const vis = await brain.askVision(db, conv, buf, mime, { settings, customer: cust, greet: '', name: '', honorific: 'Sir' });
+      if (vis && vis.product_code) {
+        const vp = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(String(vis.product_code).toUpperCase());
+        if (vp) {
+          const pr = ai.photoCardReply(db, conv, vp);
+          return { items: [{ kind: 'card', product: vp }, { kind: 'text', text: pr.reply }], source: 'brain-vision' };
+        }
+      }
+      if (vis && vis.reply) {
+        return { items: [{ kind: 'text', text: vis.reply }], source: 'brain-vision-nomatch' };
+      }
+    }
+    return null;
+  } catch (e) { console.log('[photo] match fail:', String(e && e.message || e).slice(0, 120)); return null; }
+}
+
 // Ekta messaging event (Facebook page ba Instagram) — inbox-e dhukiye AI
 // chalao, uttor-ta Send API diye ferot pathao.
+// Burst batching buffer (audit P1-16): per-conversation pending texts + timer.
+const burstBuffers = new Map();
+
+// Ek reply-e jekhane somvob EKTA message: age ek reply-e 3-6 ta alada send
+// jeto (text + card + text...) — Meta-r spam filter-er chokhe eta bot-er
+// moto lage, ar notun app/page-e etai restriction dake. Tai sendAll-er age
+// item-gulo miliye nao: porpor text ek koro; card/carousel-er age ba pore
+// choto text (subtitle-e dhore, <=80 okkhor) thakle card-er subtitle-e
+// bosiye dao — alada send bachbe. Bill + rating alada type — milano jay
+// na, tai 2 tai thake (kintu 1s gap diye, manush-er moto).
+function coalesceItems(items) {
+  const merged = [];
+  for (const it of items || []) {
+    if (it.kind === 'text' && merged.length && merged[merged.length - 1].kind === 'text') {
+      merged[merged.length - 1] = { kind: 'text', text: merged[merged.length - 1].text + '\n\n' + it.text };
+    } else merged.push(it.kind === 'carousel' ? { ...it, products: [...(it.products || [])] } : { ...it });
+  }
+  const baseSubtitle = (p) => `দাম ৳${p.price} · কোড ${p.code || ''}`;
+  const out = [];
+  for (const it of merged) {
+    // Card/carousel-er ager text → prothom card-er subtitle-e
+    if ((it.kind === 'card' || it.kind === 'carousel') && out.length && out[out.length - 1].kind === 'text') {
+      const prev = out[out.length - 1];
+      const target = it.kind === 'card' ? it.product : it.products[0];
+      if (target && prev.text.trim().length <= 60) {
+        const joined = baseSubtitle(target) + ' — ' + prev.text.trim();
+        if (joined.length <= 80) {
+          out.pop();
+          if (it.kind === 'card') it.product = { ...target, _subtitle: joined };
+          else it.products = [{ ...target, _subtitle: joined }, ...it.products.slice(1)];
+          out.push(it); continue;
+        }
+      }
+    }
+    // Card/carousel-er porer choto text → sesh card-er subtitle-e
+    if (it.kind === 'text' && out.length && (out[out.length - 1].kind === 'card' || out[out.length - 1].kind === 'carousel')) {
+      const prev = out[out.length - 1];
+      const last = prev.kind === 'card' ? prev.product : prev.products[prev.products.length - 1];
+      if (last && it.text.trim().length <= 60) {
+        const base = last._subtitle || baseSubtitle(last);
+        const joined = base + ' — ' + it.text.trim();
+        if (joined.length <= 80) {
+          if (prev.kind === 'card') prev.product = { ...last, _subtitle: joined };
+          else prev.products = [...prev.products.slice(0, -1), { ...last, _subtitle: joined }];
+          continue; // text-ta card-e boseche — alada send noy
+        }
+      }
+    }
+    out.push(it);
+  }
+  return out;
+}
+
+// "." dot takeover (Messenger / Business Suite theke owner likhle):
+// AI -> Human (chup), abar "." -> AI. Dashboard /dot endpoint-er eki kotha.
+function toggleDotConversation(conv) {
+  if (conv.status === 'AI') {
+    db.prepare("UPDATE conversations SET status='Human' WHERE id=?").run(conv.id);
+    addMessage(conv.id, 'system', 'text', '"." — AI chup. Owner nije uttor dicche.');
+    return 'Human';
+  }
+  db.prepare("UPDATE conversations SET status='AI' WHERE id=?").run(conv.id);
+  addMessage(conv.id, 'system', 'text', '"." — chat abar agent-er hate. Owner ja boleche, agent-er mone ache.');
+  return 'AI';
+}
+
 async function handleMessagingEvent(obj, event, req) {
   const senderId = event.sender && event.sender.id;
   const recipientId = event.recipient && event.recipient.id;
@@ -456,7 +867,11 @@ async function handleMessagingEvent(obj, event, req) {
   // Instagram-e recipient holo IG business account id; Messenger-e page id.
   const page = db.prepare('SELECT * FROM connected_pages WHERE channel=? AND (page_id=? OR ig_id=?)')
     .get('facebook', recipientId, recipientId);
-  if (!page) { console.log('[webhook] event for unconnected page:', recipientId); return; } // amader connect kora page noy — ignore
+  if (!page) {
+    // Page connect nei (DB wipe) — message hariye jabe na: hold koro.
+    await holdMessageWithoutPage(obj, event, req, recipientId, senderId);
+    return;
+  }
   const cust = findOrCreateChannelCustomer(channel, senderId, channel === 'Instagram' ? 'Instagram user' : 'Messenger user');
   // Facebook profile theke asol naam nao (na pele fallback-i thakbe) — na hole
   // AI "Messenger Sir" bole daake. Best-effort: fail korle kichu hobe na.
@@ -468,28 +883,64 @@ async function handleMessagingEvent(obj, event, req) {
     } catch (_) { /* naam na pele fallback-i thakbe */ }
   }
   const conv = findOrCreateChannelConv(cust, channel);
+  // Webhook message-id dedupe (audit P1-2): Meta 20s-er vitore 200 na pele
+  // eki message abar pathay (cold start-e hoy) — eki mid dubar process
+  // korle duplicate reply / duplicate order hobe। Age dekha mid hole skip।
+  if (event.message && event.message.mid) {
+    const mid = String(event.message.mid);
+    const seen = db.prepare('SELECT 1 FROM processed_mids WHERE mid=?').get(mid);
+    if (seen) { console.log('[webhook] duplicate mid ignored:', mid); return; }
+    try { db.prepare('INSERT INTO processed_mids (mid,conversation_id) VALUES (?,?)').run(mid, conv.id); }
+    catch (_) { /* race-e duplicate insert — ignore */ }
+  }
   // Ekta item-er send fail/throw korleo baki-gulo jabe — age ekta send-e
   // throw hole loop theme jeto (10:32 PM-e card-e atke gele text-o jeto na)।
   const sendAll = async (items) => {
     // Meta-r spam filter-e ekbare onek send gele temporary restriction
     // (code 10 / subcode 1893063) ashte pare — 10:32 PM + 11:56 PM-e
-    // duibar-i hoyeche। Tai prottek send-er majhe 700ms gap — manush-er
-    // moto aste aste jay, ek second-e 6 ta call jay na। Test mode-e gap
-    // choto (50ms), jate test slow na hoy।
-    const gapMs = process.env.IB_TEST_MODE ? 50 : 700;
+    // duibar-i hoyeche। Tai (1) age coalesceItems diye ek reply-e jekhane
+    // somvob EKTA message banano hoy, (2) prottek send-er majhe 1s gap —
+    // manush-er moto aste aste jay, ek second-e 6 ta call jay na। Test
+    // mode-e gap choto (50ms), jate test slow na hoy।
+    const gapMs = process.env.IB_TEST_MODE ? 50 : 1000;
+    const mergedItems = coalesceItems(items);
     let first = true;
-    for (const item of items) {
+    for (const item of mergedItems) {
       if (!first) await new Promise(r => setTimeout(r, gapMs));
       first = false;
-      try { await sendItemToMessenger(senderId, page.page_token, item, req); }
+      try { await sendItemToMessenger(senderId, page.page_token, item, req, { pageId: page.page_id, conversationId: conv.id }); }
       catch (e) { console.log('[webhook] send fail:', item.kind, String(e && e.message || e).slice(0, 120)); }
     }
+  };
+  // Text reply (ek ba ekadhik message ekbare): AI reply + bill image + send.
+  // Burst batching-er jonno alada function — timer thekeo daka jay।
+  const handleTextReply = async (texts) => {
+    const { outbound } = await runAgentReply(conv, texts, { host: publicHost(req) });
+    // Bill image: order confirm-e bill item thakle page logo + designed
+    // receipt-er PNG banao (fail korle text bill-i jabe). Page na thakle
+    // (held path) image skip — text bill-i jabe.
+    const billItem = outbound.find(i => i.kind === 'bill');
+    if (billItem && page) {
+      const cardItem = outbound.find(i => i.kind === 'card');
+      const b = billItem.bill;
+      const first = (b.items && b.items[0]) || {};
+      const pngPath = await billImage.renderBillImage({
+        order: { order_number: b.order_number, placed: b.placed, itemCount: b.itemCount, steps: b.steps,
+          customer_name: b.deliverTo.name, phone: b.deliverTo.phone, address: b.deliverTo.address,
+          qty: first.qty || 1, size: first.size || '', subtotal: b.subtotal, discount: b.discount,
+          delivery: b.delivery, deliveryFree: b.deliveryFree, total: b.total },
+        product: cardItem ? cardItem.product : null,
+        page, pageName: page.page_name, brandName: config.brandName, fbVersion: FB_VERSION,
+      });
+      if (pngPath) billItem.imageUrl = publicHost(req) + pngPath;
+    }
+    await sendAll(outbound);
   };
   // Postback (button tap): payload theke text banao, tarpor eki AI path.
   if (event.postback && event.postback.payload) {
     const payload = String(event.postback.payload);
     if (payload === 'GET_STARTED') {
-      const { outbound } = runAgentReply(conv, ['hi']);
+      const { outbound } = await runAgentReply(conv, ['hi']);
       await sendAll(outbound);
       return;
     }
@@ -501,11 +952,11 @@ async function handleMessagingEvent(obj, event, req) {
         db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, Number(rate[1]), '');
         const thanks = `Dhonnobad! ⭐${rate[1]} rating-ta page review hisebe save holo.`;
         addMessage(conv.id, 'agent', 'text', thanks);
-        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req, { pageId: page.page_id, conversationId: conv.id });
       } else {
         const t2 = 'Dhonnobad! Rating-ta pelam.';
         addMessage(conv.id, 'agent', 'text', t2);
-        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: t2 }, req);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: t2 }, req, { pageId: page.page_id, conversationId: conv.id });
       }
       return;
     }
@@ -513,7 +964,7 @@ async function handleMessagingEvent(obj, event, req) {
     if (want) {
       const p = ai.findProductByCode(db, want[1]) || db.prepare('SELECT * FROM products WHERE id=?').get(Number(want[1]) || 0);
       const text = p ? `এটি নিতে চাই — ${p.code || p.id} · ${p.name} · ${p.category || ''}` : 'এটি নিতে চাই';
-      const { outbound } = runAgentReply(conv, [text], { host: publicHost(req) });
+      const { outbound } = await runAgentReply(conv, [text], { host: publicHost(req) });
       await sendAll(outbound);
       return;
     }
@@ -553,7 +1004,7 @@ async function handleMessagingEvent(obj, event, req) {
         else db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, stars, comment);
         const thanks = `Dhonnobad! ⭐${stars} rating-ta page review hisebe save holo.`;
         addMessage(conv.id, 'agent', 'text', thanks);
-        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req, { pageId: page.page_id, conversationId: conv.id });
       }
     }
     return;
@@ -565,8 +1016,23 @@ async function handleMessagingEvent(obj, event, req) {
     await handleMessagingEvent(obj, { ...event, postback: { payload: msg.quick_reply.payload }, message: undefined }, req);
     return;
   }
-  if (msg.is_echo) return; // nijer pathano message-er echo — ignore
+  if (msg.is_echo) {
+    // Owner Business Suite theke page hisebe likheche: "." hole AI chup /
+    // abar chalu; onno kotha 'human' hisebe inbox-e rakho (agent-er mone
+    // thakbe — dot endpoint-er remembered list-e asbe). Age echo puropuri
+    // ignore hoto bole "." kokhono kaj korto na (audit P1-8)।
+    const echoText = String(msg.text || '').trim();
+    if (echoText === '.') { toggleDotConversation(conv); return; }
+    if (echoText) {
+      addMessage(conv.id, 'human', 'text', echoText);
+      db.prepare('UPDATE conversations SET last_message=? WHERE id=?').run(echoText.slice(0, 120), conv.id);
+    }
+    return;
+  }
   if (msg.text) {
+    // Bare "." (Messenger theke owner likhle): AI chup / abar chalu — kono
+    // AI reply jabe na.
+    if (String(msg.text).trim() === '.') { toggleDotConversation(conv); return; }
     // Likhe rating (jemon "5" ba "⭐5") — sesh agent message rating request
     // hole star hisebe dhoro (quick reply na tapleo review save hobe).
     const starOnly = String(msg.text).trim().match(/^[⭐★☆\s]*([1-5])\s*(?:star|স্টার)?$/i);
@@ -577,36 +1043,64 @@ async function handleMessagingEvent(obj, event, req) {
         return;
       }
     }
-    const { outbound } = runAgentReply(conv, [msg.text], { host: publicHost(req) });
-    // Bill image: order confirm-e bill item thakle page logo + designed
-    // receipt-er PNG banao (fail korle text bill-i jabe).
-    const billItem = outbound.find(i => i.kind === 'bill');
-    if (billItem) {
-      const cardItem = outbound.find(i => i.kind === 'card');
-      const b = billItem.bill;
-      const first = (b.items && b.items[0]) || {};
-      const pngPath = await billImage.renderBillImage({
-        order: { order_number: b.order_number, placed: b.placed, itemCount: b.itemCount, steps: b.steps,
-          customer_name: b.deliverTo.name, phone: b.deliverTo.phone, address: b.deliverTo.address,
-          qty: first.qty || 1, size: first.size || '', subtotal: b.subtotal, discount: b.discount,
-          delivery: b.delivery, deliveryFree: b.deliveryFree, total: b.total },
-        product: cardItem ? cardItem.product : null,
-        page, pageName: page.page_name, brandName: config.brandName, fbVersion: FB_VERSION,
-      });
-      if (pngPath) billItem.imageUrl = publicHost(req) + pngPath;
-    }
-    await sendAll(outbound);
+    // Burst batching (audit P1-16, feature 92): customer porpor koyta
+    // message pathale prottek-tar alada reply noy — ektu opekkha kore
+    // ekbare pore ekta guchano reply jabe (runAgentReply burst-ta ekbare
+    // pore). Window: live 3s; test mode 1.2s (test-er 1.5s gap-er cheye
+    // choto, jate alada intent alada reply pay)।
+    const burstMs = process.env.IB_TEST_MODE ? 1200 : 3000;
+    const bkey = conv.id;
+    const buf = burstBuffers.get(bkey) || { texts: [], timer: null };
+    buf.texts.push(msg.text);
+    if (buf.timer) clearTimeout(buf.timer);
+    buf.timer = setTimeout(async () => {
+      burstBuffers.delete(bkey);
+      try { await handleTextReply(buf.texts); }
+      catch (e) { console.log('[webhook] burst reply fail:', String(e && e.message || e).slice(0, 120)); }
+    }, burstMs);
+    burstBuffers.set(bkey, buf);
     return;
   }
-  // Chobi/attachment: free local AI chobi dekhte pare na — tai chobi-ta inbox-e
-  // save kore customer-ke jigges kore kon product-ta.
+  // Attachment: chobi hole age pHash (screenshot/forward), tarpor brain vision
+  // (user-er tola chobi) — millei card + daam. Voice note hole brain audio
+  // shune bujhe uttor dey — kokhono "text-e likhe din" bole na. Kichu na
+  // mille naam/code jigges kore.
   if (msg.attachments && msg.attachments.length) {
     const att = msg.attachments[0];
     const url = (att.payload && att.payload.url) || '';
+    const type = String(att.type || '');
+    if (type === 'audio' || (url && /\.(mp3|m4a|aac|ogg|wav)$/i.test(url))) {
+      addMessage(conv.id, 'customer', 'voice', url || 'Voice note pathiyechen');
+      const voiceReply = await handleVoiceAttachment(conv, url);
+      if (voiceReply) {
+        addMessage(conv.id, 'agent', 'text', voiceReply);
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: voiceReply }, req, { pageId: page.page_id, conversationId: conv.id });
+      } else {
+        // Brain nei / bujhte pare ni — "text-e likhe din" NOY: voice-ta
+        // inbox-e rekhe team-ke janano holo, customer-ke opekkha korte bolo.
+        const waitText = 'Voice note-ta pelam, dhonnobad! Ektu somoy din — shune janacchi.';
+        addMessage(conv.id, 'agent', 'text', waitText);
+        addOwnerNotification({ text: `${cust.name} voice note pathiyeche — brain bujhte pare ni, shune uttor dite hobe.`,
+          kind: 'handover', customerName: cust.name, reason: 'Voice note — manual shunte hobe',
+          quote: 'Voice note', action: 'Listen to the voice note and reply in this chat', conversationId: conv.id });
+        await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: waitText }, req, { pageId: page.page_id, conversationId: conv.id });
+      }
+      return;
+    }
     addMessage(conv.id, 'customer', 'image', url || 'Chobi pathiyechen');
+    const photoOut = await handlePhotoAttachment(conv, url);
+    if (photoOut) {
+      for (const item of photoOut.items) {
+        if (item.kind === 'card') addMessage(conv.id, 'agent', 'product-card', item.product.name, item.product.id);
+        else if (item.kind === 'carousel') item.products.forEach(p => addMessage(conv.id, 'agent', 'product-card', p.name, p.id));
+        else if (item.kind === 'text') addMessage(conv.id, 'agent', 'text', item.text);
+      }
+      await sendAll(photoOut.items);
+      return;
+    }
     const ask = 'Chobi-ta pelam! Kon product-ta lagbe, naam ba code-ta likhe din — tahole daam ar stock janiye dicchi.';
     addMessage(conv.id, 'agent', 'text', ask);
-    await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: ask }, req);
+    await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: ask }, req, { pageId: page.page_id, conversationId: conv.id });
   }
 }
 // WhatsApp event (Meta WhatsApp Business Platform): entry.changes[].value.
@@ -631,7 +1125,7 @@ async function handleWhatsAppEvent(change, req) {
       text = r.title || '';
     }
     if (!text) continue;
-    const { outbound } = runAgentReply(conv, [text]);
+    const { outbound } = await runAgentReply(conv, [text]);
     for (const item of outbound) {
       const body = item.kind === 'text' ? item.text
         : item.kind === 'card' ? `${item.product.name} — দাম ৳${item.product.price} · কোড ${item.product.code || ''}\nবিস্তারিত: ${publicHost(req)}/product/${encodeURIComponent(item.product.code || item.product.id)}`
@@ -644,6 +1138,72 @@ async function handleWhatsAppEvent(change, req) {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${WA_TOKEN}` },
         body: JSON.stringify({ messaging_product: 'whatsapp', to: from, type: 'text', text: { body } }),
       });
+    }
+  }
+}
+
+// Page feed webhook: post-er comment (field 'feed', item 'comment').
+// Page-er nijer comment ignore; spam (link / khali / khub lomba) ignore;
+// ek comment-e ekbar-i reply (comment_replies dedupe). Comment-er text diye
+// product miliye page hisebe public reply — daam + inbox-e ashar invite;
+// customer-er kono tottho public comment-e jay na. Commenter-er Messenger
+// conversation thakle okhaneo product card jay.
+async function handleFeedChange(pageId, change, req) {
+  const value = (change && change.value) || {};
+  if (change.field !== 'feed' || value.item !== 'comment' || value.verb !== 'add') return;
+  const commentId = value.comment_id || '';
+  const text = String(value.message || '').trim();
+  const from = value.from || {};
+  if (!commentId || !text) return;
+  const page = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' AND page_id=?").get(String(pageId));
+  if (!page) { console.log('[comment] event for unconnected page:', pageId); return; }
+  if (String(from.id || '') === String(page.page_id)) return; // page nijer comment
+  const done = db.prepare('SELECT * FROM comment_replies WHERE comment_id=?').get(commentId);
+  if (done) return; // ekbar reply deoa hoyeche
+  const isSpam = /https?:\/\/|www\./i.test(text) || text.length > 500;
+  const commenterName = String(from.name || 'Customer');
+  let replyText = '';
+  let product = null;
+  if (!isSpam) {
+    const prods = ai.findProducts(db, text);
+    if (prods.length) {
+      product = prods[0];
+      replyText = `${commenterName}, ${product.name} — দাম ৳${product.price}। Order korte chaile inbox-e message korun, details janiye dicchi 🙏`;
+    } else {
+      const sr = ai.findSaveReplies(db, text).filter(r => String(r.reply_text || '').length <= 200);
+      if (sr.length) replyText = `${commenterName}, ${sr[0].reply_text} Inbox-e message korle aro details janiye dicchi 🙏`;
+      else replyText = `Dhonnobad ${commenterName}! Inbox-e message korun, details janiye dicchi 🙏`;
+    }
+  }
+  // Dashboard Comments view-e rakho (spam holeo — owner dekhbe).
+  try {
+    db.prepare('INSERT INTO comments (post,commenter,text,status,reply,comment_id) VALUES (?,?,?,?,?,?)')
+      .run(String(value.post_id || ''), commenterName, text, isSpam ? 'spam' : 'replied', isSpam ? '' : replyText, commentId);
+  } catch (_) {}
+  if (isSpam) { console.log('[comment] spam ignored:', commentId); return; }
+  // Public reply as the page (pages_manage_engagement lage — OAuth scope-e ache).
+  const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(commentId)}/comments?access_token=${encodeURIComponent(page.page_token)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: replyText }) });
+  if (!r.ok) {
+    let eb = '';
+    try { eb = JSON.stringify(await r.json()).slice(0, 300); } catch (_) {}
+    console.log('[fb-comment-error]', commentId, 'status=', r.status, eb);
+    return; // fail hole dedupe row likhbo na — pore abar chesta hobe
+  }
+  db.prepare(`INSERT INTO comment_replies (comment_id,post_id,commenter_id,commenter_name,text,reply_text)
+    VALUES (?,?,?,?,?,?)`).run(commentId, String(value.post_id || ''), String(from.id || ''), commenterName, text, replyText);
+  // Messenger conversation thakle okhaneo product card (page-scoped id = PSID).
+  if (product && from.id) {
+    const cust = db.prepare('SELECT * FROM customers WHERE external_id=?').get(String(from.id));
+    if (cust) {
+      const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? AND channel=? ORDER BY id DESC LIMIT 1').get(cust.id, 'Messenger');
+      if (conv && conv.status === 'AI') {
+        const pr = ai.photoCardReply(db, conv, product);
+        addMessage(conv.id, 'agent', 'product-card', product.name, product.id);
+        addMessage(conv.id, 'agent', 'text', pr.reply);
+        await sendItemToMessenger(String(from.id), page.page_token, { kind: 'card', product }, req, { pageId: page.page_id, conversationId: conv.id });
+        await sendItemToMessenger(String(from.id), page.page_token, { kind: 'text', text: pr.reply }, req, { pageId: page.page_id, conversationId: conv.id });
+      }
     }
   }
 }
@@ -664,6 +1224,9 @@ app.post('/webhook/facebook', async (req, res) => {
   for (const entry of (body.entry || [])) {
     for (const ev of (entry.messaging || [])) {
       try { await handleMessagingEvent(body.object, ev, req); } catch (e) { console.log('[webhook] event fail:', String(e && e.message || e).slice(0, 120)); }
+    }
+    for (const ch of (entry.changes || [])) {
+      try { await handleFeedChange(entry.id, ch, req); } catch (e) { console.log('[webhook] feed change fail:', String(e && e.message || e).slice(0, 120)); }
     }
   }
 });
@@ -761,7 +1324,7 @@ async function finishFacebookConnect(page, req, res) {
   // App-ke page-er subscriber banao (nahole Meta message pathabe na).
   // AGE bug chilo: result kokhono check kora hoto na — subscribe fail korleo
   // UI-te "Real connect" dekhato, kintu Meta kono message pathato na.
-  const subRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,messaging_feedback&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
+  const subRes = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(page.id)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,messaging_feedback,feed&access_token=${encodeURIComponent(page.access_token)}`, { method: 'POST' });
   let subJson = {};
   try { subJson = await subRes.json(); } catch (_) { subJson = {}; }
   console.log('[channels] subscribed_apps:', JSON.stringify(subJson).slice(0, 300));
@@ -788,7 +1351,7 @@ async function finishFacebookConnect(page, req, res) {
 
 // ---------- Website chat (public, no login) ----------
 // Visitor-er message — eki AI, eki inbox. website_chat_live='1' holei uttor jay.
-app.post('/api/public/chat', (req, res) => {
+app.post('/api/public/chat', async (req, res) => {
   const { visitor_id, text } = req.body || {};
   if (!text || !String(text).trim()) return res.status(400).json({ error: 'Message khali.' });
   if (getSetting('website_chat_live') !== '1') {
@@ -797,7 +1360,7 @@ app.post('/api/public/chat', (req, res) => {
   const vid = String(visitor_id || 'anon').slice(0, 64) || 'anon';
   const cust = findOrCreateChannelCustomer('Website', 'web:' + vid, 'Website visitor');
   const conv = findOrCreateChannelConv(cust, 'Website');
-  const { result } = runAgentReply(conv, [String(text)], { host: publicHost(req) });
+  const { result } = await runAgentReply(conv, [String(text)], { host: publicHost(req) });
   res.json({ ...result, conversation_id: conv.id });
 });
 
@@ -805,11 +1368,19 @@ app.post('/api/public/chat', (req, res) => {
 // Eki order-e age review thakle update hoy (duplicate noy) — page review
 // hisebe landing / product page + Analytics-e dekhano hoy.
 app.post('/api/reviews', async (req, res) => {
-  const { order_id, stars, text = '' } = req.body || {};
+  const { order_id, stars, text = '', token = '' } = req.body || {};
   const s = Number(stars);
   if (!order_id || !(s >= 1 && s <= 5)) return res.status(400).json({ error: 'Order ar 1–5 star dite hobe.' });
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(order_id);
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
+  // Review auth (audit P1-13): public endpoint-e je keu fake review dite
+  // parto. Ekhon token lage — order-er short_code (sudhu customer-er
+  // order page/tracking link-e thake) BA dashboard login token. Upsert:
+  // ek order-e ekta review-i (agei chilo)।
+  const demoToken = req.headers['x-demo-token'];
+  const okToken = (token && o.short_code && String(token) === String(o.short_code))
+    || (demoToken && tokens.has(demoToken));
+  if (!okToken) return res.status(403).json({ error: 'Review dite order-er link theke ashte hobe (token lage).' });
   const clean = String(text).slice(0, 400);
   const existing = db.prepare('SELECT * FROM reviews WHERE order_id=?').get(order_id);
   let saved;
@@ -906,24 +1477,47 @@ app.post('/api/conversations/:id/message', (req, res) => {
 // webhook, website chat — sobai eki function diye jay, tai AI-er achoron
 // sob channel-e eki thakbe). Returns { result, outbound } — outbound holo
 // customer-ke pathanor moto item: {kind:'text'|'card'|'bill'|'rating', ...}.
-function runAgentReply(conv, texts, opts = {}) {
-  // Customer chobi pathale: age chobi-ta chat-e save koro, tarpor catalogue-er
-  // chobi-r sathe hubhu mil ache kina dekho (hash). Hubhu mille oi product-er
-  // card pathao; na mille file-er naam diye text match; tao na mille niche
-  // normal flow (clarify-then-defer — kokhono banano product noy).
+async function runAgentReply(conv, texts, opts = {}) {
+  // Page connect na thakle (hold path — holdMessageWithoutPage): caller agei
+  // customer message + unread+1 koreche; reply queue-e jay, Messenger-e jay
+  // na — tai ekhane ar kichu record koro na. Nahole customer message dubar
+  // uthe, agent reply "pathano hoyeche" dekhay ar unread 0 hoye jay — owner
+  // bujhbe na je reply-ta atke ache (Siam-er #1 bar: kono reply atkabe na)।
+  const noPage = !!(opts && opts.noPage);
+  const recordCustomer = () => { if (!noPage) { texts.forEach(t => addMessage(conv.id, 'customer', 'text', t)); db.prepare('UPDATE conversations SET unread = unread + ? WHERE id=?').run(texts.length, conv.id); } };
+  const recordAgent = (type, text, productId) => { if (!noPage) addMessage(conv.id, 'agent', type, text, productId); };
+  const clearUnread = () => { if (!noPage) db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id); };
+  // Customer chobi pathale (dashboard simulate): age chobi-ta chat-e save
+  // koro, tarpor 1) hubhu file match, 2) pHash (screenshot/forward),
+  // 3) brain vision (user-er tola chobi) — millei card; na mille file-er
+  // naam diye text match; tao na mille niche normal flow (kokhono banano
+  // product noy).
   if (opts.photoDataUrl) {
     const img = parseDataImage(opts.photoDataUrl);
     if (img) {
       const photoUrl = saveUpload(opts.photoDataUrl, 'incoming');
       addMessage(conv.id, 'customer', 'photo', photoUrl);
-      const exact = exactPhotoMatch(img.buf);
-      const byName = exact ? [] : ai.findProducts(db, String(opts.photoFilename || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
-      const hit = exact || (byName.length === 1 ? byName[0] : null);
+      let hit = exactPhotoMatch(img.buf);
+      if (!hit) {
+        const matches = await photoHash.matchPhoto(db, img.buf, __dirname);
+        if (matches.length && matches[0].distance <= 8) hit = matches[0].product;
+      }
+      if (!hit && brain.brainConfigured()) {
+        const mime = img.ext === 'png' ? 'image/png' : img.ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        const cust0 = db.prepare('SELECT * FROM customers WHERE id=?').get(conv.customer_id);
+        const settings0 = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
+        const vis = await brain.askVision(db, conv, img.buf, mime, { settings: settings0, customer: cust0, greet: '', name: '', honorific: 'Sir' });
+        if (vis && vis.product_code) {
+          hit = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(String(vis.product_code).toUpperCase()) || null;
+        }
+      }
+      const byName = hit ? [] : ai.findProducts(db, String(opts.photoFilename || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+      hit = hit || (byName.length === 1 ? byName[0] : null);
       if (hit) {
         const pr = ai.photoCardReply(db, conv, hit);
-        addMessage(conv.id, 'agent', 'product-card', hit.name, hit.id);
-        addMessage(conv.id, 'agent', 'text', pr.reply);
-        db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+        recordAgent('product-card', hit.name, hit.id);
+        recordAgent('text', pr.reply);
+        clearUnread();
         return { result: { ...pr, display_steps: pr.steps }, outbound: [{ kind: 'card', product: hit }, { kind: 'text', text: pr.reply }] };
       }
       if (opts.photoFilename) texts = [...texts, opts.photoFilename];
@@ -931,15 +1525,53 @@ function runAgentReply(conv, texts, opts = {}) {
   }
   const joined = texts.join(' | ');
   // save incoming customer messages first (multi-message batching: one reply)
-  texts.forEach(t => addMessage(conv.id, 'customer', 'text', t));
-  db.prepare('UPDATE conversations SET unread = unread + ? WHERE id=?').run(texts.length, conv.id);
-  const result = ai.agentReply(db, conv, joined);
+  recordCustomer();
+  const result = await ai.agentReply(db, conv, joined, opts);
+  // Taught correction (audit P1-9): agent jodi shei vul uttor-tai dite jay
+  // ja owner age thik koreche (thumbs-down + correct reply), tahole thik
+  // uttor-ta bosao — rule path + brain, duitotei kaj kore (brain prompt-eo
+  // live rules/corrections jay — ai-brain.js buildSystemPrompt)।
+  if (result.reply) {
+    try {
+      const rows = db.prepare("SELECT wrong_reply, correct_reply FROM ai_training WHERE feedback='down' AND correct_reply != '' ORDER BY id DESC LIMIT 20").all();
+      for (const t of rows) {
+        const w = ai.normalize(String(t.wrong_reply || ''));
+        if (w.length >= 8) {
+          const r = ai.normalize(result.reply);
+          if (r.includes(w) || w.includes(r.slice(0, 120))) {
+            result.reply = t.correct_reply;
+            result.source = 'ai-training';
+            break;
+          }
+        }
+      }
+    } catch (_) { /* purono DB-te table na thakle skip */ }
+  }
   const outbound = [];
   // Order confirm (postback flow): card 3rd time + bill + confirm text +
   // delivery line (bill-er sathe mile) + rating request. Draft muche dao.
   if (result.confirmOrder) {
+    // Draft-e coupon thakle confirm-e bosao (chat-e coupon branch bosiyeche) —
+    // createOrderInternal calcTotal diye discount debe.
+    if (!result.confirmOrder.coupon_code) {
+      const dc = ai.getDraft(db, conv.id);
+      if (dc && dc.coupon_code) result.confirmOrder.coupon_code = dc.coupon_code;
+    }
     const created = createOrderInternal({ customer_id: conv.customer_id, ...result.confirmOrder });
     if (created.error) {
+      // Stock sesh hole draft MUCHE dao — nahole prottek message-e eki
+      // confirm chesta hobe ar customer loop-e atke thakbe (audit P1-4)।
+      // Onno product-er option dekhiye dao, details ar chaibe na।
+      if (/stock sesh/i.test(created.error)) {
+        ai.deleteDraft(db, conv.id);
+        const alts = db.prepare('SELECT * FROM products WHERE stock > 0 AND id != ? ORDER BY id LIMIT 3').all(result.confirmOrder.product_id);
+        const errText = created.error + ' Onno ekta option dekhun — pochondo hole seta order korte parben.';
+        addMessage(conv.id, 'agent', 'text', errText);
+        alts.forEach(p => addMessage(conv.id, 'agent', 'product-card', p.name, p.id));
+        outbound.push({ kind: 'text', text: errText });
+        if (alts.length) outbound.push({ kind: 'carousel', products: alts });
+        return { result: { reply: errText, source: 'order-error-stock', steps: ['seen', 'typing'], cost: 0, display_steps: ['seen', 'typing'] }, outbound };
+      }
       const errText = created.error + ' Abar naam/phone/thikana-ta din.';
       addMessage(conv.id, 'agent', 'text', errText);
       outbound.push({ kind: 'text', text: errText });
@@ -954,16 +1586,16 @@ function runAgentReply(conv, texts, opts = {}) {
     let trackingText = '';
     if (host && order.short_code) {
       trackingText = `অর্ডারের বিস্তারিত ও বর্তমান অবস্থা দেখুন:\n${host}/o/${order.short_code}`;
-      addMessage(conv.id, 'agent', 'text', trackingText);
+      recordAgent('text', trackingText);
     }
-    addMessage(conv.id, 'agent', 'bill', JSON.stringify(bill));
+    recordAgent('bill', JSON.stringify(bill));
     const confirmText = `✅ অর্ডার ${order.order_number} কনফার্ম হয়েছে। মোট ৳${order.total}।`;
     const deliveryLine = calc.delivery === 0 ? '🚚 ডেলিভারি ফ্রি।' : `🚚 ডেলিভারি চার্জ ৳${calc.delivery}।`;
-    addMessage(conv.id, 'agent', 'text', confirmText);
-    addMessage(conv.id, 'agent', 'text', deliveryLine);
-    addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
+    recordAgent('text', confirmText);
+    recordAgent('text', deliveryLine);
+    recordAgent('rating', JSON.stringify({ order_id: order.id, order_number: order.order_number }));
     ai.deleteDraft(db, conv.id);
-    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+    clearUnread();
     outbound.push({ kind: 'card', product: calc.product });
     if (trackingText) outbound.push({ kind: 'text', text: trackingText });
     outbound.push({ kind: 'bill', bill });
@@ -977,29 +1609,29 @@ function runAgentReply(conv, texts, opts = {}) {
       display_steps: ['seen', 'typing'], cost: 0 }, outbound };
   }
   // Product card (prothom): card age, tarpor bornona/daam/shipping-er text.
-  if (result.card) { addMessage(conv.id, 'agent', 'product-card', result.card.name, result.card.id); outbound.push({ kind: 'card', product: result.card }); }
+  if (result.card) { recordAgent('product-card', result.card.name, result.card.id); outbound.push({ kind: 'card', product: result.card }); }
   if (result.reply) {
-    addMessage(conv.id, 'agent', 'text', result.reply);
+    recordAgent('text', result.reply);
     outbound.push({ kind: 'text', text: result.reply });
     // Ekadhik option: pasapasi card (carousel) — text-er pore, followUp-er age.
     if (result.cards && result.cards.length) {
-      result.cards.forEach(c => addMessage(conv.id, 'agent', 'product-card', c.name, c.id));
-      db.prepare('UPDATE conversations SET last_message=? WHERE id=?').run(`🛍️ ${result.cards.length} ta product option`, conv.id);
+      result.cards.forEach(c => recordAgent('product-card', c.name, c.id));
+      if (!noPage) db.prepare('UPDATE conversations SET last_message=? WHERE id=?').run(`🛍️ ${result.cards.length} ta product option`, conv.id);
       outbound.push({ kind: 'carousel', products: result.cards });
     }
     // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
     // (real inbox-er multi-turn behaviour) — dwitiyo bubble hisebe jay.
-    if (result.followUp) { addMessage(conv.id, 'agent', 'text', result.followUp); outbound.push({ kind: 'text', text: result.followUp }); }
-    db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(conv.id);
+    if (result.followUp) { recordAgent('text', result.followUp); outbound.push({ kind: 'text', text: result.followUp }); }
+    clearUnread();
   }
   return { result: { ...result, display_steps: result.steps }, outbound };
 }
 
-app.post('/api/conversations/:id/agent-reply', (req, res) => {
+app.post('/api/conversations/:id/agent-reply', async (req, res) => {
   const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Chat pawa jay ni.' });
   const texts = req.body && req.body.texts ? req.body.texts : [req.body && req.body.text].filter(Boolean);
-  const { result } = runAgentReply(c, texts, { host: publicHost(req), photoDataUrl: req.body && req.body.photoDataUrl, photoFilename: req.body && req.body.filename });
+  const { result } = await runAgentReply(c, texts, { host: publicHost(req), photoDataUrl: req.body && req.body.photoDataUrl, photoFilename: req.body && req.body.filename });
   res.json(result);
 });
 // "." dot takeover: AI -> Human, next "." -> AI (agent remembers owner's words)
@@ -1135,6 +1767,60 @@ function parseCsv(text) {
 // catalog product muche notun set asbe.
 // Catalog feed theke sync — endpoint + boot auto-restore duijaygay bebohar hoy.
 // Sync mane replace: ager catalog product muche notun set asbe (demo thakbe).
+// Feed sync upsert (catalog / website / page — eki niyom, audit P1-6):
+// code holo stable key — ager DELETE+INSERT notun id dito, ar order/draft/
+// product-card message purono product_id dhore orphan hoye jeto. Ekhon
+// code diye upsert: thakle UPDATE (id eki thake), na thakle INSERT.
+// Stock: seller-er haate bodlano / order-e koma stock sync-e fire asbe na —
+// feed "in stock" bolle ar stored stock 0 hole 10 dhora hoy (restock),
+// feed "out of stock" hole 0, na hole ager stock-i thake.
+// Feed-e nei emon product: order/draft-e reference thakle hidden=1 (delete
+// noy — bill/order page vangbe na), na thakle DELETE. Sob transaction-e.
+function upsertFeedProducts(items, source) {
+  const codes = items.map(i => i.code).filter(Boolean);
+  const codeSet = new Set(codes);
+  let inserted = 0, updated = 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const find = db.prepare('SELECT * FROM products WHERE code=? AND source=?');
+    const upd = db.prepare(`UPDATE products SET name=?, price=?, photo=?, category=?, description=?, stock=?, phash=NULL WHERE id=?`);
+    const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
+      VALUES (?,?,?,'',?,?,?,?,'','2-3 din',?,?)`);
+    for (const it of items) {
+      if (!it.code || !it.title || !it.price) continue;
+      const ex = find.get(it.code, source);
+      if (ex) {
+        let stock = Number(ex.stock || 0);
+        if (!it.inStock) stock = 0;
+        else if (stock === 0) stock = 10;
+        upd.run(it.title, Math.round(it.price), it.photo || '', it.category || 'General',
+          (it.desc || '').slice(0, 500), stock, ex.id);
+        updated++;
+      } else {
+        ins.run(it.title, '', Math.round(it.price), it.inStock ? (it.stock > 0 ? it.stock : 10) : 0,
+          it.photo || '', it.category || 'General', (it.desc || '').slice(0, 500), it.code, source);
+        inserted++;
+      }
+    }
+    // Feed-e nei: reference thakle hide, na thakle delete.
+    let removed = 0;
+    const stale = db.prepare('SELECT * FROM products WHERE source=?').all(source)
+      .filter(p => !codeSet.has(p.code));
+    const del = db.prepare('DELETE FROM products WHERE id=?');
+    const hide = db.prepare('UPDATE products SET hidden=1 WHERE id=?');
+    for (const p of stale) {
+      const ref = db.prepare('SELECT 1 FROM orders WHERE product_id=? UNION SELECT 1 FROM order_drafts WHERE product_id=? LIMIT 1').get(p.id, p.id);
+      if (ref) hide.run(p.id); else del.run(p.id);
+      removed++;
+    }
+    db.exec('COMMIT');
+    return { synced: inserted + updated, inserted, updated, removed };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    throw e;
+  }
+}
+
 async function syncCatalogFromFeed(feedUrl) {
   const r = await fetch(feedUrl, { signal: AbortSignal.timeout(20000) });
   if (!r.ok) return { ok: false, error: 'Feed khola jay ni (HTTP ' + r.status + ').' };
@@ -1147,24 +1833,21 @@ async function syncCatalogFromFeed(feedUrl) {
   if (iId < 0 || iTitle < 0 || iPrice < 0) return { ok: false, error: 'Feed-er column milche na (id/title/price lagbe).' };
   const catOf = (title) => /t-?shirt/i.test(title) ? 'Men' : /panjabi/i.test(title) ? 'Men'
     : /saree|sharee/i.test(title) ? 'Women' : /kurti/i.test(title) ? 'Women' : 'General';
-  const removed = db.prepare("DELETE FROM products WHERE source='catalog'").run();
-  const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
-    VALUES (?,?,?,?,?,?,?,?,?,'2-3 din',?,'catalog')`);
-  let inserted = 0;
+  const items = [];
   for (const row of rows.slice(1)) {
     const code = String(row[iId] || '').trim();
     const title = String(row[iTitle] || '').trim();
     const priceNum = parseFloat(String(row[iPrice] || '').replace(/[^0-9.]/g, ''));
     if (!code || !title || !priceNum) continue;
     const inStock = String(row[iAvail] || '').toLowerCase().includes('in stock');
-    // Stock: feed-e sudhu "in stock" thake, songkha thake na — test-er jonno
-    // 10 dhora holo; asol stock seller Products page-e bodle nibe.
-    ins.run(title, '', Math.round(priceNum), '', inStock ? 10 : 0,
-      String(row[iImg] || '').trim(), catOf(title),
-      String(row[iDesc] || '').trim().slice(0, 500), '', code);
-    inserted++;
+    // Stock: feed-e sudhu "in stock" thake, songkha thake na — notun
+    // product-e 10 dhora hoy; asol stock seller Products page-e bodle nibe.
+    items.push({ code, title, price: Math.round(priceNum), photo: String(row[iImg] || '').trim(),
+      desc: String(row[iDesc] || '').trim(), category: catOf(title), inStock, stock: inStock ? 10 : 0 });
   }
-  return { ok: true, synced: inserted, removed: removed.changes || 0 };
+  if (!items.length) return { ok: false, error: 'Feed-e kono product pelam na.' };
+  const out = upsertFeedProducts(items, 'catalog');
+  return { ok: true, synced: out.synced, removed: out.removed };
 }
 app.post('/api/products/sync-catalog', async (req, res) => {
   const feedUrl = String((req.body && req.body.feedUrl) || '').trim();
@@ -1173,11 +1856,164 @@ app.post('/api/products/sync-catalog', async (req, res) => {
     const out = await syncCatalogFromFeed(feedUrl);
     if (!out.ok) return res.status(400).json({ error: out.error });
     logActivity('Owner', 'Products', 'Catalog sync', `${out.synced} ta page product sync holo`);
+    setTimeout(() => photoHash.refreshPhotoHashes(db, __dirname).catch(() => {}), 0);
     res.json({ ok: true, synced: out.synced, removed: out.removed });
   } catch (e) {
     res.status(500).json({ error: 'Sync hoy ni: ' + String(e && e.message || e).slice(0, 150) });
   }
 });
+// ---------- website + page product sync ----------
+// Website Sync: shop owner-er website theke product ano — source='website'.
+// Route: (1) CSV/JSON feed URL (catalog feed-er eki pattern), (2) Shopify
+// public products.json, (3) WooCommerce Store API (public, auth lage na).
+// Site ja ferot dey sudhu tai — kokhono banano product noy. Brain catalog
+// theke pore bole website-er product-o AI dekhate/bikri korte pare.
+function feedItemToProduct(it) {
+  const code = String(it.id || it.sku || it.code || '').trim();
+  const title = String(it.title || it.name || '').trim();
+  const priceNum = parseFloat(String(it.price || it.regular_price || '').replace(/[^0-9.]/g, ''));
+  if (!code || !title || !priceNum) return null;
+  const img = it.image_link || it.image || it.photo || '';
+  const imgUrl = typeof img === 'string' ? img : (img && img.src) || '';
+  const avail = String(it.availability || '').toLowerCase();
+  const stock = it.stock != null ? Number(it.stock) || 0
+    : (it.inventory_quantity != null ? Number(it.inventory_quantity) || 0
+    : (avail ? (avail.includes('in stock') ? 10 : 0) : 10));
+  return { code, title, price: Math.round(priceNum), photo: String(imgUrl).trim(),
+    desc: String(it.description || '').replace(/<[^>]+>/g, ' ').trim().slice(0, 500), stock };
+}
+function insertWebsiteProducts(list, prefix) {
+  const items = [];
+  for (const it of list) {
+    const p = feedItemToProduct(it);
+    if (!p) continue;
+    items.push({ code: prefix + p.code, title: p.title, price: p.price, photo: p.photo,
+      desc: p.desc, category: 'General', inStock: p.stock > 0, stock: p.stock });
+  }
+  const out = upsertFeedProducts(items, 'website');
+  return out.synced;
+}
+async function syncWebsiteFeed(feedUrl) {
+  const r = await fetch(feedUrl, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return { ok: false, error: 'Feed khola jay ni (HTTP ' + r.status + ').' };
+  const text = await r.text();
+  const trimmed = text.trim();
+  let items = [];
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const j = JSON.parse(trimmed);
+      items = Array.isArray(j) ? j : (j.products || j.items || j.data || []);
+    } catch (_) { return { ok: false, error: 'JSON feed pora jay ni.' }; }
+  } else {
+    const rows = parseCsv(text);
+    if (!rows.length) return { ok: false, error: 'Feed-e kono product pelam na.' };
+    const header = rows[0].map(h => String(h || '').trim().toLowerCase());
+    const idx = (name) => header.indexOf(name);
+    const iId = idx('id'), iTitle = idx('title'), iDesc = idx('description'),
+      iAvail = idx('availability'), iPrice = idx('price'), iImg = idx('image_link');
+    if (iId < 0 || iTitle < 0 || iPrice < 0) return { ok: false, error: 'Feed-er column milche na (id/title/price lagbe).' };
+    items = rows.slice(1).map(row => ({ id: row[iId], title: row[iTitle], description: row[iDesc] || '',
+      availability: row[iAvail] || '', price: row[iPrice], image_link: row[iImg] || '' }));
+  }
+  const n = insertWebsiteProducts(items, 'WEB-');
+  return { ok: true, synced: n, kind: 'feed' };
+}
+async function syncShopify(siteUrl) {
+  const base = String(siteUrl).replace(/\/$/, '');
+  const r = await fetch(base + '/products.json?limit=250', { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return { ok: false, error: 'Shopify products.json khola jay ni (HTTP ' + r.status + ').' };
+  const j = await r.json().catch(() => ({}));
+  const products = (j && j.products) || [];
+  if (!products.length) return { ok: false, error: 'Shopify-te kono product pelam na.' };
+  const items = products.map(p => {
+    const v = (p.variants || [])[0] || {};
+    const img = (p.images || [])[0] || {};
+    return { id: 'SHOP-' + p.id, title: p.title, description: p.body_html || '',
+      price: v.price, image: img.src || '', inventory_quantity: v.inventory_quantity };
+  });
+  const n = insertWebsiteProducts(items, 'WEB-');
+  return { ok: true, synced: n, kind: 'shopify' };
+}
+async function syncWooCommerce(siteUrl) {
+  const base = String(siteUrl).replace(/\/$/, '');
+  const r = await fetch(base + '/wp-json/wc/store/v1/products?per_page=100', { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return { ok: false, error: 'WooCommerce Store API khola jay ni (HTTP ' + r.status + ').' };
+  const j = await r.json().catch(() => []);
+  const products = Array.isArray(j) ? j : [];
+  if (!products.length) return { ok: false, error: 'WooCommerce-te kono product pelam na.' };
+  const items = products.map(p => {
+    const pr = p.prices || {};
+    const minor = Number(pr.currency_minor_unit || 2);
+    const price = pr.price != null ? Number(pr.price) / Math.pow(10, minor) : 0;
+    const img = (p.images || [])[0] || {};
+    return { id: 'WOO-' + p.id, title: p.name, description: p.description || '',
+      price, image: img.src || '', stock: p.is_in_stock === false ? 0 : 10 };
+  });
+  const n = insertWebsiteProducts(items, 'WEB-');
+  return { ok: true, synced: n, kind: 'woocommerce' };
+}
+app.post('/api/products/sync-website', async (req, res) => {
+  const { url = '', kind = 'auto' } = req.body || {};
+  const siteUrl = String(url).trim();
+  if (!/^https?:\/\//i.test(siteUrl)) return res.status(400).json({ error: 'Website ba feed-er URL dite hobe.' });
+  try {
+    let out;
+    if (kind === 'feed' || /\.csv(\?|$)/i.test(siteUrl) || /\.json(\?|$)/i.test(siteUrl)) out = await syncWebsiteFeed(siteUrl);
+    else if (kind === 'shopify') out = await syncShopify(siteUrl);
+    else if (kind === 'woocommerce') out = await syncWooCommerce(siteUrl);
+    else {
+      // auto: age Shopify, tarpor WooCommerce, na mille feed URL chao.
+      out = await syncShopify(siteUrl);
+      if (!out.ok) {
+        const w = await syncWooCommerce(siteUrl);
+        out = w.ok ? w : { ok: false, error: 'Shopify ba WooCommerce product paoa jay ni — CSV/JSON feed URL din.' };
+      }
+    }
+    setSettingRaw('website_feed_url', siteUrl);
+    setSettingRaw('website_last_sync', out.ok ? `${new Date().toISOString()}|${out.synced} ta product (${out.kind})` : `${new Date().toISOString()}|fail: ${out.error}`);
+    if (!out.ok) return res.status(400).json({ error: out.error });
+    logActivity('Owner', 'Products', 'Website sync', `${out.synced} ta product sync holo (${out.kind})`);
+    setTimeout(() => photoHash.refreshPhotoHashes(db, __dirname).catch(() => {}), 0);
+    res.json({ ok: true, synced: out.synced, kind: out.kind });
+  } catch (e) { res.status(500).json({ error: 'Sync hoy ni: ' + String(e && e.message || e).slice(0, 150) }); }
+});
+// Page-er nijer post theke product: /{page-id}/posts (attachments soho) —
+// post-er chobi + text theke daam (৳NNNN) + naam (prothom line) ber koro.
+// source='page'. Dev mode-e page token diye nijer page-er post pora jay
+// (pages_read_engagement) — App Review lage na. Daam chara post product noy.
+async function syncPageProducts() {
+  const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  if (!fb) return { ok: false, error: 'Kono Facebook page connect kora nei.' };
+  const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(fb.page_id)}/posts?fields=id,message,attachments{media,url,type},created_time&limit=25&access_token=${encodeURIComponent(fb.page_token)}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || (j && j.error)) return { ok: false, error: (j && j.error && j.error.message) || 'Page-er post pora jay ni.' };
+  const posts = (j && j.data) || [];
+  const items = [];
+  for (const post of posts) {
+    const msg = String(post.message || '');
+    const priceM = msg.match(/৳\s*([\d,]+(?:\.\d+)?)/) || msg.match(/(?:price|daam|dam|taka|tk)\s*:?\s*([\d,]+)/i);
+    if (!priceM) continue; // daam nei — product post noy
+    const price = Math.round(parseFloat(priceM[1].replace(/,/g, '')));
+    if (!price) continue;
+    const name = msg.split('\n').map(s => s.trim()).find(Boolean) || 'Page product';
+    const atts = (post.attachments && post.attachments.data) || [];
+    const photo = (atts[0] && atts[0].media && atts[0].media.image && atts[0].media.image.src) || '';
+    items.push({ code: 'WEB-PAGE-' + String(post.id).replace(/[^A-Za-z0-9_-]/g, ''),
+      title: name.slice(0, 80), price, photo, desc: msg.slice(0, 500), category: 'General',
+      inStock: true, stock: 10 });
+  }
+  const out = upsertFeedProducts(items, 'page');
+  return { ok: true, synced: out.synced, kind: 'page-posts' };
+}
+app.post('/api/products/sync-page', async (req, res) => {
+  const out = await syncPageProducts();
+  setSettingRaw('page_last_sync', out.ok ? `${new Date().toISOString()}|${out.synced} ta product` : `${new Date().toISOString()}|fail: ${out.error}`);
+  if (!out.ok) return res.status(400).json({ error: out.error });
+  logActivity('Owner', 'Products', 'Page products sync', `${out.synced} ta product sync holo`);
+  setTimeout(() => photoHash.refreshPhotoHashes(db, __dirname).catch(() => {}), 0);
+  res.json({ ok: true, synced: out.synced, kind: out.kind });
+});
+
 const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 function parseDataImage(dataUrl) {
@@ -1261,8 +2097,14 @@ function calcTotal(productId, qty, couponCode, address) {
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(productId);
   if (!p) return null;
   const d = effectiveDelivery();
-  let subtotal = p.price * qty, discount = 0, delivery = /dhaka/i.test(address || '') && !/baire|chittagong|khulna|sylhet|rajshahi/i.test(address || '') ? d.inside : d.outside;
-  if (/dhaka/i.test(address || '')) delivery = d.inside; else delivery = d.outside;
+  let subtotal = p.price * qty, discount = 0;
+  // Delivery charge: "baire" / onno shohor age check koro — "Dhakar baire"
+  // lekha thakle "dhaka" shobdo thakleo charge baire-r (৳100), vitore-r noy।
+  // Age ekta guard line chilo, kintu porer line-ta ("dhaka" thaklei inside)
+  // seta override kore dito — tai Dhakar baire-o ৳70 hoto (audit P1-3)।
+  const addr = String(address || '');
+  const isOutside = /baire|outside|chittagong|khulna|sylhet|rajshahi|barisal|rangpur|mymensingh|comilla/i.test(addr);
+  let delivery = isOutside ? d.outside : d.inside;
   let coupon = null;
   if (couponCode) {
     coupon = db.prepare('SELECT * FROM coupons WHERE code=?').get(couponCode);
@@ -1346,6 +2188,13 @@ function createOrderInternal({ customer_id = null, product_id, quantity = 1, cus
   const calc = calcTotal(product_id, quantity, coupon_code, address);
   if (!calc) return { error: 'Product pawa jay ni.', status: 404 };
   if (calc.product.stock < quantity) return { error: `Stock sesh — ${calc.product.name}-e matro ${calc.product.stock} ta ache.`, status: 400 };
+  // Idempotency (audit P1-2): eki customer eki product eki details-e 60s-er
+  // vitore abar confirm korle (double-tap / redelivery) notun order noy —
+  // ager order-tai ferot dao।
+  const dup = db.prepare(`SELECT * FROM orders WHERE customer_id=? AND product_id=? AND customer_name=? AND phone=? AND address=?
+    AND created_at >= datetime('now','localtime','-60 seconds') ORDER BY id DESC LIMIT 1`)
+    .get(customer_id || null, product_id, customer_name, phone, address);
+  if (dup) return { order: dup, calc, duplicate: true };
   const num = nextOrderNumber();
   const shortCode = makeShortCode(db);
   const isTest = getSetting('practice_mode') === '1' ? 1 : 0;
@@ -1389,11 +2238,22 @@ app.post('/api/orders', (req, res) => {
   }
   res.json(order);
 });
-app.patch('/api/orders/:id', (req, res) => {
+app.patch('/api/orders/:id', async (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
   // Approve kora order agent nije bodlate parbe na — onurodh likhe team-ke janate hobe
+  // (audit P1-18: guard age sudhu agentEdit flag thakle cholto — ekhon default-deny:
+  // Approved+ order-er naam/thikana/phone/product/quantity bodlate hole hoy
+  // dashboard theke source:'team' lagbe, na hole onurodh hisebe log hobe)।
   const approvedStates = ['Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
+  const sensitive = ['address', 'phone', 'product_id', 'quantity', 'customer_name', 'coupon_code'];
+  const wantsSensitive = sensitive.some(f => req.body && req.body[f] !== undefined
+    && String(req.body[f]) !== String(o[f]));
+  if (approvedStates.includes(o.status) && wantsSensitive && !(req.body && (req.body.source === 'team' || req.body.agentEdit))) {
+    db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
+      `Order ${o.order_number} bodlanor onurodh eseche (already ${o.status}) — team check koro. Onurodh: ${JSON.stringify(req.body)}`);
+    return res.json({ ...o, agentEditBlocked: true, message: 'Order-ta approve hoye geche — agent nije bodlate parbe na. Onurodh-ta likhe rakha holo, team-ke janano hoyeche.' });
+  }
   if (approvedStates.includes(o.status) && req.body && req.body.agentEdit) {
     db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
       `Order ${o.order_number} bodlanor onurodh eseche (already ${o.status}) — team check koro. Onurodh: ${JSON.stringify(req.body)}`);
@@ -1402,13 +2262,31 @@ app.patch('/api/orders/:id', (req, res) => {
   const fields = ['status', 'address', 'phone', 'note', 'courier', 'tracking_link', 'quantity', 'customer_name', 'flagged', 'exported', 'custom_status', 'is_test'];
   const sets = [], vals = [];
   fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push((f === 'flagged' || f === 'exported' || f === 'is_test') ? (req.body[f] ? 1 : 0) : req.body[f]); } });
+  const oldStatus = o.status;
   if (sets.length) db.prepare(`UPDATE orders SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
   // quantity bodle notun bill (recalc)
   if (req.body && req.body.quantity !== undefined) {
     const calc = calcTotal(o.product_id, req.body.quantity, o.coupon_code, o.address);
     if (calc) db.prepare('UPDATE orders SET total=? WHERE id=?').run(calc.total, req.params.id);
   }
-  res.json(db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id));
+  const updated = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
+  // Status change hole customer-ke janate hobe (audit P1-11): In Transit /
+  // Delivered hole POST_PURCHASE_UPDATE tag-e Messenger-e notice jay (7-din window)।
+  if (updated && updated.status !== oldStatus && ['In Transit', 'Delivered', 'Ready to Ship'].includes(updated.status)) {
+    db.prepare('UPDATE orders SET status_changed_at=? WHERE id=?').run(nowLocal(), updated.id);
+    const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(updated.customer_id);
+    if (conv) {
+      const track = updated.tracking_link || `${publicHost(req)}/o/${updated.short_code || updated.order_number}`;
+      const notice = updated.status === 'Delivered'
+        ? `🎉 Apnar order ${updated.order_number} deliver hoye geche! Kemon laglo janaben — rating dile khushi hobo ⭐`
+        : updated.status === 'In Transit'
+          ? `🚚 Apnar order ${updated.order_number} pathano hoyeche! Tracking: ${track} — "Amar parcel koi?" likhle ami nije bole dibo.`
+          : `📦 Apnar order ${updated.order_number} ekhon "${updated.status}" — shighroi pathano hobe.`;
+      addMessage(conv.id, 'agent', 'text', notice);
+      if (windowOpenForConversation(conv.id, 24 * 7)) await sendThreadMessage(conv, notice, 'POST_PURCHASE_UPDATE');
+    }
+  }
+  res.json(updated);
 });
 // Export kora order-gulo "Exported" hisebe chinnito hoy
 app.post('/api/orders/mark-exported', (req, res) => {
@@ -1451,7 +2329,7 @@ app.get('/api/product-events', (req, res) => {
   res.json(rows);
 });
 // One-click courier dispatch (single + bulk via ?bulk=ids)
-app.post('/api/orders/:id/dispatch', (req, res) => {
+app.post('/api/orders/:id/dispatch', async (req, res) => {
   const ids = req.params.id === 'bulk' && req.body && req.body.ids ? req.body.ids : [req.params.id];
   const results = [];
   for (const id of ids) {
@@ -1470,11 +2348,19 @@ app.post('/api/orders/:id/dispatch', (req, res) => {
     // tracking link (kokhono fake track.example.com noy).
     const tracking = o.tracking_link && !o.tracking_link.includes('track.example')
       ? o.tracking_link : `${publicHost(req)}/o/${o.short_code || o.order_number}`;
-    db.prepare("UPDATE orders SET status='In Transit', courier=?, tracking_link=? WHERE id=?")
-      .run(courier, tracking, id);
+    db.prepare("UPDATE orders SET status='In Transit', courier=?, tracking_link=?, status_changed_at=? WHERE id=?")
+      .run(courier, tracking, nowLocal(), id);
     const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
-    if (conv) addMessage(conv.id, 'agent', 'text', `Apnar parcel pathano hoyeche! Tracking link: ${tracking} — "Amar parcel koi?" likhle ami nije bole dibo.`);
-    results.push({ id, ok: true, order_number: o.order_number, status: 'In Transit', tracking });
+    const notice = `Apnar parcel pathano hoyeche! Tracking link: ${tracking} — "Amar parcel koi?" likhle ami nije bole dibo.`;
+    let delivery = 'skipped';
+    if (conv) {
+      addMessage(conv.id, 'agent', 'text', notice);
+      if (windowOpenForConversation(conv.id, 24 * 7)) {
+        const out = await sendThreadMessage(conv, notice, 'POST_PURCHASE_UPDATE');
+        delivery = out.status;
+      } else delivery = 'window-closed';
+    }
+    results.push({ id, ok: true, order_number: o.order_number, status: 'In Transit', tracking, delivery });
   }
   res.json({ results });
 });
@@ -1485,7 +2371,7 @@ app.get('/api/orders/:id/track', (req, res) => {
     tracking_link: o.tracking_link || `${publicHost(req)}/o/${o.short_code || o.order_number}`,
     message: `Apnar parcel ekhon "${o.status}" obosthay ache.` });
 });
-app.post('/api/orders/:id/review', (req, res) => {
+app.post('/api/orders/:id/review', async (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
   const kind = (req.body && req.body.kind) || 'rating';
@@ -1493,12 +2379,23 @@ app.post('/api/orders/:id/review', (req, res) => {
   // kind='review' (post-delivery): kono public review-link page nei — tai
   // rating modal-er motoi 'rating' message pathai (Rate-us modal khole, page
   // review hisebe save hoy). [bracket] placeholder kokhono customer-ke jabena.
+  // Ekhon asol-e pathano hoy (age sudhu DB-te likha hoto — audit P1-11)।
   if (kind === 'review') {
-    if (conv) addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: o.id, order_number: o.order_number }));
+    if (conv) {
+      addMessage(conv.id, 'agent', 'rating', JSON.stringify({ order_id: o.id, order_number: o.order_number }));
+      const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(o.customer_id);
+      const page = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+      if (cust && cust.external_id && page && page.page_token && windowOpenForConversation(conv.id, 24 * 7)) {
+        await sendItemToMessenger(cust.external_id, page.page_token, { kind: 'rating', order: o }, req, { pageId: page.page_id, conversationId: conv.id });
+      }
+    }
     return res.json({ ok: true, kind: 'rating', message: 'Delivery hoye geche! Amader seba kemon legeche — 1 theke 5 star-e rating din ⭐' });
   }
   const text = 'Order confirm hoyeche! 1 theke 5 star-e rating din ⭐ (ek tap-e).';
-  if (conv) addMessage(conv.id, 'agent', 'text', text);
+  if (conv) {
+    addMessage(conv.id, 'agent', 'text', text);
+    if (windowOpenForConversation(conv.id, 24 * 7)) await sendThreadMessage(conv, text, 'POST_PURCHASE_UPDATE');
+  }
   res.json({ ok: true, kind, message: text });
 });
 
@@ -1590,15 +2487,26 @@ app.post('/api/leads/:id/followup', (req, res) => {
   res.json(db.prepare('SELECT * FROM followups WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.get('/api/followups', (req, res) => res.json(ai.dueFollowups(db)));
-app.post('/api/followups/:id/send', (req, res) => {
+app.post('/api/followups/:id/send', async (req, res) => {
   const f = db.prepare('SELECT * FROM followups WHERE id=?').get(req.params.id);
   if (!f) return res.status(404).json({ error: 'Follow-up pawa jay ni.' });
   if (f.sent) return res.json({ ...f, message: 'Ei follow-up-ta agei pathano hoyeche — ekbar-i pathano hoy.' });
   const lead = db.prepare('SELECT * FROM leads WHERE id=?').get(f.lead_id);
   const conv = lead ? db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(lead.customer_id) : null;
-  if (conv) addMessage(conv.id, 'agent', 'text', f.message);
-  db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
-  res.json({ ...f, sent: 1, message: 'Follow-up pathano hoyeche — bhodro vabe, ekbar-i.' });
+  if (!conv) return res.status(400).json({ error: 'Customer-er conversation pawa jay ni.' });
+  const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(lead.customer_id);
+  if (cust && cust.do_not_contact) return res.json({ ...f, sent: 0, message: 'Follow-up pathano hoy ni — customer do-not-contact-e ache.' });
+  // 7-din window (HUMAN_AGENT tag) — er baire pathano jabe na (audit P1-1)।
+  if (!windowOpenForConversation(conv.id, 24 * 7)) {
+    return res.json({ ...f, sent: 0, message: 'Follow-up pathano jay ni — customer-er sesh message 7 din-er beshi age (Meta window bondho). Customer abar message korle pathano jabe.' });
+  }
+  addMessage(conv.id, 'agent', 'text', f.message);
+  const out = await sendThreadMessage(conv, f.message, 'HUMAN_AGENT');
+  if (out.status === 'sent' || out.status === 'queued') {
+    db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+    return res.json({ ...f, sent: 1, message: out.status === 'sent' ? 'Follow-up pathano hoyeche — bhodro vabe, ekbar-i.' : 'Follow-up queue-e ache (cooldown/send fail) — nije theke pathano hobe, ekbar-i.' });
+  }
+  return res.json({ ...f, sent: 0, message: 'Follow-up pathano jay ni — ' + (out.reason || 'page connect nei') });
 });
 
 // ---------- tickets ----------
@@ -1729,28 +2637,43 @@ app.post('/api/ai/assistant/ask', (req, res) => {
   res.json({ answer: hit ? `Chat-e pawa geche: "${hit.text}"` : 'Chat-e ei bisoye kichu pawa jay ni — "jene janacchi" bolte hobe, team-ke janano hoyeche.',
     source: hit ? 'chat-history' : 'not-found' });
 });
-app.post('/api/ai/assistant/draft', (req, res) => {
+app.post('/api/ai/assistant/draft', async (req, res) => {
   const { conversationId } = req.body || {};
   const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
   if (!c) return res.status(404).json({ error: 'Chat pawa jay ni.' });
   const last = db.prepare("SELECT * FROM messages WHERE conversation_id=? AND sender='customer' ORDER BY id DESC LIMIT 1").get(conversationId);
   if (!last) return res.json({ draft: 'Ekono customer-er kono message nei.', note: 'Agent nije theke kichu pathay na — tumi pore, bodle, nije pathabe.' });
-  const result = ai.agentReply(db, c, last.text);
+  const result = await ai.agentReply(db, c, last.text);
   res.json({ draft: result.reply || '(agent ekhon uttor dibe na — practice mode / AI off / human takeover)', source: result.source,
     note: 'Agent nije theke kichu pathay na — tumi pore, dorkar hole bodle, nije pathabe.' });
 });
 
 // ---------- broadcasts / comments / voice order ----------
-app.post('/api/broadcasts', (req, res) => {
+app.post('/api/broadcasts', async (req, res) => {
   const { offer = '12-ghontar free delivery', hours = 12 } = req.body || {};
-  // Goto 24 ghontay jara message koreche
+  // Goto 24 ghontay jara message koreche — sudhu tader-i (Meta 24h window;
+  // promo offer-e kono tag chole na, tai window-er baire kauke pathano jay na)।
+  // Age sudhu DB-te likhe "pathano hoyeche" bola hoto — ekhon asol-e pathano
+  // hoy (audit P0-3), ar na parle shotti-ta janano hoy।
   const convs = db.prepare("SELECT * FROM conversations WHERE updated_at >= datetime('now','localtime','-24 hours')").all();
   const text = `🎁 Offer! ${offer} — ${hours} ghontar jonno! Utter dile agent nijei bujhbe offer-ta tomar jonno kina.`;
-  convs.forEach(cv => addMessage(cv.id, 'agent', 'text', text));
+  let sent = 0, queued = 0, skipped = 0;
+  for (const cv of convs) {
+    const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(cv.customer_id);
+    if (cust && cust.do_not_contact) { skipped++; continue; }
+    if (!windowOpenForConversation(cv.id, 24)) { skipped++; continue; }
+    addMessage(cv.id, 'agent', 'text', text);
+    const out = await sendThreadMessage(cv, text, null); // RESPONSE, tag noy
+    if (out.status === 'sent') sent++; else if (out.status === 'queued') queued++; else skipped++;
+    await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
+  }
   const r = db.prepare('INSERT INTO broadcasts (offer,audience,hours,sent_count) VALUES (?,?,?,?)')
-    .run(offer, 'last-24h messengers', hours, convs.length);
+    .run(offer, 'last-24h messengers', hours, sent + queued);
   res.json({ ...db.prepare('SELECT * FROM broadcasts WHERE id=?').get(Number(r.lastInsertRowid)),
-    message: `${convs.length} jon-ke offer pathano hoyeche. Tara uttor dile agent nijei bojhe offer-ta kar jonno, kotokkhon-er jonno.` });
+    sent, queued, skipped,
+    message: sent + queued > 0
+      ? `${sent} jon-ke offer pathano hoyeche${queued ? `, ${queued} ta queue-e ache (cooldown/send fail — nije theke jabe)` : ''}${skipped ? `, ${skipped} jon-ke pathano jay ni (24h window bondho / do-not-contact)` : ''}.`
+      : `Karo kachei offer pathano jay ni — ${skipped} jon-er 24h window bondho (customer abar message korle pathano jabe).` });
 });
 app.get('/api/broadcasts', (req, res) => res.json(db.prepare('SELECT * FROM broadcasts ORDER BY id DESC').all()));
 app.post('/api/comments/simulate', (req, res) => {
@@ -1817,8 +2740,9 @@ app.get('/api/channels/fb-check', async (req, res) => {
     const j = await r.json();
     if (!r.ok || (j && j.error)) return res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: false, error: (j && j.error && j.error.message) || 'Meta check kora jay ni.' });
     const apps = (j && j.data) || [];
-    const mine = apps.some(a => String(a.id) === String(FB_APP_ID));
-    res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: mine, subscribedApps: apps.map(a => ({ id: a.id, name: a.name, subscribed_fields: a.subscribed_fields })) });
+    const mine = apps.find(a => String(a.id) === String(FB_APP_ID)) || null;
+    const fields = (mine && mine.subscribed_fields) || [];
+    res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: !!mine, feedSubscribed: fields.includes('feed'), subscribedApps: apps.map(a => ({ id: a.id, name: a.name, subscribed_fields: a.subscribed_fields })) });
   } catch (e) {
     res.json({ connected: true, pageId: fb.page_id, pageName: fb.page_name, subscribed: false, error: String(e && e.message || e).slice(0, 200) });
   }
@@ -1835,6 +2759,48 @@ app.post('/api/channels/facebook/disconnect', async (req, res) => {
   upsert.run('ch_last_logout', new Date().toISOString());
   logActivity('Owner', 'Channels', 'Facebook page disconnect', fb ? fb.page_name : 'demo');
   res.json({ ok: true, message: 'Facebook page disconnect kora hoyeche.' });
+});
+
+// ---------- outbox (queue + cooldown status) ----------
+// Dashboard-e boro alert + Outbox view — owner jeno jane reply kothay atke ache.
+app.get('/api/outbox/status', (req, res) => {
+  const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  const counts = outboxCounts();
+  const until = getCooldownUntil();
+  res.json({ connected: !!fb, pageName: fb ? fb.page_name : '',
+    coolingDown: isCoolingDown(), cooldownUntil: until ? new Date(until).toISOString() : null,
+    cooldownReason: getSetting('meta_cooldown_reason') || '', ...counts });
+});
+app.get('/api/outbox', (req, res) => {
+  const rows = db.prepare('SELECT * FROM outbox ORDER BY id DESC LIMIT 100').all();
+  res.json(rows);
+});
+app.post('/api/outbox/:id/retry', (req, res) => {
+  const row = db.prepare('SELECT * FROM outbox WHERE id=?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Outbox row pawa jay ni.' });
+  db.prepare("UPDATE outbox SET status='queued', attempts=0, next_try_at=?, last_error='' WHERE id=?").run(new Date().toISOString(), row.id);
+  res.json({ ok: true });
+});
+app.post('/api/outbox/process', async (req, res) => {
+  const out = await processOutbox({});
+  res.json(out);
+});
+// Test-only endpoints (IB_TEST_MODE=1 chara 404 — production-e kono kaj nei):
+app.post('/api/test/fail-sends', (req, res) => {
+  if (process.env.IB_TEST_MODE !== '1') return res.status(404).json({ error: 'Not found.' });
+  global.__ibFailSends = !!(req.body && req.body.fail);
+  res.json({ failSends: !!global.__ibFailSends });
+});
+app.post('/api/test/outbox-process', async (req, res) => {
+  if (process.env.IB_TEST_MODE !== '1') return res.status(404).json({ error: 'Not found.' });
+  if (req.body && req.body.clearCooldown) clearCooldown();
+  const out = await processOutbox({ force: true });
+  res.json(out);
+});
+app.post('/api/test/scheduler-run', async (req, res) => {
+  if (process.env.IB_TEST_MODE !== '1') return res.status(404).json({ error: 'Not found.' });
+  await runScheduledJobs();
+  res.json({ ok: true });
 });
 
 app.get('/api/settings', (req, res) => {
@@ -2067,7 +3033,7 @@ app.get('/order/:number', (req, res) => {
   ${existingReview ? `<p style="text-align:center;font-size:15px">You rated this order: ${'⭐'.repeat(existingReview.stars)} (${existingReview.stars}/5)</p>`
   : `<button class="btn" id="rateBtn" style="border:0;width:100%;cursor:pointer">⭐ Rate us</button>
   <div id="rateModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);align-items:center;justify-content:center;z-index:50"><div style="background:#fff;border-radius:16px;padding:20px;max-width:340px;width:90%"><h3 style="margin:0 0 4px">Rate us</h3><p style="color:#6B7280;font-size:13px;margin:0 0 12px">Apnar oviggota kemon chilo?</p><div id="rateStars" style="font-size:32px;letter-spacing:4px;cursor:pointer"><span data-star="1">☆</span><span data-star="2">☆</span><span data-star="3">☆</span><span data-star="4">☆</span><span data-star="5">☆</span></div><p id="rateLabel" style="color:#6B7280;font-size:13px">Star beche nin</p><textarea id="rateText" rows="3" maxlength="400" placeholder="Comment (optional)" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #D8D5C8;border-radius:8px"></textarea><button id="rateSubmit" class="btn" style="border:0;width:100%;cursor:pointer;opacity:.5" disabled>Submit</button><button id="rateClose" style="border:0;background:none;width:100%;padding:10px;cursor:pointer;color:#6B7280">Close</button><p id="rateDone" style="display:none;text-align:center;font-weight:700">Dhonnobad! ⭐ Rating-ta page review hisebe save holo.${fbReviewsUrl ? `<br><a href="${escHtml(fbReviewsUrl)}" target="_blank" rel="noopener" style="font-weight:400">Facebook page-eo review din ↗</a>` : ''}</p></div></div>
-  <script>(function(){var modal=document.getElementById('rateModal');if(!modal)return;var picked=0;function open(){modal.style.display='flex';}function close(){modal.style.display='none';}document.getElementById('rateBtn').addEventListener('click',open);document.getElementById('rateClose').addEventListener('click',close);modal.addEventListener('click',function(e){if(e.target===modal)close();});var labels=['','Poor','Fair','Good','Very good','Great'];var stars=document.querySelectorAll('#rateStars span');stars.forEach(function(s){s.addEventListener('click',function(){picked=Number(s.getAttribute('data-star'));stars.forEach(function(x){x.textContent=Number(x.getAttribute('data-star'))<=picked?'★':'☆';});document.getElementById('rateLabel').textContent=labels[picked];var b=document.getElementById('rateSubmit');b.disabled=false;b.style.opacity='1';});});document.getElementById('rateSubmit').addEventListener('click',function(){if(!picked)return;fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:${o.id},stars:picked,text:document.getElementById('rateText').value})}).then(function(r){return r.json();}).then(function(d){if(d&&d.id){document.getElementById('rateDone').style.display='block';document.getElementById('rateSubmit').style.display='none';setTimeout(function(){close();var b=document.getElementById('rateBtn');if(b)b.outerHTML='<p style="text-align:center;font-size:15px">You rated this order: '+'⭐'.repeat(picked)+' ('+picked+'/5)</p>';},1200);}else{alert((d&&d.error)||'Rating save hoy ni.');}});});if(new URLSearchParams(location.search).get('rate')==='1')open();})();</script>`}
+  <script>(function(){var modal=document.getElementById('rateModal');if(!modal)return;var picked=0;function open(){modal.style.display='flex';}function close(){modal.style.display='none';}document.getElementById('rateBtn').addEventListener('click',open);document.getElementById('rateClose').addEventListener('click',close);modal.addEventListener('click',function(e){if(e.target===modal)close();});var labels=['','Poor','Fair','Good','Very good','Great'];var stars=document.querySelectorAll('#rateStars span');stars.forEach(function(s){s.addEventListener('click',function(){picked=Number(s.getAttribute('data-star'));stars.forEach(function(x){x.textContent=Number(x.getAttribute('data-star'))<=picked?'★':'☆';});document.getElementById('rateLabel').textContent=labels[picked];var b=document.getElementById('rateSubmit');b.disabled=false;b.style.opacity='1';});});document.getElementById('rateSubmit').addEventListener('click',function(){if(!picked)return;fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:${o.id},stars:picked,text:document.getElementById('rateText').value,token:'${o.short_code}'})}).then(function(r){return r.json();}).then(function(d){if(d&&d.id){document.getElementById('rateDone').style.display='block';document.getElementById('rateSubmit').style.display='none';setTimeout(function(){close();var b=document.getElementById('rateBtn');if(b)b.outerHTML='<p style="text-align:center;font-size:15px">You rated this order: '+'⭐'.repeat(picked)+' ('+picked+'/5)</p>';},1200);}else{alert((d&&d.error)||'Rating save hoy ni.');}});});if(new URLSearchParams(location.search).get('rate')==='1')open();})();</script>`}
   <a class="btn" href="/app">Ask the shop in chat</a>
   <div class="dotted"></div>
   <div class="thanks"><p>Thank you for shopping with ${escHtml(shop)}</p><p class="q">Questions? Just reply in this chat.</p><p class="pw">◆ Powered by ${escHtml(config.brandName)}</p></div>
@@ -2104,6 +3070,96 @@ setTimeout(async () => {
     console.log('[catalog] boot auto-restore fail:', String(e && e.message || e).slice(0, 120));
   }
 }, 3000);
+
+// ---------- out-of-conversation sends (broadcast / follow-up / dispatch) ----------
+// Meta 24h window (audit P1-1): customer-er sesh message-er 24h por regular
+// message jay na (error 2018278). Tai age window check — sesh CUSTOMER
+// message-er somoy theke mapo. Tag:
+//   - kono tag noy (RESPONSE): sudhu 24h-er vitore (broadcast offer — promo,
+//     tag diye pathano Meta-r niyom-e nishedh).
+//   - HUMAN_AGENT: 7 din porjonto, sudhu asol follow-up-e (follow-up send).
+//   - POST_PURCHASE_UPDATE: 7 din porjonto, order/shipping update-e (dispatch,
+//     status change) — etai Meta-r niyom-moto tag.
+// Window bondho thakle send-i noy — dashboard-e note + skip (customer abar
+// message korle window khulbe). Sob outbox queue diye jay — fail hole backoff.
+function windowOpenForConversation(convId, hours = 24) {
+  const row = db.prepare("SELECT MAX(created_at) AS t FROM messages WHERE conversation_id=? AND sender='customer'").get(convId);
+  if (!row || !row.t) return false;
+  const last = new Date(String(row.t).replace(' ', 'T')).getTime();
+  return Number.isFinite(last) && (Date.now() - last) < hours * 3600 * 1000;
+}
+async function sendThreadMessage(conv, text, tag) {
+  const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(conv.customer_id);
+  const page = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  if (!cust || !cust.external_id || !page || !page.page_token) return { status: 'skipped', reason: 'page/customer connect nei' };
+  const body = { recipient: { id: cust.external_id },
+    messaging_type: tag ? 'MESSAGE_TAG' : 'RESPONSE',
+    ...(tag ? { tag } : {}), message: { text } };
+  if (isCoolingDown()) {
+    enqueueOutbox({ recipientId: cust.external_id, pageId: page.page_id, body, kind: 'text', conversationId: conv.id });
+    return { status: 'queued', reason: 'cooldown — queue-e ache' };
+  }
+  const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(page.page_token)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) {
+    let ej = null, eb = '';
+    try { ej = await r.json(); eb = JSON.stringify(ej).slice(0, 300); } catch (_) {}
+    console.log('[fb-send-error]', 'thread', 'status=', r.status, eb);
+    const ge = (ej && ej.error) || {};
+    if (isRestrictionError(ge)) setCooldown(COOLDOWN_MIN, 'Meta 1893063 — temporary messaging restriction');
+    enqueueOutbox({ recipientId: cust.external_id, pageId: page.page_id, body, kind: 'text', conversationId: conv.id });
+    return { status: 'queued', reason: 'send fail — queue-e ache' };
+  }
+  return { status: 'sent' };
+}
+
+// Outbox scheduler: proti 60s-e due reply gulo pathao (cooldown thakle noy).
+setInterval(() => { processOutbox().catch(e => console.log('[outbox] process fail:', String(e && e.message || e).slice(0, 120))); }, 60 * 1000);
+// ---------- scheduled jobs (audit P1-10): due follow-ups + post-delivery review ----------
+// Age dueFollowups() sudhu list korto — keu pathato na। Ekhon proti 5 min-e
+// scheduler nije theke pathay (HUMAN_AGENT / POST_PURCHASE_UPDATE tag-e,
+// window check + do_not_contact somman kore)।
+async function runScheduledJobs() {
+  // Due follow-ups: somoy hole nije theke pathao (ekbar-i — sent=1 hoye jay)।
+  try {
+    const due = ai.dueFollowups(db).filter(f => {
+      if (!f.due_at) return true;
+      const t = new Date(String(f.due_at).replace(' ', 'T')).getTime();
+      return !Number.isFinite(t) || t <= Date.now();
+    }).slice(0, 5);
+    for (const f of due) {
+      const lead = db.prepare('SELECT * FROM leads WHERE id=?').get(f.lead_id);
+      if (!lead) continue;
+      const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(lead.customer_id);
+      if (!conv || !windowOpenForConversation(conv.id, 24 * 7)) continue;
+      addMessage(conv.id, 'agent', 'text', f.message);
+      const out = await sendThreadMessage(conv, f.message, 'HUMAN_AGENT');
+      if (out.status === 'sent' || out.status === 'queued') db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+      await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
+    }
+    if (due.length) console.log('[scheduler] follow-ups due:', due.length);
+  } catch (e) { console.log('[scheduler] followups fail:', String(e && e.message || e).slice(0, 120)); }
+  // Post-delivery review request (delivery-r 1 din por, ekbar-i)।
+  try {
+    const orders = db.prepare(`SELECT * FROM orders WHERE status='Delivered' AND (review_requested=0 OR review_requested IS NULL)
+      AND status_changed_at != '' AND status_changed_at <= datetime('now','localtime','-1 day') LIMIT 5`).all();
+    for (const o of orders) {
+      const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
+      if (!conv || !windowOpenForConversation(conv.id, 24 * 7)) continue;
+      const text = `Order ${o.order_number} deliver hoyeche 1 din holo — kemon laglo? 1 theke 5 star-e rating dile khushi hobo ⭐`;
+      addMessage(conv.id, 'agent', 'text', text);
+      const out = await sendThreadMessage(conv, text, 'POST_PURCHASE_UPDATE');
+      if (out.status === 'sent' || out.status === 'queued') db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+      await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
+    }
+    if (orders.length) console.log('[scheduler] review requests due:', orders.length);
+  } catch (e) { console.log('[scheduler] reviews fail:', String(e && e.message || e).slice(0, 120)); }
+}
+setInterval(() => { runScheduledJobs().catch(() => {}); }, 5 * 60 * 1000);
+if (process.env.IB_TEST_MODE !== '1') setTimeout(() => { runScheduledJobs().catch(() => {}); }, 60 * 1000);
+// Photo hash precompute (background, best-effort): catalog/page/website
+// chobi-r hash age theke toiri thakle Messenger-e chobi elei milbe.
+setTimeout(() => { photoHash.refreshPhotoHashes(db, __dirname).catch(() => {}); }, 10000);
 
 // ---------- compatibility endpoints (frontend app.js calls these) ----------
 // Team assignment column (older DBs may not have it)
@@ -2205,45 +3261,98 @@ app.get('/api/ai/knowledge', (req, res) => {
 });
 
 // Review-request alias (frontend calls this name)
-app.post('/api/orders/:id/review-request', (req, res) => {
+app.post('/api/orders/:id/review-request', async (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
   if (!o) return res.status(404).json({ error: 'Order pawa jay ni.' });
   const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
   const text = 'Order confirm hoyeche! Kemon laglo — 1 theke 5 star-e rating din ⭐ (ek tap-e). Delivery-r 1 din por review link pathano hobe.';
-  if (conv) addMessage(conv.id, 'agent', 'text', text);
-  res.json({ ok: true, kind: 'rating', message: text });
+  if (!conv) return res.json({ ok: false, message: 'Customer-er conversation pawa jay ni.' });
+  addMessage(conv.id, 'agent', 'text', text);
+  if (!windowOpenForConversation(conv.id, 24 * 7)) {
+    return res.json({ ok: false, kind: 'rating', message: 'Review request pathano jay ni — 7-din window bondho (customer abar message korle pathano jabe). Dashboard-e note hisebe rakha holo.' });
+  }
+  const out = await sendThreadMessage(conv, text, 'POST_PURCHASE_UPDATE');
+  db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+  res.json({ ok: out.status !== 'skipped', kind: 'rating', delivery: out.status, message: out.status === 'sent' ? text : 'Review request queue-e ache — nije theke pathano hobe.' });
 });
 
 // ---------- comments: reply (naam dhore uttor + inbox-e product) ----------
-app.post('/api/comments/:id/reply', (req, res) => {
+// Age sudhu local DB-te likhe "uttor deoa hoyeche" bola hoto — ekhon asol-e
+// Facebook comment-e reply post hoy (audit P1-12); comment_id na thakle
+// (simulate/purono row) shotti-ta janano hoy, mithya noy।
+app.post('/api/comments/:id/reply', async (req, res) => {
   const c = db.prepare('SELECT * FROM comments WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Comment pawa jay ni.' });
   const { reply = '' } = req.body || {};
   if (!reply) return res.status(400).json({ error: 'Uttor-ta likhte hobe.' });
-  db.prepare("UPDATE comments SET reply=?, status='replied' WHERE id=?").run(reply, c.id);
-  db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Owner',
-    `Comment-e uttor deoa hoyeche (${c.commenter}) — naam dhore, carousel soho inbox-e pathano hoyeche.`);
-  res.json(db.prepare('SELECT * FROM comments WHERE id=?').get(c.id));
+  const page = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  let posted = false, inboxSent = false;
+  if (c.comment_id && page && page.page_token) {
+    const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(c.comment_id)}/comments?access_token=${encodeURIComponent(page.page_token)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: reply }) });
+    if (r.ok) posted = true;
+    else {
+      let eb = '';
+      try { eb = JSON.stringify(await r.json()).slice(0, 200); } catch (_) {}
+      console.log('[fb-comment-error]', c.comment_id, 'status=', r.status, eb);
+    }
+  }
+  // Commenter-er Messenger conversation thakle okhaneo product card.
+  const prods = ai.findProducts(db, c.text || '');
+  if (prods.length) {
+    const cr = c.comment_id ? db.prepare('SELECT * FROM comment_replies WHERE comment_id=?').get(c.comment_id) : null;
+    const cust = cr && cr.commenter_id ? db.prepare('SELECT * FROM customers WHERE external_id=?').get(String(cr.commenter_id)) : null;
+    const conv = cust ? db.prepare('SELECT * FROM conversations WHERE customer_id=? AND channel=? ORDER BY id DESC LIMIT 1').get(cust.id, 'Messenger') : null;
+    if (conv && conv.status === 'AI' && page && page.page_token && windowOpenForConversation(conv.id, 24)) {
+      const pr = ai.photoCardReply(db, conv, prods[0]);
+      addMessage(conv.id, 'agent', 'product-card', prods[0].name, prods[0].id);
+      addMessage(conv.id, 'agent', 'text', pr.reply);
+      await sendItemToMessenger(String(cr.commenter_id), page.page_token, { kind: 'card', product: prods[0] }, req, { pageId: page.page_id, conversationId: conv.id });
+      await sendItemToMessenger(String(cr.commenter_id), page.page_token, { kind: 'text', text: pr.reply }, req, { pageId: page.page_id, conversationId: conv.id });
+      inboxSent = true;
+    }
+  }
+  db.prepare("UPDATE comments SET reply=?, status=? WHERE id=?").run(reply, posted ? 'replied' : 'failed', c.id);
+  if (posted) {
+    db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Owner',
+      `Comment-e uttor deoa hoyeche (${c.commenter}) — Facebook-e post hoyeche${inboxSent ? ', inbox-eo product card pathano hoyeche' : ''}.`);
+  }
+  res.json({ ...db.prepare('SELECT * FROM comments WHERE id=?').get(c.id), posted, inboxSent,
+    message: posted ? 'Comment-e uttor Facebook-e post hoyeche.' : (c.comment_id ? 'Facebook-e post hoy ni (Graph error — log dekhen).' : 'Facebook-e post kora jay ni — ei comment-er Facebook ID nei (dashboard simulate / purono comment).') });
 });
 
 // ---------- orders: bulk dispatch (Approved/Processing/Ready to Ship -> In Transit) ----------
-app.post('/api/orders/bulk/dispatch', (req, res) => {
+// Bulk-e immediate send burst hobe na — prottek notice outbox queue-e jay,
+// scheduler 1s gap-e pathay (manush-er moto, restriction-er risk nei)।
+app.post('/api/orders/bulk/dispatch', async (req, res) => {
   const { ids = [] } = req.body || {};
   const results = [];
-  (Array.isArray(ids) ? ids : []).forEach(id => {
+  for (const id of (Array.isArray(ids) ? ids : [])) {
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
-    if (!o) { results.push({ id, ok: false, error: 'Order pawa jay ni.' }); return; }
+    if (!o) { results.push({ id, ok: false, error: 'Order pawa jay ni.' }); continue; }
     if (!['Approved', 'Processing', 'Ready to Ship'].includes(o.status)) {
       results.push({ id, ok: false, error: 'Ei status-er order dispatch kora jay na (' + o.status + ').' });
-      return;
+      continue;
     }
     const courier = o.courier || 'Steadfast';
     const tracking = (o.tracking_link && !o.tracking_link.includes('track.example'))
       ? o.tracking_link : `${publicHost(req)}/o/${o.short_code || o.order_number}`;
-    db.prepare("UPDATE orders SET status='In Transit', courier=?, tracking_link=? WHERE id=?").run(courier, tracking, o.id);
+    db.prepare("UPDATE orders SET status='In Transit', courier=?, tracking_link=?, status_changed_at=? WHERE id=?").run(courier, tracking, nowLocal(), o.id);
     const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
-    if (conv) addMessage(conv.id, 'agent', 'text', `Apnar parcel pathano hoyeche! 🚚 Courier: ${courier}. Tracking: ${tracking}`);
-    results.push({ id, ok: true, status: 'In Transit', courier, tracking_link: tracking });
-  });
+    let delivery = 'skipped';
+    if (conv) {
+      const notice = `Apnar parcel pathano hoyeche! 🚚 Courier: ${courier}. Tracking: ${tracking}`;
+      addMessage(conv.id, 'agent', 'text', notice);
+      const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(o.customer_id);
+      const page = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+      if (cust && cust.external_id && page && page.page_token && windowOpenForConversation(conv.id, 24 * 7)) {
+        enqueueOutbox({ recipientId: cust.external_id, pageId: page.page_id,
+          body: { recipient: { id: cust.external_id }, messaging_type: 'MESSAGE_TAG', tag: 'POST_PURCHASE_UPDATE', message: { text: notice } },
+          kind: 'text', conversationId: conv.id });
+        delivery = 'queued';
+      } else delivery = 'window-closed';
+    }
+    results.push({ id, ok: true, status: 'In Transit', courier, tracking_link: tracking, delivery });
+  }
   res.json({ results });
 });

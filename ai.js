@@ -2,6 +2,10 @@
 // No paid API, no per-reply cost. Save Reply is the zero-cost core.
 // HARD RULES: never invent price/stock/discount — price comes only from the
 // seller's own product list. Unknown -> "jene janacchi" + notify team.
+// AI BRAIN (ai-brain.js, Gemini free tier): rule branches-er pore brain
+// jekono notun vashay uttor dey; brain na thakle (key nei / down / rate
+// limit) niche rule branches-i fallback — kichu vangbe na.
+const brain = require('./ai-brain');
 const SALAM_WORDS = ['assalamu alaikum','assalamualaikum','assalamu','alaikum','salam','hello','hi','hey','adaab'];
 const FILLER_WORDS = ['please','plz','bhai','bhaiya','apu','sir','maam','madam','ta','ti','na','ki','ekta','ektu'];
 
@@ -97,14 +101,27 @@ function findProductByCode(db, code) {
 }
 
 // --- Chat order draft: postback theke confirm porjonto naam/thikana/phone. ---
+// Draft 24 ghonta por expire hoy (audit P1-5): purono draft jeno ferot-asa
+// customer-ke abandoned product-er order-e na tane.
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 function getDraft(db, conversationId) {
-  return db.prepare('SELECT * FROM order_drafts WHERE conversation_id=?').get(conversationId) || null;
+  const d = db.prepare('SELECT * FROM order_drafts WHERE conversation_id=?').get(conversationId) || null;
+  if (d && d.created_at) {
+    const age = Date.now() - new Date(String(d.created_at).replace(' ', 'T')).getTime();
+    if (Number.isFinite(age) && age > DRAFT_TTL_MS) {
+      db.prepare('DELETE FROM order_drafts WHERE conversation_id=?').run(conversationId);
+      return null;
+    }
+  }
+  return d;
 }
 function saveDraft(db, conversationId, fields) {
-  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage)
-    VALUES (?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
+  const upsert = db.prepare(`INSERT INTO order_drafts (conversation_id,product_id,customer_name,address,phone,size,stage,coupon_code)
+    VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET
     product_id=excluded.product_id, customer_name=excluded.customer_name,
-    address=excluded.address, phone=excluded.phone, size=excluded.size, stage=excluded.stage`);
+    address=excluded.address, phone=excluded.phone, size=excluded.size, stage=excluded.stage,
+    coupon_code=excluded.coupon_code,
+    created_at=datetime('now','localtime')`);
   const cur = getDraft(db, conversationId) || {};
   upsert.run(conversationId,
     fields.product_id != null ? fields.product_id : (cur.product_id || 0),
@@ -112,7 +129,8 @@ function saveDraft(db, conversationId, fields) {
     fields.address != null ? fields.address : (cur.address || ''),
     fields.phone != null ? fields.phone : (cur.phone || ''),
     fields.size != null ? fields.size : (cur.size || ''),
-    fields.stage || cur.stage || 'awaiting-details');
+    fields.stage || cur.stage || 'awaiting-details',
+    fields.coupon_code != null ? fields.coupon_code : (cur.coupon_code || ''));
   return getDraft(db, conversationId);
 }
 function deleteDraft(db, conversationId) {
@@ -303,7 +321,10 @@ function cartPreview(settings, product, size, address) {
   const subtotal = Number(product.price || 0);
   let delivery = null;
   if (address) {
-    delivery = /dhaka/i.test(address) ? inside : outside;
+    // "Dhakar baire" thakle "dhaka" shobdo thakleo baire-r charge — vitore-r noy
+    // (calcTotal-er eki niyom; audit P1-3)।
+    const isOutside = /baire|outside|chittagong|khulna|sylhet|rajshahi|barisal|rangpur|mymensingh|comilla/i.test(address);
+    delivery = isOutside ? outside : inside;
     if (threshold > 0 && subtotal >= threshold) delivery = 0;
   }
   const total = delivery == null ? null : subtotal + delivery;
@@ -327,7 +348,7 @@ function isCompleteAddress(addr) {
   return /\d/.test(low) || ADDR_DETAIL_WORDS.some(w => low.includes(w.toLowerCase()));
 }
 
-function agentReply(db, conversation, text, opts = {}) {
+async function agentReply(db, conversation, text, opts = {}) {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
   // Sommodhon — Business Details "AI কীভাবে কথা বলবে" theke (default স্যার/ম্যাম)
@@ -384,6 +405,9 @@ function agentReply(db, conversation, text, opts = {}) {
       else {
       const hasProductRequest = findProducts(db, text).length > 0 && wantKeywords(text) &&
         !findProducts(db, text).some(x => x.id === prod.id);
+      // Customer onno product chaile purono draft MUCHE dao — nahole draft
+      // porer message-eo hijack korbe (audit P1-5)।
+      if (hasProductRequest) deleteDraft(db, conversation.id);
       if (!hasProductRequest) {
         const merged = {
           customer_name: det.name || draft.customer_name || '',
@@ -415,6 +439,32 @@ function agentReply(db, conversation, text, opts = {}) {
         return { reply: `অর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।`, source: 'order-collect', steps: ['seen', 'typing'], cost: 0 };
       }
       } // end else (not a question)
+    }
+  }
+
+  // 0b1) Coupon code chat-e (audit P1-7): age ignore hoto. Code thakle
+  // validate koro (meyad / min order / usage limit); valid hole draft-e
+  // bosao (confirm-e calcTotal discount debe), na thakle kon product-e
+  // apply korbe jigges koro. Kokhono banano discount noy.
+  {
+    const coupons = db.prepare('SELECT * FROM coupons').all();
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mentioned = coupons.find(c => new RegExp('\\b' + escRe(String(c.code || '')) + '\\b', 'i').test(text || ''));
+    if (mentioned) {
+      const today = new Date().toISOString().slice(0, 10);
+      const valid = (!mentioned.expiry || mentioned.expiry >= today)
+        && (Number(mentioned.usage_limit || 0) === 0 || Number(mentioned.used_count || 0) < Number(mentioned.usage_limit || 0));
+      const desc = mentioned.type === 'percent' ? `${mentioned.value}% char`
+        : mentioned.type === 'taka' ? `৳${mentioned.value} char` : 'free delivery';
+      if (!valid) {
+        return { reply: `${greet}${mentioned.code} coupon-ta ekhon valid noy (meyad sesh ba limit sesh hoye geche). Onno kono offer thakle janiye dicchi.`, source: 'coupon', steps: ['seen', 'typing'], cost: 0 };
+      }
+      const d0 = getDraft(db, conversation.id);
+      if (d0 && d0.product_id) {
+        saveDraft(db, conversation.id, { coupon_code: mentioned.code });
+        return { reply: `${greet}${mentioned.code} coupon apply holo — ${desc}! Order confirm korlei discount-ta bill-e dekhte parben.`, source: 'coupon', steps: ['seen', 'typing'], cost: 0 };
+      }
+      return { reply: `${greet}${mentioned.code} coupon-ta ache — ${desc}! Kon product-e apply korbo bolun, order-er somoy discount-ta bill-e chole asbe.`, source: 'coupon', steps: ['seen', 'typing'], cost: 0 };
     }
   }
 
@@ -573,6 +623,60 @@ function agentReply(db, conversation, text, opts = {}) {
   if (isGreetingOnly(text)) {
     const firstMsg = settings.ai_first_message || 'Kivabe sahajjo korte pari? Kon product lagbe bolun.';
     return { reply: `${greet}${firstMsg}`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+  }
+
+  // 2b) AI BRAIN (Gemini free tier): Save Reply + deterministic order/product
+  // branches-er pore, baki sobkichu — jekono notun vashay proshno, suggestion,
+  // multi-question — brain bujhe uttor dey. Brain na thakle (key nei / down /
+  // rate limit) niche rule branches-i fallback — kichu vangbe na.
+  if (opts.allowBrain !== false && brain.brainConfigured()) {
+    const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific });
+    if (parsed && parsed.reply) {
+      // Order: brain ja bollo ta server nijei jachai kore (product DB-te
+      // ache? naam/phone/puro thikana ache?) — jachai na hole confirm noy;
+      // daam/total kokhono LLM-er opor chere deoa hoy na (calcTotal DB theke).
+      if (parsed.order && parsed.order.product_code) {
+        const op = findProductByCode(db, parsed.order.product_code) || null;
+        const oname = String(parsed.order.name || '').trim();
+        const ophone = String(parsed.order.phone || '').replace(/[^0-9]/g, '');
+        const oaddr = String(parsed.order.address || '').trim();
+        const phoneOk = /^01[3-9]\d{8}$/.test(ophone);
+        const addrOk = brain.isCompleteAddress(oaddr);
+        if (op && oname && phoneOk && addrOk) {
+          return { confirmOrder: { product_id: op.id, customer_name: oname, phone: ophone, address: oaddr, size: String(parsed.order.size || '') },
+            source: 'ai-brain-order', steps: ['seen', 'typing'], cost: 0 };
+        }
+        if (op) {
+          // Kichu missing — draft-e jomao, sudhu missing-tai chao.
+          saveDraft(db, conversation.id, { product_id: op.id, customer_name: oname, address: oaddr, phone: phoneOk ? ophone : '', size: String(parsed.order.size || ''), stage: 'awaiting-details' });
+          const missing = [];
+          if (!oname) missing.push('নামটা');
+          if (!phoneOk) missing.push('ফোন নম্বরটা');
+          if (!oaddr || !addrOk) missing.push('সম্পূর্ণ ঠিকানাটা');
+          const ask = missing.length === 2 ? missing.join(' আর ') : missing.join(', ').replace(/, ([^,]*)$/, ' আর $1');
+          const detailHint = oaddr && !addrOk ? ' ঠিকানাটা বিস্তারিত দিন — বাড়ি/ফ্ল্যাট নম্বর আর রোডের নাম সহ।' : '';
+          return { card: op, reply: `${parsed.reply}\n\nঅর্ডারটা কনফার্ম করতে আপনার ${ask} দিন।${detailHint}`, source: 'ai-brain-collect', steps: ['seen', 'typing'], cost: 0 };
+        }
+        // Product-i nei — brain-er order ignore, niche fallback (kokhono banabe na).
+      }
+      // Product cards: code gulo DB-te miliye nao — ochena code bad.
+      let cards = null, card = null;
+      if (Array.isArray(parsed.product_codes) && parsed.product_codes.length) {
+        const found = parsed.product_codes.map(c => findProductByCode(db, c)).filter(Boolean);
+        if (found.length) cards = found.slice(0, 5);
+      }
+      if (parsed.card_code) card = findProductByCode(db, parsed.card_code) || null;
+      if (parsed.needs_team) {
+        handoverNotification(db, conversation, customer, name, text,
+          'Brain uttor dite pare ni — team check korche',
+          'Confirm the answer with the team and reply in this chat');
+      }
+      const out = { reply: parsed.reply, source: 'ai-brain', steps: ['seen', 'typing'], cost: 0 };
+      if (card) out.card = card;
+      if (cards) out.cards = cards;
+      if (parsed.needs_team) out.notifyTeam = true;
+      return out;
+    }
   }
 
   // 3) Product price / stock — ONLY from own product list (no-invention rule)

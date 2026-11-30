@@ -20,7 +20,9 @@ chat-e, code-e ba GitHub-e bosaben na — sudhu Render-err env var-e।
    - Verify token: apnar nijer ekta gopon token banan (jemon `ib_verify_...`) —
      ei eki token Render env var `FACEBOOK_VERIFY_TOKEN`-e bosate hobe।
    - **Verify and Save** chap din — server thik thakle Meta "verified" dekhabe।
-3. **Subscribe** korun: `messages` ar `messaging_postbacks` tick din।
+3. **Subscribe** korun: `messages`, `messaging_postbacks`, `messaging_feedback`
+   (native rating-er webhook) ar `feed` (page comment-er webhook) tick din —
+   comment reply-r jonno `feed` na thakle comment asbe na।
 4. **Instagram**-er jonno: Webhooks-e **Instagram** object-eo **messages**
    subscribe korun (na korle IG DM asbe na)।
 
@@ -34,6 +36,7 @@ Render dashboard → inboxbondhu service → Environment:
 | `FACEBOOK_APP_SECRET` | Meta app → Settings → Basic → App secret (Show) |
 | `FACEBOOK_VERIFY_TOKEN` | Apni step 2-e ja banalen |
 | `FACEBOOK_API_VERSION` | (optional) `v21.0` — na dile default v21.0 |
+| `GEMINI_API_KEY` | AI brain-er jonno (free key — Google AI Studio theke, kono card lage na; na thakle brain off, rule-based AI cholbe) |
 
 Tarpor **Manual Deploy → Deploy latest commit** (redeploy) korun।
 
@@ -41,7 +44,10 @@ Tarpor **Manual Deploy → Deploy latest commit** (redeploy) korun।
 
 1. InboxBondhu dashboard → **Channels** → **+ চ্যানেল যোগ করুন** →
    **Facebook পেজ → কানেক্ট করুন** → **Facebook diye connect korun**।
-2. Facebook login → page beche nin → permission din (message pora + uttor)।
+2. Facebook login → page beche nin → permission din (message pora + uttor +
+   comment pora/reply — `pages_read_user_content` + `pages_manage_engagement` —
+   comment auto-reply-r jonno ei 2 ta scope lage; scope bodle gele page-ta
+   abar connect korte hoy)।
 3. Page connect hole Channels-e page-er naam + **Real connect** badge dekhabe,
    ar Instagram Business account thakle `@username`-o dekhabe।
 4. Test korun: page-er Messenger-e "sharee lagbe" likhun — AI card pathabe,
@@ -77,10 +83,33 @@ tarpor embed code-ta copy kore apnar website-er `</body>`-err age bosan:
 
 Visitor likhle AI uttor dibe, order-o nibe — chat-ta Inbox-e jomte thakbe।
 
+## 7. Manush-er moto pathano — Meta restriction jate na ashe (khub dorkari)
+
+Meta ei system-ta block kore na — onno boro platform-rao eki system chalay,
+oder block hoy na। Block hoy **bebohar** kharap hole: notun app + notun page-e
+automated message, burst-e send, ekoi message bar bar, admin nijer page-e
+nije test, restriction cholakalin-o send kora। Tai app nije thekei ei
+niom-gulo mane (code-e kora ache, owner-er kichu korte hobe na):
+
+1. **Ek reply-e jekhane somvob EKTA message** — text+card miliye pathano hoy।
+2. **Send-er majhe 1 second gap** — manush-er moto aste aste jay।
+3. **Restriction (code 10 / subcode 1893063) asle pura app-e hard stop** —
+   ar kono send-er chesta noy; reply queue-e jome, **1h → 4h → 12h → 12h**
+   backoff-e nije theke retry hobe (minute-e minute-e noy)।
+4. **Live test sudhu non-admin account diye** — admin nijer page-e nije
+   message korle Meta-r filter-e sondeho bare। Ar test spam noy — age
+   dashboard-e (simulate) test, live-e sudhu ekta choto test।
+5. Cooldown cholle dashboard-e boro lal alert dekhabe + Outbox-e queue
+   dekhte parben।
+
 ## Troubleshooting
 
 - **"Meta app setup kora hoy ni"** — Render env var bosano hoy ni ba redeploy
   hoy ni। Env var check kore redeploy korun।
+- **"Reply jacche na / temporarily restricted (1893063)"** — Meta-r
+  temporary ban, sadharonoto ~24h-e nije theke uthe। Cooldown cholakalin
+  **kono send-er chesta korben na** (ban aro bare) — reply queue-e jomche,
+  nije thekei pathano hobe। Outbox-e dekhte parben।
 - **Webhook verify fail** — Callback URL thik ache kina ar Verify token
   env var-er sathe milche kina check korun।
 - **Message asche na** — page-ta subscribe ache kina check korun

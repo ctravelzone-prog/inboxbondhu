@@ -25,6 +25,37 @@ function fmtDate(ts) {
   if (isNaN(d)) return esc(String(ts));
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmtTime(ts);
 }
+function parseTs(ts) {
+  if (!ts) return null;
+  const d = new Date(String(ts).replace(' ', 'T'));
+  return isNaN(d) ? null : d;
+}
+// Relative time — real inbox-er chat list / notification-er moto: just now, 5m, 2h, 3d, 4mo
+function fmtRelative(ts) {
+  const d = parseTs(ts);
+  if (!d) return '';
+  const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h';
+  const dd = Math.floor(h / 24);
+  if (dd < 30) return dd + 'd';
+  const mo = Math.floor(dd / 30);
+  if (mo < 12) return mo + 'mo';
+  return Math.floor(mo / 12) + 'y';
+}
+function waitedStr(ts) {
+  const d = parseTs(ts);
+  if (!d) return '';
+  const m = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
+  if (m < 1) return 'waited just now';
+  if (m < 60) return 'waited ' + m + 'm';
+  const h = Math.floor(m / 60);
+  if (h < 24) return 'waited ' + h + 'h';
+  return 'waited ' + Math.floor(h / 24) + 'd';
+}
 function fmtMoney(n) {
   if (n == null || n === '' || isNaN(Number(n))) return '[bracket]';
   return '৳' + Number(n).toLocaleString('en-US');
@@ -66,6 +97,17 @@ const state = {
   conversations: [],
   convFilter: 'all',
   convSearch: '',
+  convTab: 'open',
+  convMine: false,
+  convUnanswered: false,
+  convSort: 'newest',
+  convChannel: '',
+  pinnedChats: JSON.parse(localStorage.getItem('ib_pinned_chats') || '[]'),
+  notifPeriod: '60d',
+  notifTab: 'needs',
+  notifChip: 'everything',
+  notifSelected: new Set(),
+  chLang: 'bn',
   activeConvId: null,
   activeConv: null,
   activeCustomer: null,
@@ -81,10 +123,16 @@ const state = {
 const ORDER_STATUSES = ['Pending', 'On Hold', 'Approved', 'Processing', 'Ready to Ship', 'In Transit', 'Delivered'];
 const CHANNEL_ICONS = { Messenger: '💬', Instagram: '📸', WhatsApp: '🟢', Website: '🌐' };
 const VIEW_TITLES = {
-  inbox: 'Inbox', team: 'Team', assistant: 'Assistant', leads: 'Lead',
-  orders: 'Orders', followups: 'Follow-ups', bookings: 'Bookings',
-  aiagent: 'AI Agent', savereply: 'Save Reply', products: 'Products',
-  coupons: 'Coupons', tickets: 'Tickets', settings: 'Settings',
+  overview: 'Overview', inbox: 'Inbox', leads: 'Lead', orders: 'Orders',
+  products: 'Products', notifications: 'Notifications', comments: 'Comments',
+  savereply: 'Saved Replies', analytics: 'Analytics', calldesk: 'Call Desk',
+  tickets: 'Tickets', bookings: 'Bookings', activity: 'Activity',
+  announcements: 'Announcements', assistant: 'Assistant', coupons: 'Coupons',
+  followups: 'Follow-ups', broadcasts: 'Broadcasts', knowledge: 'Knowledge',
+  websitechat: 'Website Chat', aiagent: 'Agent Desk', delivery: 'Delivery',
+  posts: 'Posts', channels: 'Channels', business: 'Business Details',
+  billing: 'Billing', team: 'Team', videoguide: 'Video Guide',
+  help: 'Help', feedback: 'Feedback', device: 'This device',
 };
 
 /* ================= Toast & modal ================= */
@@ -197,6 +245,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
   state.user = data.user || { name: 'Admin', role: 'Owner', email };
   const me = $('#meName'); if (me && state.user.name) me.textContent = state.user.name;
   const mr = $('#meRole'); if (mr && state.user.role) mr.textContent = state.user.role;
+  const meEmail = $('#meEmail'); if (meEmail && state.user.email) meEmail.textContent = state.user.email;
   toast('Welcome! Login hoyeche.', 'ok');
   showApp();
 });
@@ -211,10 +260,17 @@ $('#logoutBtn').addEventListener('click', () => {
 
 /* ================= Nav ================= */
 const VIEW_RENDERERS = {
-  inbox: renderInbox, team: renderTeam, assistant: renderAssistant, leads: renderLeads,
-  orders: renderOrders, followups: renderFollowups, bookings: renderBookings,
-  aiagent: renderAiAgent, savereply: renderSaveReply, products: renderProducts,
-  coupons: renderCoupons, tickets: renderTickets, settings: renderSettings,
+  overview: renderOverview, inbox: renderInbox, leads: renderLeads,
+  orders: renderOrders, products: renderProducts, notifications: renderNotifications,
+  comments: renderComments, savereply: renderSaveReply, analytics: renderAnalytics,
+  calldesk: renderCallDesk, tickets: renderTickets, bookings: renderBookings,
+  activity: renderActivity, announcements: renderAnnouncements,
+  assistant: renderAssistant, coupons: renderCoupons, followups: renderFollowups,
+  broadcasts: renderBroadcasts, knowledge: renderKnowledge, websitechat: renderWebsiteChat,
+  aiagent: renderAiAgent, delivery: renderDelivery, posts: renderPosts,
+  channels: renderChannels, business: renderBusinessDetails, billing: renderBilling,
+  team: renderTeam, videoguide: renderVideoGuide, help: renderHelp,
+  feedback: renderFeedback, device: renderDevice,
 };
 function switchView(view) {
   state.view = view;
@@ -224,6 +280,18 @@ function switchView(view) {
   const bd = $('.sidebar-backdrop'); if (bd) bd.remove();
   const fn = VIEW_RENDERERS[view];
   if (fn) fn();
+  updateNotifBadge();
+}
+// Notifications sidebar badge — attention (unread) item thakle count dekhay
+async function updateNotifBadge() {
+  const badge = $('#navNotifBadge');
+  if (!badge) return 0;
+  const data = await api('/api/notifications', { quiet: true });
+  const notes = asList(data);
+  const n = notes.filter(x => !x.read).length;
+  badge.hidden = n === 0;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  return n;
 }
 $$('#mainNav .nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 $('#hamburger').addEventListener('click', () => {
@@ -240,7 +308,17 @@ $('#hamburger').addEventListener('click', () => {
 });
 
 /* ================= Broadcast ================= */
-$('#broadcastBtn').addEventListener('click', () => {
+$('#helpFab').addEventListener('click', () => {
+  openModal('🎧 সাহায্য ও যোগাযোগ', `
+    <p>প্রশ্ন থাকলে Help page-e ১৪৯টি প্রশ্নের উত্তর আছে, আর লাইভ চ্যাটে জিজ্ঞেস করলে আমাদের AI এজেন্ট সাধারণত এক মিনিটের মধ্যে উত্তর দেয়।</p>
+    <div class="btn-row">
+      <button class="btn" id="fabHelpBtn">Help page খুলুন</button>
+      <button class="btn btn-outline" id="fabCloseBtn">বন্ধ করুন</button>
+    </div>`);
+  $('#fabHelpBtn').addEventListener('click', () => { closeModal(); switchView('help'); });
+  $('#fabCloseBtn').addEventListener('click', closeModal);
+});
+const _bb = $('#broadcastBtn'); if (_bb) _bb.addEventListener('click', () => {
   openModal('📣 Broadcast — 12-ghontar free delivery offer', `
     <p class="muted">Goto 24 ghontay jara message koreche, sobaike ekshathe ei offer pathano hobe. Jara reply dibe, agent nijei bojhe offer-ta kar jonno, kotokkhon-er jonno.</p>
     <form id="broadcastForm">
@@ -285,21 +363,31 @@ function statusBadge(status) {
     'In Transit': 'badge-amber', 'Delivered': 'badge-green',
     'open': 'badge-red', 'closed': 'badge-green', 'booked': 'badge-blue',
     'new': 'badge-blue', 'contacted': 'badge-amber', 'lost': 'badge-red', 'won': 'badge-green',
+    'pending': 'badge-amber', 'done': 'badge-green', 'live': 'badge-green',
+    'draft': 'badge-grey', 'finished': 'badge-grey', 'scheduled': 'badge-blue',
+    'requested': 'badge-blue', 'confirmed': 'badge-blue', 'completed': 'badge-green',
+    'no-show': 'badge-red', 'cancelled': 'badge-red', 'replied': 'badge-green',
+    'hidden': 'badge-grey', 'blocked': 'badge-red', 'ticket': 'badge-purple',
   };
   return '<span class="badge ' + (map[s] || 'badge-grey') + '">' + esc(s) + '</span>';
+}
+function maskPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  if (d.length < 7) return p || '';
+  return d.slice(0, 4) + '•••••••';
 }
 function productById(id) { return state.products.find(p => Number(p.id) === Number(id)); }
 
 /* ================= Boot ================= */
 (async function boot() {
   await loadConfig();
+  initShellExtras();
   if (state.token) {
     // Token thakle API check kore session thik ache kina dekhi
     const me = await api('/api/me', { quiet: true });
     if (me !== null) {
       state.user = me.user || me || { name: 'Admin', role: 'Owner' };
-      if (state.user.name) $('#meName').textContent = state.user.name;
-      if (state.user.role) $('#meRole').textContent = state.user.role;
+      const meEmail = $('#meEmail'); if (meEmail && state.user.email) meEmail.textContent = state.user.email;
       showApp();
       return;
     }
@@ -312,47 +400,130 @@ function productById(id) { return state.products.find(p => Number(p.id) === Numb
 /* ================= INBOX ================= */
 async function renderInbox() {
   const view = $('#view');
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
   view.innerHTML = `
+    <div class="inbox-head">
+      <h1 style="margin:0">Inbox</h1>
+      <button class="btn btn-outline btn-sm" id="inboxAlertsBtn">🔔 Alerts</button>
+    </div>
     <div class="inbox-layout">
       <div class="chat-list">
         <div class="chat-list-head">
-          <input type="text" id="convSearch" placeholder="🔍 Naam / phone / order / word…" value="${esc(state.convSearch)}">
-          <div class="pill-tabs" id="convFilters">
-            <button class="filter-chip ${state.convFilter === 'all' ? 'active' : ''}" data-f="all">Sob</button>
-            <button class="filter-chip ${state.convFilter === 'unread' ? 'active' : ''}" data-f="unread">Unread</button>
-            <button class="filter-chip ${state.convFilter === 'AI' ? 'active' : ''}" data-f="AI">AI</button>
-            <button class="filter-chip ${state.convFilter === 'Human' ? 'active' : ''}" data-f="Human">Human</button>
-            <button class="filter-chip ${state.convFilter === 'Messenger' ? 'active' : ''}" data-f="Messenger">Messenger</button>
-            <button class="filter-chip ${state.convFilter === 'Instagram' ? 'active' : ''}" data-f="Instagram">Instagram</button>
-            <button class="filter-chip ${state.convFilter === 'WhatsApp' ? 'active' : ''}" data-f="WhatsApp">WhatsApp</button>
-            <button class="filter-chip ${state.convFilter === 'Website' ? 'active' : ''}" data-f="Website">Website</button>
+          <div class="search-wrap">
+            <input type="text" id="convSearch" placeholder="Search name, phone or message" value="${esc(state.convSearch)}">
+            <kbd class="kbd-hint">/</kbd>
+          </div>
+          <div class="inbox-tabs" id="convTabs"></div>
+          <div class="inbox-chips">
+            <button class="filter-chip ${state.convMine ? 'active' : ''}" id="chipMine">👤 Mine</button>
+            <button class="filter-chip ${state.convUnanswered ? 'active' : ''}" id="chipUnanswered">💬 Unanswered</button>
+            <button class="filter-chip" id="chipFilters">⚙️ Filters</button>
+          </div>
+          <div class="sort-row">
+            <span class="small muted" id="convCountLabel"></span>
+            <span style="flex:1"></span>
+            <button class="link-btn" id="sortToggle" title="Sort bodlan">${state.convSort === 'newest' ? 'newest first ⇅' : 'oldest first ⇅'}</button>
+            <button class="icon-btn" id="inboxMoreBtn" title="New / example / how to use">…</button>
           </div>
         </div>
         <div id="chatListItems"></div>
       </div>
       <div class="chat-panel" id="chatPanel">
-        <div class="empty"><div class="empty-icon">💬</div><h3>Chat khulun</h3><p>Baam dik theke ekta chat beche nin — ekhane kothopokothon dekhabe.</p></div>
+        <div class="empty"><div class="empty-icon">💬</div><h3>The AI can show you how this works — a real chat, replayed.</h3><p>Baam dik theke ekta chat beche nin, ba niche theke example-ta dekhun.</p>
+        <div class="btn-row" style="justify-content:center"><button class="btn btn-sm" id="watchExampleBtn">▶ Watch an example</button>
+        <button class="btn btn-outline btn-sm" id="howToUseBtn">⋮ How to use</button></div></div>
       </div>
       <aside class="history-panel" id="historyPanel">
-        <h3>👤 Customer history</h3>
-        <p class="muted small">Chat khulle ekhane oi customer-er order, return record, courier record ar team note dekhabe.</p>
+        <h3>👤 Customer</h3>
+        <p class="muted small">Chat khulle ekhane oi customer-er info, team note, AI assistant, lead, follow-up ar booking dekhabe.</p>
       </aside>
     </div>`;
+  $('#inboxAlertsBtn').addEventListener('click', () => switchView('notifications'));
   $('#convSearch').addEventListener('input', (e) => { state.convSearch = e.target.value; renderChatList(); });
-  $$('#convFilters .filter-chip').forEach(c => c.addEventListener('click', () => {
-    state.convFilter = c.dataset.f;
-    $$('#convFilters .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+  $('#chipMine').addEventListener('click', (e) => { state.convMine = !state.convMine; e.currentTarget.classList.toggle('active', state.convMine); renderChatList(); });
+  $('#chipUnanswered').addEventListener('click', (e) => { state.convUnanswered = !state.convUnanswered; e.currentTarget.classList.toggle('active', state.convUnanswered); renderChatList(); });
+  $('#chipFilters').addEventListener('click', () => {
+    openModal('⚙️ Chat filters', `
+      <label>Channel</label>
+      <select id="fltChannel"><option value="">Sob channel</option>${['Messenger', 'Instagram', 'WhatsApp', 'Website'].map(ch => `<option ${state.convChannel === ch ? 'selected' : ''}>${ch}</option>`).join('')}</select>
+      <label>Status</label>
+      <select id="fltStatus"><option value="">Sob</option>${['AI', 'Human'].map(s => `<option ${state.convFilter === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <div class="btn-row"><button class="btn" id="fltApply">Apply korun</button>
+      <button class="btn btn-outline" id="fltClear">Clear korun</button></div>`);
+    $('#fltApply').addEventListener('click', () => {
+      state.convChannel = $('#fltChannel').value;
+      state.convFilter = $('#fltStatus').value || 'all';
+      closeModal(); renderChatList();
+    });
+    $('#fltClear').addEventListener('click', () => {
+      state.convChannel = ''; state.convFilter = 'all'; state.convMine = false; state.convUnanswered = false;
+      closeModal(); renderInbox();
+    });
+  });
+  $('#sortToggle').addEventListener('click', () => {
+    state.convSort = state.convSort === 'newest' ? 'oldest' : 'newest';
+    $('#sortToggle').textContent = state.convSort === 'newest' ? 'newest first ⇅' : 'oldest first ⇅';
     renderChatList();
-  }));
+  });
+  $('#inboxMoreBtn').addEventListener('click', () => {
+    openModal('⋮ Inbox menu', `
+      <div class="list-row"><div class="list-row-main"><strong>💬 New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
+      <button class="btn btn-sm" id="newChatGo">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>🛒 New sale</strong><p>Ekta order toiri korun.</p></div>
+      <button class="btn btn-sm" id="newSaleGo">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📅 Add booking</strong><p>Appointment book korun.</p></div>
+      <button class="btn btn-sm" id="newBookingGo">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>▶ Watch an example</strong><p>Ekta asol chat replay kore dekhun.</p></div>
+      <button class="btn btn-sm" id="newExampleGo">Dekhun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>⋮ How to use</strong><p>Inbox kivabe chalaben.</p></div>
+      <button class="btn btn-sm" id="newHowGo">Khulun</button></div>`);
+    $('#newChatGo').addEventListener('click', () => { closeModal(); openNewChatModal(); });
+    $('#newSaleGo').addEventListener('click', async () => { closeModal(); await loadProducts(); openOrderForm(); });
+    $('#newBookingGo').addEventListener('click', () => { closeModal(); switchView('bookings'); });
+    $('#newExampleGo').addEventListener('click', () => { closeModal(); showExampleChat(); });
+    $('#newHowGo').addEventListener('click', () => { closeModal(); showHowToUse(); });
+  });
+  const _web = $('#watchExampleBtn');
+  if (_web) _web.addEventListener('click', showExampleChat);
+  const _hub = $('#howToUseBtn');
+  if (_hub) _hub.addEventListener('click', showHowToUse);
   await loadConversations();
   renderChatList();
   if (state.activeConvId) openChat(state.activeConvId);
 }
+// "/" chaple inbox search-e focus (real inbox-er shortcut)
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && state.view === 'inbox' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName || '')) {
+    const s = $('#convSearch');
+    if (s) { e.preventDefault(); s.focus(); }
+  }
+});
+function showExampleChat() {
+  openModal('▶ Example chat — replay', `
+    <div class="chat-body" style="background:var(--surface-muted);border-radius:10px;min-height:0">
+      <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">Assalamu Alaikum, Panjabi-ta ki stock-e ache?<span class="msg-time">10:00 AM</span></div></div>
+      <div class="msg msg-agent-first">Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?<span class="msg-time">10:01 AM ✓✓ Seen</span></div>
+      <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">L size lagbe. Delivery charge koto?<span class="msg-time">10:02 AM</span></div></div>
+      <div class="msg msg-agent-next">Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.<span class="msg-time">10:02 AM ✓✓ Seen</span></div>
+    </div>
+    <p class="small muted" style="margin-top:10px">AI age seen dey, tarpor typing, tarpor naam dhore salam diye uttor dey — thik manusher moto. Uttor na janle age jiggesh kore, tarpor team-er kache pathay.</p>`);
+}
+function showHowToUse() {
+  openModal('⋮ How to use the Inbox', `
+    <p><strong>1.</strong> Baam dik theke chat beche nin — dan dike customer-er puro history dekhabe.</p>
+    <p><strong>2.</strong> Reply box-e likhun, ba <code>/</code> likhe Save Reply beche nin.</p>
+    <p><strong>3.</strong> Agent reply chaile ✦ Agent reply chap din — se seen → typing → reply dibe.</p>
+    <p><strong>4.</strong> Nije uttor dite chaile <code>.</code> likhun — AI chup thakbe. Arekta <code>.</code>-te abar agent.</p>
+    <p><strong>5.</strong> Order banate chaile chat-er product card-e "Eti nite chai" chap din.</p>
+    <p><strong>6.</strong> Chat sesh hole ✓ Done chap din — Done tab-e chole jabe.</p>`);
+}
+
 
 async function loadConversations() {
   const data = await api('/api/conversations', { quiet: true });
   state.conversations = asList(data);
   const totalUnread = state.conversations.reduce((a, c) => a + (Number(c.unread) || 0), 0);
+  const acc = $('#allChatsCount'); if (acc) acc.textContent = 'ALL CHATS (' + state.conversations.length + ')';
   const nav = $('#navUnread');
   if (nav) { nav.hidden = totalUnread === 0; nav.textContent = totalUnread > 99 ? '99+' : String(totalUnread); }
   return state.conversations;
@@ -367,41 +538,88 @@ function convName(c) {
 }
 function filteredConvs() {
   const q = state.convSearch.trim().toLowerCase();
-  return state.conversations.filter(c => {
-    if (state.convFilter === 'unread' && !(Number(c.unread) > 0)) return false;
+  const me = (state.user && state.user.name) || 'Admin';
+  let list = state.conversations.filter(c => {
+    const done = Number(c.done) === 1;
+    if (state.convTab === 'waiting' && !(Number(c.unread) > 0 && !done)) return false;
+    if (state.convTab === 'unread' && !(Number(c.unread) > 0)) return false;
+    if (state.convTab === 'open' && done) return false;
+    if (state.convTab === 'done' && !done) return false;
+    if (state.convMine && (c.assignee || '') !== me) return false;
+    if (state.convUnanswered && !(Number(c.unread) > 0 && (c.last_sender === 'customer' || (!c.last_sender && Number(c.unread) > 0)))) return false;
+    if (state.convChannel && c.channel !== state.convChannel) return false;
     if (state.convFilter === 'AI' && c.status !== 'AI') return false;
     if (state.convFilter === 'Human' && c.status !== 'Human') return false;
-    if (['Messenger', 'Instagram', 'WhatsApp', 'Website'].includes(state.convFilter) && c.channel !== state.convFilter) return false;
     if (q) {
       const hay = [convName(c), pick(c, ['phone', 'customer_phone'], ''), pick(c, ['last_message'], ''), String(c.id)].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+  const pinned = new Set(state.pinnedChats.map(Number));
+  list.sort((a, b) => {
+    const pa = pinned.has(Number(a.id)) ? 0 : 1, pb = pinned.has(Number(b.id)) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    const ta = parseTs(a.updated_at) || new Date(0), tb = parseTs(b.updated_at) || new Date(0);
+    return state.convSort === 'newest' ? tb - ta : ta - tb;
+  });
+  return list;
+}
+function convTabCounts() {
+  const all = state.conversations;
+  return {
+    waiting: all.filter(c => Number(c.unread) > 0 && Number(c.done) !== 1).length,
+    unread: all.filter(c => Number(c.unread) > 0).length,
+    open: all.filter(c => Number(c.done) !== 1).length,
+    done: all.filter(c => Number(c.done) === 1).length,
+  };
 }
 function renderChatList() {
   const box = $('#chatListItems');
   if (!box) return;
+  // Tabs (Waiting / Unread / Open N / Done) — real inbox-er moto
+  const tabsBox = $('#convTabs');
+  if (tabsBox) {
+    const counts = convTabCounts();
+    const tabs = [['waiting', 'Waiting'], ['unread', 'Unread'], ['open', 'Open'], ['done', 'Done']];
+    tabsBox.innerHTML = tabs.map(([t, label]) => {
+      const n = counts[t];
+      return `<button class="inbox-tab ${state.convTab === t ? 'active' : ''}" data-t="${t}">${label}${t === 'open' ? ' ' + n : (n ? ' ' + n : '')}</button>`;
+    }).join('');
+    $$('.inbox-tab', tabsBox).forEach(b => b.addEventListener('click', () => {
+      state.convTab = b.dataset.t;
+      renderChatList();
+    }));
+  }
   const list = filteredConvs();
+  const lbl = $('#convCountLabel');
+  if (lbl) lbl.textContent = list.length + (list.length === 1 ? ' chat' : ' chats');
   if (!list.length) {
-    box.innerHTML = emptyState('📭', 'Kono chat pelam na', state.conversations.length ? 'Search/filter bodle abar dekhun.' : 'Ekhono kono chat ashe ni. Customer message korlei ekhane dekhabe.');
+    box.innerHTML = emptyState('📭', 'No chats here yet.', state.conversations.length ? 'Search/filter bodle abar dekhun.' : 'Ekhono kono chat ashe ni. Customer message korlei ekhane dekhabe.');
     return;
   }
-  box.innerHTML = list.map(c => `
+  const pinned = new Set(state.pinnedChats.map(Number));
+  box.innerHTML = list.map(c => {
+    const sender = c.last_sender || (Number(c.unread) > 0 ? 'customer' : 'agent');
+    const preview = sender === 'agent' ? 'AI: ' + (c.last_message || '') : sender === 'human' ? 'You: ' + (c.last_message || '') : (c.last_message || '');
+    const labels = (c.customer && c.customer.labels) || '';
+    return `
     <div class="chat-item ${Number(c.id) === Number(state.activeConvId) ? 'active' : ''}" data-id="${c.id}">
       <span class="avatar">${esc(convName(c).charAt(0) || '?')}</span>
       <div class="chat-item-main">
-        <div class="chat-item-top"><strong>${esc(convName(c))}</strong><span class="chat-time">${fmtTime(c.updated_at || c.last_message_at)}</span></div>
-        <p class="chat-last">${esc(c.last_message || '')}</p>
+        <div class="chat-item-top"><strong>${esc(convName(c))}</strong><span class="chat-time">${fmtRelative(c.updated_at || c.last_message_at)}</span></div>
+        <p class="chat-last">${esc(preview)}</p>
         <div class="chat-meta">
-          <span class="channel-icon" title="${esc(c.channel || '')}">${CHANNEL_ICONS[c.channel] || '💬'} ${esc(c.channel || '')}</span>
-          ${statusBadge(c.status || 'AI')}
-          ${Number(c.unread) > 0 ? '<span class="unread-badge">' + Number(c.unread) + '</span>' : ''}
+          ${pinned.has(Number(c.id)) ? '<span title="Pinned">📌</span>' : ''}
+          ${labels ? '<span title="Label: ' + esc(labels) + '">🏷️</span>' : ''}
+          ${Number(c.unread) > 0 ? '<span class="unread-badge">' + Number(c.unread) + '</span>' : '<span class="read-tick" title="Read">✓✓</span>'}
         </div>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   $$('.chat-item', box).forEach(el => el.addEventListener('click', () => openChat(Number(el.dataset.id))));
 }
+
 
 async function openChat(id) {
   state.activeConvId = id;
@@ -418,7 +636,7 @@ async function openChat(id) {
   state.activeConv = Object.assign({}, conv, detail.conversation || detail, { id });
   state.activeMessages = msgs;
   renderChatPanel(msgs);
-  renderHistoryPanel(customer, id);
+  renderHistoryPanel(customer, id, detail);
   // unread clear
   if (conv && Number(conv.unread) > 0) {
     conv.unread = 0;
@@ -432,95 +650,254 @@ function renderChatPanel(msgs) {
   const cust = state.activeCustomer || {};
   const panel = $('#chatPanel');
   const aiOff = cust.ai_off === 1 || cust.ai_off === true;
+  const done = Number(c.done) === 1;
+  const pinned = new Set(state.pinnedChats.map(Number));
+  const isPinned = pinned.has(Number(c.id));
+  const openList = state.conversations.filter(x => Number(x.done) !== 1);
+  const idx = openList.findIndex(x => Number(x.id) === Number(c.id));
+  const nextLeft = idx >= 0 ? openList.length - idx - 1 : openList.length;
+  const aiAnswering = c.status === 'AI' && !aiOff;
   panel.innerHTML = `
     <div class="chat-head">
       <span class="avatar">${esc(convName(c).charAt(0) || '?')}</span>
       <div class="chat-head-main">
-        <strong>${esc(convName(c))}</strong><br>
-        <span class="small muted">${CHANNEL_ICONS[c.channel] || '💬'} ${esc(c.channel || '')} ${cust.phone ? '• ' + esc(cust.phone) : ''} • ${statusBadge(c.status || 'AI')}</span>
+        <div class="chat-head-name"><strong>${esc(convName(c))}</strong>
+          <span class="verified-tick" title="Verified">✓</span>
+          <span class="badge-msg">${esc((c.channel || 'Messenger').toUpperCase())}</span>
+          ${aiAnswering ? '<span class="badge-ai">🤖 AI answering</span>' : (c.status === 'Human' ? '<span class="badge-human">👤 Human answering</span>' : '<span class="badge-grey">AI off</span>')}
+        </div>
+        <span class="small muted">${cust.phone ? esc(cust.phone) + ' • ' : ''}${c.assignee ? 'Assigned: ' + esc(c.assignee) + ' • ' : ''}${done ? '✓ Done' : 'Open'}</span>
       </div>
       <div class="chat-head-actions">
-        <button class="icon-btn" id="remindBtn" title="Reminder din">⏰ Reminder</button>
-        <button class="icon-btn" id="dotBtn" title='"." likhe AI-ke chup koran / abar chalu korun'>• Dot takeover</button>
-        <label class="toggle-row" style="border:none;padding:0" title="Ei customer-er jonno AI on/off">
-          <span class="small">AI ${aiOff ? 'off' : 'on'}</span>
-          <span class="toggle"><input type="checkbox" id="custAiToggle" ${aiOff ? '' : 'checked'}><span class="slider"></span></span>
-        </label>
+        <button class="btn btn-sm" id="doneBtn">${done ? '↩ Reopen' : '✓ Done'}</button>
+        <button class="btn btn-outline btn-sm" id="laterBtn">Later…</button>
+        <button class="btn btn-outline btn-sm" id="nextBtn" ${nextLeft > 0 ? '' : 'disabled'}>Next ${nextLeft} left ›</button>
+        <button class="btn btn-outline btn-sm" id="takeoverBtn">Take over ▾</button>
+        <button class="btn btn-outline btn-sm" id="assignBtn">Assign</button>
+        <button class="icon-btn" id="searchInChatBtn" title="Chat-e khujun">🔍</button>
+        <button class="icon-btn" id="pinBtn" title="${isPinned ? 'Unpin' : 'Pin'}">${isPinned ? '📌' : '📍'}</button>
+        <button class="icon-btn" id="moreBtn" title="Aro">…</button>
+        <button class="icon-btn" id="closeChatBtn" title="Bondho korun">×</button>
       </div>
     </div>
     <div class="chat-body" id="chatBody"></div>
     <div class="reply-box">
       <div class="slash-list" id="slashList" hidden></div>
       <div class="suggested" id="suggestedBox" hidden></div>
-      <textarea id="replyInput" placeholder="Reply likhun… Save Reply-r jonno / likhun"></textarea>
-      <div class="reply-actions">
-        <button class="btn" id="sendBtn">Send ➤</button>
-        <button class="btn btn-outline" id="agentReplyBtn">🤖 Agent reply</button>
-        <button class="btn btn-outline" id="simulateBtn">💬 Customer message (simulate)</button>
-        <button class="icon-btn" id="attachBtn" title="Photo attach">📎</button>
-        <span class="small muted">“.” likhle AI chup thake, arekta “.”-te abar agent.</span>
+      <div class="composer">
+        <button class="composer-btn" id="plusBtn" title="New / attach">+</button>
+        <button class="composer-btn" id="agentReplyBtn" title="Agent reply">✦</button>
+        <button class="composer-btn" id="attachBtn" title="Photo attach">🖼️</button>
+        <button class="composer-btn" id="emojiBtn" title="Emoji">😊</button>
+        <input id="replyInput" type="text" placeholder="Type a reply…" autocomplete="off">
+        <button class="composer-send" id="sendBtn" title="Send">➤</button>
+        <button class="composer-mic" id="micBtn" title="Voice note">🎙️</button>
       </div>
+      <div class="composer-hint small muted">“.” likhle AI chup thake, arekta “.”-te abar agent.
+        <button class="link-btn" id="simulateBtn">💬 Customer message (simulate)</button>
+        <span style="float:right">AI ${aiOff ? 'off — ei customer-er jonno' : 'on'}</span></div>
     </div>`;
   const body = $('#chatBody');
   if (!msgs.length) {
     body.innerHTML = emptyState('💬', 'Ekhono kono message nei', 'Customer message korlei ekhane dekhabe. Niche theke reply pathate parben.');
   } else {
-    body.innerHTML = msgs.map(renderMessage).join('');
+    let aiCount = 0;
+    let lastDay = '';
+    body.innerHTML = msgs.map(m => {
+      const day = (m.created_at || '').slice(0, 10);
+      const div = day && day !== lastDay ? `<div class="chat-day">${day === new Date().toISOString().slice(0, 10) ? 'Today' : fmtDate(m.created_at).split(' ').slice(0, 3).join(' ')}</div>` : '';
+      lastDay = day || lastDay;
+      const aIdx = (m.sender === 'agent') ? aiCount++ : -1;
+      return div + renderMessage(m, aIdx);
+    }).join('');
   }
   body.scrollTop = body.scrollHeight;
 
-  $('#custAiToggle').addEventListener('change', async (e) => {
-    const on = e.target.checked;
-    const custId = cust.id || c.customer_id;
-    if (!custId) { toast('Customer id paoa jay ni.', 'err'); return; }
-    const r = await api('/api/customers/' + custId, { method: 'PATCH', body: { ai_off: on ? 0 : 1 } });
-    if (r === null) { e.target.checked = !on; return; }
-    state.activeCustomer.ai_off = on ? 0 : 1;
-    toast(on ? 'AI ei customer-er jonno chalu holo.' : 'AI sudhu ei customer-er jonno off holo — baki sobar jonno cholbe.', 'ok');
+  $('#doneBtn').addEventListener('click', async () => {
+    const r = await api('/api/conversations/' + c.id, { method: 'PATCH', body: { done: done ? 0 : 1 } });
+    if (r === null) return;
+    c.done = done ? 0 : 1;
+    state.activeConv.done = c.done;
+    toast(done ? 'Chat abar khola holo.' : 'Chat Done kora hoyeche.', 'ok');
+    renderChatList();
     renderChatPanel(state.activeMessages || []);
   });
-  $('#remindBtn').addEventListener('click', () => {
-    openModal('⏰ Chat reminder', `
-      <form id="remindForm">
-        <label>Kokhon mone korate hobe?</label>
-        <input type="datetime-local" id="remindAt" required>
-        <label>Note (optional)</label>
-        <input type="text" id="remindNote" placeholder="jemon: Delivery-r por follow-up">
-        <div class="btn-row"><button class="btn" type="submit">Reminder bosan</button></div>
-      </form>`);
-    $('#remindForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/conversations/' + c.id + '/reminder', { method: 'POST', body: { at: $('#remindAt').value, note: $('#remindNote').value } });
+  $('#laterBtn').addEventListener('click', () => {
+    openModal('⏰ Later…', `
+      <p class="muted small">Chat-ta pore abar dekhte chaile reminder bosan — notification-e asbe।</p>
+      <div class="btn-row" style="flex-direction:column;align-items:stretch">
+        <button class="btn btn-outline" data-remind="1 ghonta por">1 ghonta por</button>
+        <button class="btn btn-outline" data-remind="Agamikal sokal 10 tay">Agamikal sokal 10 tay</button>
+        <button class="btn btn-outline" data-remind="Pore (custom)">Pore — custom time</button>
+      </div>`);
+    $$('[data-remind]').forEach(b => b.addEventListener('click', async () => {
+      const time = b.dataset.remind;
+      if (time === 'Pore (custom)') {
+        closeModal();
+        openModal('⏰ Chat reminder', `
+          <form id="remindForm">
+            <label>Kokhon mone korate hobe?</label>
+            <input type="datetime-local" id="remindAt" required>
+            <label>Note (optional)</label>
+            <input type="text" id="remindNote" placeholder="jemon: Delivery-r por follow-up">
+            <div class="btn-row"><button class="btn" type="submit">Reminder bosan</button></div>
+          </form>`);
+        $('#remindForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const r = await api('/api/conversations/' + c.id + '/remind', { method: 'POST', body: { time: $('#remindAt').value, note: $('#remindNote').value } });
+          if (r === null) return;
+          closeModal(); toast('Reminder bosano hoyeche.', 'ok'); updateNotifBadge();
+        });
+        return;
+      }
+      const r = await api('/api/conversations/' + c.id + '/remind', { method: 'POST', body: { time } });
       if (r === null) return;
-      closeModal(); toast('Reminder bosano hoyeche.', 'ok');
-    });
-  });
-  $('#dotBtn').addEventListener('click', () => toggleDotTakeover());
-  $('#sendBtn').addEventListener('click', () => sendHumanReply());
-  $('#replyInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendHumanReply(); }
-  });
-  $('#replyInput').addEventListener('input', onReplyInput);
-  $('#agentReplyBtn').addEventListener('click', () => triggerAgentReply());
-  $('#simulateBtn').addEventListener('click', simulateCustomerMessage);
-  loadProducts(); // attach modal-er product card-er jonno age theke load
-  $('#attachBtn').addEventListener('click', () => {
-    openModal('📎 Photo attach', '<p class="muted">Photo attach korte product-er chobi beche nin, ba pore upload korun.</p>' +
-      '<div class="product-grid">' + state.products.map(p => `<div class="product-card-grid" data-pid="${p.id}"><div class="pc-photo">${esc(p.photo || '🛍️')}</div><div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="pc-price">${fmtMoney(p.price)}</div></div></div>`).join('') + '</div>');
-    $$('#modalBody .product-card-grid').forEach(el => el.addEventListener('click', () => {
-      closeModal();
-      appendMessage({ sender: 'human', type: 'product-card', text: '', product_id: Number(el.dataset.pid) });
-      toast('Product card chat-e deoa hoyeche.', 'ok');
+      closeModal(); toast('Reminder bosano hoyeche — ' + time + '.', 'ok'); updateNotifBadge();
     }));
   });
+  $('#nextBtn').addEventListener('click', () => {
+    if (nextLeft <= 0) { toast('Ar kono open chat nei.'); return; }
+    const next = openList[idx + 1] || openList[0];
+    if (next) openChat(Number(next.id));
+  });
+  $('#takeoverBtn').addEventListener('click', () => {
+    const isHuman = c.status === 'Human';
+    openModal('👤 Take over', `
+      <p class="muted small">${isHuman ? 'Chat ekhon apnar hate — AI chup ache।' : 'Chat ekhon AI-er hate — se uttor dicche।'}</p>
+      <div class="btn-row" style="flex-direction:column;align-items:stretch">
+        ${isHuman ? '<button class="btn" id="toAiBtn">🤖 Agent-er hate firiye din</button>'
+          : '<button class="btn" id="toHumanBtn">👤 Ami nije uttor dibo (AI chup)</button>'}
+        <button class="btn btn-outline" id="toCancelBtn">Cancel</button>
+      </div>`);
+    $('#toCancelBtn').addEventListener('click', closeModal);
+    const toHuman = $('#toHumanBtn'), toAi = $('#toAiBtn');
+    if (toHuman) toHuman.addEventListener('click', async () => { closeModal(); await toggleDotTakeover(); });
+    if (toAi) toAi.addEventListener('click', async () => { closeModal(); await toggleDotTakeover(); });
+  });
+  $('#assignBtn').addEventListener('click', async () => {
+    const team = await api('/api/team', { quiet: true });
+    const members = asList(team);
+    openModal('👤 Assign', `
+      <p class="muted small">Chat-ta kar dayitte thakbe?</p>
+      <div class="btn-row" style="flex-direction:column;align-items:stretch">
+        ${members.map(m => `<button class="btn btn-outline" data-assign="${esc(m.name || '')}">${esc(m.name || '')} <span class="small muted">(${esc(m.role || '')})</span></button>`).join('')}
+        <button class="btn btn-outline" data-assign="">Unassign korun</button>
+      </div>`);
+    $$('[data-assign]').forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/conversations/' + c.id, { method: 'PATCH', body: { assignee: b.dataset.assign } });
+      if (r === null) return;
+      c.assignee = b.dataset.assign;
+      state.activeConv.assignee = b.dataset.assign;
+      closeModal();
+      toast(b.dataset.assign ? 'Chat ' + b.dataset.assign + '-ke deoa hoyeche.' : 'Assign sorano hoyeche.', 'ok');
+      renderChatList();
+      renderChatPanel(state.activeMessages || []);
+    }));
+  });
+  $('#searchInChatBtn').addEventListener('click', () => {
+    openModal('🔍 Chat-e khujun', `
+      <form id="chatSearchForm"><label>Shobdo likhun</label>
+      <input id="chatSearchQ" placeholder="jemon: daam">
+      <div class="btn-row"><button class="btn" type="submit">Khujun</button></div></form>`);
+    $('#chatSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = $('#chatSearchQ').value.trim().toLowerCase();
+      closeModal();
+      if (!q) return;
+      let found = 0;
+      $$('#chatBody .msg').forEach(el => {
+        const hit = (el.dataset.text || el.textContent || '').toLowerCase().includes(q);
+        el.classList.toggle('msg-highlight', hit);
+        if (hit) found++;
+      });
+      if (!found) { toast('Ei chat-e "' + q + '" pelam na.'); return; }
+      const first = $('#chatBody .msg-highlight');
+      if (first) first.scrollIntoView({ block: 'center' });
+      toast(found + ' ta message-e pelam.');
+    });
+  });
+  $('#pinBtn').addEventListener('click', () => {
+    const set = new Set(state.pinnedChats.map(Number));
+    if (set.has(Number(c.id))) set.delete(Number(c.id)); else set.add(Number(c.id));
+    state.pinnedChats = Array.from(set);
+    localStorage.setItem('ib_pinned_chats', JSON.stringify(state.pinnedChats));
+    toast(set.has(Number(c.id)) ? 'Chat pin kora hoyeche — list-er upore thakbe.' : 'Pin sorano hoyeche.', 'ok');
+    renderChatList();
+    renderChatPanel(state.activeMessages || []);
+  });
+  $('#moreBtn').addEventListener('click', () => {
+    openModal('⋮ Aro', `
+      <div class="list-row"><div class="list-row-main"><strong>📋 Transcript copy korun</strong><p>Puro chat-er lekha copy hobe.</p></div>
+      <button class="btn btn-sm" id="moreCopy">Copy</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📦 Order dekhun</strong><p>Ei customer-er sob order.</p></div>
+      <button class="btn btn-sm" id="moreOrders">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>⋮ How to use</strong><p>Inbox kivabe chalaben.</p></div>
+      <button class="btn btn-sm" id="moreHow">Khulun</button></div>`);
+    $('#moreCopy').addEventListener('click', () => {
+      const txt = (state.activeMessages || []).map(m => `[${fmtTime(m.created_at)}] ${m.sender}: ${m.text}`).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('Transcript copy hoyeche.', 'ok'), () => toast('Copy kora gelo na.'));
+      else toast('Clipboard support nei.');
+      closeModal();
+    });
+    $('#moreOrders').addEventListener('click', () => { closeModal(); switchView('orders'); });
+    $('#moreHow').addEventListener('click', () => { closeModal(); showHowToUse(); });
+  });
+  $('#closeChatBtn').addEventListener('click', () => {
+    state.activeConvId = null;
+    state.activeConv = null;
+    renderInbox();
+  });
+  $('#plusBtn').addEventListener('click', () => {
+    openModal('+ New', `
+      <div class="list-row"><div class="list-row-main"><strong>💬 New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
+      <button class="btn btn-sm" id="plusNewChat">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>🛒 New sale</strong><p>Ekta order toiri korun.</p></div>
+      <button class="btn btn-sm" id="plusNewSale">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📅 Add booking</strong><p>Appointment book korun.</p></div>
+      <button class="btn btn-sm" id="plusBooking">Khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📎 Product card attach</strong><p>Chat-e product-er card pathan.</p></div>
+      <button class="btn btn-sm" id="plusAttach">Khulun</button></div>`);
+    $('#plusNewChat').addEventListener('click', () => { closeModal(); openNewChatModal(); });
+    $('#plusNewSale').addEventListener('click', async () => { closeModal(); await loadProducts(); openOrderForm(); });
+    $('#plusBooking').addEventListener('click', () => { closeModal(); switchView('bookings'); });
+    $('#plusAttach').addEventListener('click', () => { closeModal(); openAttachModal(); });
+  });
+  $('#agentReplyBtn').addEventListener('click', () => triggerAgentReply());
+  $('#emojiBtn').addEventListener('click', () => {
+    openModal('😊 Emoji', `<div style="font-size:28px;line-height:2;text-align:center">
+      ${['😊', '😂', '❤️', '👍', '🙏', '😍', '🎉', '👏', '🙂', '🌸', '✨', '👌'].map(e => `<span class="emoji-pick" data-e="${e}" style="cursor:pointer;padding:4px">${e}</span>`).join('')}
+    </div>`);
+    $$('.emoji-pick').forEach(el => el.addEventListener('click', () => {
+      const inp = $('#replyInput');
+      inp.value = (inp.value || '') + el.dataset.e;
+      inp.focus();
+      closeModal();
+    }));
+  });
+  $('#micBtn').addEventListener('click', () => toast('Voice note record kora demo-te nei — text likhe pathan.'));
+  $('#sendBtn').addEventListener('click', () => sendHumanReply());
+  const _inp = $('#replyInput');
+  _inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendHumanReply(); }
+  });
+  _inp.addEventListener('input', onReplyInput);
+  $('#simulateBtn').addEventListener('click', simulateCustomerMessage);
+  loadProducts();
   loadSavedReplies();
 }
-function renderMessage(m) {
+function openAttachModal() {
+  openModal('📎 Photo attach', '<p class="muted">Photo attach korte product-er chobi beche nin, ba pore upload korun.</p>' +
+    '<div class="product-grid">' + state.products.map(p => `<div class="product-card-grid" data-pid="${p.id}"><div class="pc-photo">${esc(p.photo || '🛍️')}</div><div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="pc-price">${fmtMoney(p.price)}</div></div></div>`).join('') + '</div>');
+  $$('#modalBody .product-card-grid').forEach(el => el.addEventListener('click', () => {
+    closeModal();
+    appendMessage({ sender: 'human', type: 'product-card', text: '', product_id: Number(el.dataset.pid) });
+    toast('Product card chat-e deoa hoyeche.', 'ok');
+  }));
+}
+function renderMessage(m, agentIdx) {
   const sender = m.sender || m.from || 'customer';
   const type = m.type || 'text';
   const text = m.text || m.message || '';
-  const cls = sender === 'customer' ? 'msg-customer' : (sender === 'human' ? 'msg-human' : 'msg-agent');
-  const seen = sender !== 'customer' ? '<span class="msg-seen">✓✓ Seen ' + fmtTime(m.created_at) + '</span>' : '';
   if (type === 'product-card') {
     const p = productById(m.product_id) || state.products.find(x => x.name === text) || null;
     if (p) {
@@ -535,16 +912,32 @@ function renderMessage(m) {
   if (type === 'bill') {
     return `<div class="bill-block"><h4>🧾 Bill</h4>${text}</div>`;
   }
+  // System note (dot takeover, reminder) — majhkhane choto kore
+  if (sender === 'system') {
+    return `<div class="msg-system">${esc(text)}<span class="msg-time">${fmtTime(m.created_at)}</span></div>`;
+  }
   const tag = type !== 'text' ? '<span class="msg-type-tag">' + esc(type === 'voice' ? '🎤 Voice note' : type === 'photo' ? '🖼️ Photo' : type) + '</span>' : '';
-  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} ${seen}</span></div>`;
+  if (sender === 'customer') {
+    const initial = ((state.activeCustomer && state.activeCustomer.name) || '?').charAt(0);
+    return `<div class="msg-row msg-row-customer"><span class="avatar avatar-sm">${esc(initial)}</span><div class="msg msg-customer" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)}</span></div></div>`;
+  }
+  if (sender === 'human') {
+    return `<div class="msg msg-human" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+  }
+  // AI reply — prothom-ta pale yellow/cream, porer-gulo light blue (real inbox)
+  const cls = (agentIdx === 0) ? 'msg-agent-first' : 'msg-agent-next';
+  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${esc(text)}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
 }
+
 function appendMessage(m) {
   const body = $('#chatBody');
   if (!body) return;
   state.activeMessages.push(m);
   const empty = $('.empty', body);
   if (empty) body.innerHTML = '';
-  body.insertAdjacentHTML('beforeend', renderMessage(m));
+  // Prothom agent reply cream, porer-gulo light blue (real inbox)
+  const aIdx = m.sender === 'agent' ? state.activeMessages.filter(x => x.sender === 'agent').length - 1 : -1;
+  body.insertAdjacentHTML('beforeend', renderMessage(m, aIdx));
   body.scrollTop = body.scrollHeight;
 }
 function showTyping() {
@@ -566,6 +959,7 @@ async function sendHumanReply() {
   appendMessage({ sender: 'human', type: 'text', text, created_at: new Date().toISOString() });
   input.value = '';
   $('#slashList').hidden = true; $('#suggestedBox').hidden = true;
+  loadConversations().then(() => renderChatList()); // preview update (latest message)
 }
 async function toggleDotTakeover() {
   const c = state.activeConv;
@@ -589,6 +983,10 @@ async function triggerAgentReply(lastText) {
   if (data.blocked) { toast(data.blocked); return; }
   if (!reply) { toast('Agent eibar kono reply dilo na (practice mode / AI off / human takeover hote pare).'); return; }
   appendMessage({ sender: 'agent', type: 'text', text: reply, created_at: new Date().toISOString() });
+  // Clarify-then-defer: dwitiyo bubble (team-er kache pathano)
+  if (data.followUp) appendMessage({ sender: 'agent', type: 'text', text: data.followUp, created_at: new Date().toISOString() });
+  if (data.notifyTeam) updateNotifBadge();
+  loadConversations().then(() => renderChatList()); // chat-list preview = latest AI message
   if (data.source) toast('Agent reply: ' + data.source + (data.cost === 0 ? ' • khoroch ৳0' : ''), 'ok');
 }
 function simulateCustomerMessage() {
@@ -637,43 +1035,131 @@ async function onReplyInput(e) {
   sug.innerHTML = '<strong>Suggested reply:</strong> ' + esc(top.reply_text || '');
 }
 
+function openNewChatModal() {
+  openModal('💬 New chat', `
+    <p class="muted small">Number janle WhatsApp-e pathano hobe, na janle page theke message pathano hobe.</p>
+    <form id="newChatForm">
+      <label>Customer-er naam</label><input id="ncName" required>
+      <label>Mobile number</label><input id="ncPhone" placeholder="01XXXXXXXXX" required>
+      <label>Channel</label><select id="ncChannel"><option>WhatsApp</option><option>Messenger</option><option>Instagram</option><option>Website</option></select>
+      <label>Prothom message</label><input id="ncText" required placeholder="jemon: Assalamu Alaikum">
+      <div class="btn-row"><button class="btn" type="submit">Chat shuru korun</button></div>
+    </form>`);
+  $('#newChatForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await api('/api/conversations', { method: 'POST', body: {
+      name: $('#ncName').value.trim(), phone: $('#ncPhone').value.trim(),
+      channel: $('#ncChannel').value, text: $('#ncText').value.trim(),
+    }});
+    if (r === null) return;
+    closeModal(); toast('Notun chat toiri hoyeche.', 'ok');
+    await loadConversations(); renderChatList();
+    if (r && r.id) openChat(Number(r.id));
+  });
+}
+
 /* ---- Customer history (right panel) ---- */
-async function renderHistoryPanel(customer, convId) {
+/* ---- Customer panel (right side, real inbox-er moto) ---- */
+async function renderHistoryPanel(customer, convId, detail) {
   const panel = $('#historyPanel');
   if (!panel) return;
   const cust = customer || {};
   const custId = cust.id || (state.activeConv && state.activeConv.customer_id);
-  let detail = {};
+  let detailObj = detail || {};
   if (custId) {
     const d = await api('/api/customers/' + custId, { quiet: true });
-    if (d && typeof d === 'object') detail = d.customer || d;
+    if (d && typeof d === 'object') detailObj = Object.assign({}, detailObj, d.customer || d);
   }
-  const c = Object.assign({}, cust, detail);
-  const orders = asList(detail.orders) || [];
-  let orderHtml = '';
-  if (orders.length) {
-    orderHtml = '<ul>' + orders.map(o => `<li><strong>${esc(o.order_number || '')}</strong> — ${esc(o.status || '')} • ${fmtMoney(o.total)}</li>`).join('') + '</ul>';
-  } else if (custId) {
+  const c = Object.assign({}, cust, detailObj);
+  const conv = state.activeConv || {};
+  const orders = asList(detailObj.orders) || [];
+  let mineOrders = orders;
+  if (!mineOrders.length && custId) {
     const all = await api('/api/orders?customer_id=' + custId, { quiet: true });
-    const mine = asList(all).filter(o => Number(o.customer_id) === Number(custId));
-    orderHtml = mine.length ? '<ul>' + mine.map(o => `<li><strong>${esc(o.order_number || '')}</strong> — ${esc(o.status || '')} • ${fmtMoney(o.total)}</li>`).join('') + '</ul>' : '<p class="muted small">Ekhono kono order nei.</p>';
-  } else orderHtml = '<p class="muted small">Ekhono kono order nei.</p>';
+    mineOrders = asList(all).filter(o => Number(o.customer_id) === Number(custId));
+  }
+  const leads = asList(detailObj.leads) || [];
+  let myFollowups = [];
+  try {
+    const fu = await api('/api/followups', { quiet: true });
+    myFollowups = asList(fu).filter(f => (f.phone && c.phone && String(f.phone) === String(c.phone)) || (f.customer_name && c.name && f.customer_name === c.name));
+  } catch (e) { /* ignore */ }
+  let myBookings = [];
+  try {
+    const bk = await api('/api/bookings', { quiet: true });
+    myBookings = asList(bk).filter(b => (b.phone && c.phone && String(b.phone) === String(c.phone)) || (b.customer_name && c.name && b.customer_name === c.name));
+  } catch (e) { /* ignore */ }
   const hiddenNote = c.hidden_note || c.hiddenNote || '';
   const note = c.note || '';
+  const labels = (c.labels || '').split(',').map(x => x.trim()).filter(Boolean);
   const returnRisk = /return|ferot/i.test(hiddenNote + ' ' + note);
+  const blocked = Number(c.do_not_contact) === 1;
+  const aiOff = c.ai_off === 1 || c.ai_off === true;
+  const firstSeen = c.first_seen || c.created_at;
   panel.innerHTML = `
-    <h3>👤 ${esc(c.name || convName(state.activeConv))}</h3>
-    <p class="small muted">${c.phone ? esc(c.phone) + ' • ' : ''}${esc(c.channel || '')}${c.first_seen ? ' • Prothom: ' + fmtDate(c.first_seen) : ''}</p>
-    ${returnRisk ? '<div class="risk-box">⚠️ <strong>Return risk:</strong> ager parcel ferot-er record ache — pathanor age phone record check korun.</div>' : ''}
-    <h4>Order</h4>${orderHtml}
-    <h4>Return / courier record</h4>
-    <p class="small">${esc(detail.return_record || detail.courier_record || '') || 'Ager order-er record upore dekhun; courier record order detail-e ache.'}</p>
-    <h4>Team note</h4>
-    <p class="small">${esc(note) || 'Kono note nei.'}</p>
-    ${hiddenNote ? '<h4>Hidden team note (customer dekhbe na)</h4><div class="note-box">' + esc(hiddenNote) + '</div>' : ''}
-    <h4>Follow-up / booking</h4>
-    <p class="small muted">Follow-up ar booking Follow-ups / Bookings page-e dekhun.</p>
-    <div class="btn-row"><button class="btn btn-outline btn-sm" id="editNoteBtn">Note bodlan</button></div>`;
+    <div class="rp-section">
+      <div class="rp-customer">
+        <span class="avatar avatar-lg">${esc((c.name || convName(conv) || '?').charAt(0))}</span>
+        <div class="rp-customer-main">
+          <strong>${esc(c.name || convName(conv))}</strong>
+          <p class="small muted">${c.phone ? esc(c.phone) : 'No phone or email on record yet.'}${c.channel ? ' · ' + esc(c.channel) : ''}</p>
+          <p class="small muted">First seen ${firstSeen ? fmtRelative(firstSeen) : '—'} · active ${conv.updated_at ? fmtRelative(conv.updated_at) : 'just now'} · ${c.gender === 'female' ? 'female' : 'male'}</p>
+        </div>
+      </div>
+      <div class="rp-labels">
+        ${labels.map(l => `<span class="rp-label-chip">🏷️ ${esc(l)}</span>`).join('')}
+        <button class="btn btn-outline btn-sm" id="addLabelBtn">+ Add a label</button>
+      </div>
+    </div>
+    <div class="rp-section">
+      <h4>Team note</h4>
+      <p class="small">${esc(note) || 'Kono note nei.'}</p>
+      ${hiddenNote ? '<h4>Hidden team note (customer dekhbe na)</h4><div class="note-box">' + esc(hiddenNote) + '</div>' : ''}
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="editNoteBtn">Note bodlan</button></div>
+    </div>
+    <div class="rp-section assistant-card">
+      <h4>🤖 Assistant</h4>
+      <div class="asst-block"><span class="asst-label">SUMMARY</span>
+        <p class="small" id="asstSummary">No summary yet — press Summarize.</p>
+        <button class="btn btn-outline btn-sm" id="asstSummaryBtn">Summarize</button></div>
+      <div class="asst-block"><span class="asst-label">REPLY</span>
+        <p class="small muted">Drafts into the reply box below.</p>
+        <button class="btn btn-outline btn-sm" id="asstDraftBtn">Suggest reply</button></div>
+      <div class="asst-block"><span class="asst-label">ASK</span>
+        <input id="asstAskInput" placeholder="Ask about this customer… e.g. did we quote a price?">
+        <div class="btn-row"><button class="btn btn-sm" id="asstAskBtn">Ask</button></div>
+        <p class="small" id="asstAskAnswer"></p></div>
+    </div>
+    <div class="rp-section">
+      <h4>Lead</h4>
+      ${leads.length ? '<ul>' + leads.map(l => `<li>${esc(l.want || '')} — ${esc(l.status || '')}</li>`).join('') + '</ul>' : '<p class="small muted">Kono lead nei.</p>'}
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="rpAddLead">+ Add lead</button></div>
+    </div>
+    <div class="rp-section">
+      <h4>Follow-ups</h4>
+      ${myFollowups.length ? '<ul>' + myFollowups.map(f => `<li>${esc(f.message || '')} <span class="small muted">(${fmtRelative(f.due_at)})</span></li>`).join('') + '</ul>' : '<p class="small muted">Kono follow-up nei.</p>'}
+      <p class="small"><a href="#" id="rpGoFollowups">Follow-ups khulun →</a></p>
+    </div>
+    <div class="rp-section">
+      <h4>Bookings</h4>
+      ${myBookings.length ? '<ul>' + myBookings.map(b => `<li>${esc(b.item || '')} — ${esc(b.when_text || '')} • ${esc(b.status || '')}</li>`).join('') + '</ul>' : '<p class="small muted">No booking for this customer yet.</p>'}
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="rpAddBooking">+ Add booking</button></div>
+    </div>
+    <div class="rp-section">
+      <h4>AI or person</h4>
+      <p class="small">${conv.status === 'Human' ? '👤 Human answering' : aiOff ? 'AI off — ei customer-er jonno' : '🤖 AI answering'}</p>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" id="rpTakeover">${conv.status === 'Human' ? 'Agent-er hate din' : 'Take over'}</button>
+        <button class="btn btn-outline btn-sm" id="rpAiToggle">${aiOff ? 'AI chalu korun' : 'AI off (ei customer)'}</button>
+      </div>
+    </div>
+    ${mineOrders.length ? `<div class="rp-section">
+      <h4>Orders</h4>
+      ${returnRisk ? '<div class="risk-box">⚠️ <strong>Return risk:</strong> ager parcel ferot-er record ache — pathanor age phone record check korun.</div>' : ''}
+      <ul>${mineOrders.map(o => `<li><strong>${esc(o.order_number || '')}</strong> — ${esc(o.status || '')} • ${fmtMoney(o.total)}</li>`).join('')}</ul>
+      <p class="small muted">Return / courier record order detail-e ache.</p>
+    </div>` : ''}
+    <button class="link-btn ${blocked ? '' : 'danger'}" id="blockBtn">${blocked ? '✅ Unblock this person' : '🚫 Block this person…'}</button>`;
   $('#editNoteBtn').addEventListener('click', () => {
     openModal('📝 Team note', `
       <form id="noteForm">
@@ -688,10 +1174,83 @@ async function renderHistoryPanel(customer, convId) {
       const r = await api('/api/customers/' + custId, { method: 'PATCH', body: { note: $('#noteText').value, hidden_note: $('#hiddenNoteText').value } });
       if (r === null) return;
       closeModal(); toast('Note save hoyeche.', 'ok');
-      renderHistoryPanel(Object.assign({}, c, { note: $('#noteText').value, hidden_note: $('#hiddenNoteText').value }), convId);
+      renderHistoryPanel(Object.assign({}, c, { note: $('#noteText').value, hidden_note: $('#hiddenNoteText').value }), convId, detailObj);
     });
   });
+  $('#addLabelBtn').addEventListener('click', () => {
+    openModal('🏷️ Add a label', `
+      <form id="labelForm">
+        <label>Label (comma diye ekadhik)</label>
+        <input id="labelText" value="${esc(c.labels || '')}" placeholder="jemon: VIP, Dhaka, Repeat">
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#labelForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/customers/' + custId, { method: 'PATCH', body: { labels: $('#labelText').value.trim() } });
+      if (r === null) return;
+      closeModal(); toast('Label save hoyeche.', 'ok');
+      renderHistoryPanel(Object.assign({}, c, { labels: $('#labelText').value.trim() }), convId, detailObj);
+      renderChatList();
+    });
+  });
+  $('#asstSummaryBtn').addEventListener('click', async () => {
+    const box = $('#asstSummary');
+    box.textContent = 'Summary toiri hocche…';
+    const d = await api('/api/ai/assistant/summary?conversation=' + convId, { quiet: true });
+    if (d === null) { box.textContent = 'Summary ante parlam na.'; return; }
+    box.textContent = (d.summary || d.answer || 'Kono summary pelam na.');
+  });
+  $('#asstDraftBtn').addEventListener('click', async () => {
+    const d = await api('/api/ai/assistant/draft', { method: 'POST', body: { conversationId: Number(convId) }, quiet: true });
+    const draft = d && (d.draft || d.reply || d.text);
+    if (!draft) { toast('Draft toiri holo na.'); return; }
+    const inp = $('#replyInput');
+    if (inp) { inp.value = draft; inp.focus(); }
+    const sug = $('#suggestedBox');
+    if (sug) { sug.hidden = false; sug.innerHTML = '<strong>Suggested reply:</strong> ' + esc(draft); }
+    toast('Draft reply box-e bosano hoyeche — pore edit kore pathan.', 'ok');
+  });
+  $('#asstAskBtn').addEventListener('click', async () => {
+    const q = $('#asstAskInput').value.trim();
+    if (!q) { toast('Proshno likhun.'); return; }
+    const ans = $('#asstAskAnswer');
+    ans.textContent = 'Khujchi…';
+    const d = await api('/api/ai/assistant/ask', { method: 'POST', body: { conversationId: Number(convId), question: q }, quiet: true });
+    ans.textContent = (d && (d.answer || d.text)) || 'Uttor pelam na.';
+  });
+  $('#rpAddLead').addEventListener('click', () => {
+    openModal('🎯 Add lead', `
+      <form id="leadForm">
+        <label>Ki chay? (want)</label><input id="leadWant" required placeholder="jemon: Panjabi L size">
+        <div class="btn-row"><button class="btn" type="submit">Lead jog korun</button></div>
+      </form>`);
+    $('#leadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/leads', { method: 'POST', body: { want: $('#leadWant').value.trim(), name: c.name, phone: c.phone } });
+      if (r === null) return;
+      closeModal(); toast('Lead jog hoyeche.', 'ok'); renderHistoryPanel(c, convId, detailObj);
+    });
+  });
+  $('#rpGoFollowups').addEventListener('click', (e) => { e.preventDefault(); switchView('followups'); });
+  $('#rpAddBooking').addEventListener('click', () => switchView('bookings'));
+  $('#rpTakeover').addEventListener('click', () => toggleDotTakeover());
+  $('#rpAiToggle').addEventListener('click', async () => {
+    const r = await api('/api/conversations/' + convId + '/toggle-ai', { method: 'POST', body: { off: !aiOff } });
+    if (r === null) return;
+    toast(aiOff ? 'AI ei customer-er jonno chalu holo.' : 'AI sudhu ei customer-er jonno off holo.', 'ok');
+    state.activeCustomer.ai_off = aiOff ? 0 : 1;
+    renderChatPanel(state.activeMessages || []);
+    renderHistoryPanel(Object.assign({}, c, { ai_off: aiOff ? 0 : 1 }), convId, detailObj);
+  });
+  $('#blockBtn').addEventListener('click', async () => {
+    if (!blocked && !confirm('Ei customer-ke block korben? AI ar take kono message pathabe na.')) return;
+    const r = await api('/api/customers/' + custId, { method: 'PATCH', body: { do_not_contact: blocked ? 0 : 1 } });
+    if (r === null) return;
+    toast(blocked ? 'Unblock kora hoyeche.' : 'Customer block kora hoyeche — AI ar message pathabe na.', 'ok');
+    renderHistoryPanel(Object.assign({}, c, { do_not_contact: blocked ? 0 : 1 }), convId, detailObj);
+  });
 }
+
 
 /* Product card buttons inside chat (global, chat thekeo kaj kore) */
 window.__ibWant = function (pid) {
@@ -706,56 +1265,77 @@ window.__ibDetails = function (pid) { openProductPage(pid); };
 async function renderTeam() {
   const view = $('#view');
   view.innerHTML = `
-    <div class="toolbar"><button class="btn" id="addMemberBtn">+ Member jog korun</button></div>
+    <div class="page-head"><p class="eyebrow">TEAM</p><h1>Team</h1>
+    <p>Teammates who answer customers and work the orders. Each is invited by email and chooses their own password; a group says what they can do.</p></div>
+    <div class="toolbar">
+      <button class="btn" id="addMemberBtn">Invite teammate</button>
+      <button class="btn btn-outline" id="groupsBtn">Groups</button>
+    </div>
     <div class="card"><h3>👥 Team member</h3><div id="teamList"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>📝 Team note</h3><p class="muted small">Prottek customer-er team note Inbox-er dan diker history panel-e thake — customer kokhono dekhte pay na.</p></div>`;
+    <div class="card"><h3>📝 Team note</h3><p class="muted small">Prottek customer-er team note Inbox-er dan diker history panel-e thake — customer kokhono dekhte pay na.</p></div>
+    <div class="card"><h3>🕘 Record of changes</h3><div id="teamChanges"><p class="muted">Load hocche…</p></div></div>`;
   $('#addMemberBtn').addEventListener('click', () => {
-    openModal('👥 Notun member', `
+    openModal('👥 Invite teammate', `
+      <p class="muted small">Invite korle se email-e link pabe, ar nijer password nije beche nibe.</p>
       <form id="memberForm">
         <label>Naam</label><input id="mName" required>
         <label>Email</label><input id="mEmail" type="email" required>
         <label>Role</label><select id="mRole"><option value="moderator">Moderator</option><option value="owner">Owner</option><option value="support">Support</option></select>
         <label>Password (demo)</label><input id="mPass" type="password" value="demo1234" required>
-        <div class="btn-row"><button class="btn" type="submit">Add korun</button></div>
+        <div class="btn-row"><button class="btn" type="submit">Invite korun</button></div>
       </form>`);
     $('#memberForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const r = await api('/api/team', { method: 'POST', body: { name: $('#mName').value.trim(), email: $('#mEmail').value.trim(), role: $('#mRole').value, password: $('#mPass').value } });
       if (r === null) return;
-      closeModal(); toast('Member jog hoyeche.', 'ok'); renderTeam();
+      closeModal(); toast('Teammate invite kora hoyeche.', 'ok'); renderTeam();
     });
+  });
+  $('#groupsBtn').addEventListener('click', () => {
+    openModal('👥 Groups', `
+      <p class="muted small">A group says what its people can do — Inbox, Orders, Products, Accounts and your own.</p>
+      <div class="list-row"><div class="list-row-main"><strong>Owner</strong><p>Sob kichu — Inbox, Orders, Products, Billing, Team, Settings.</p></div></div>
+      <div class="list-row"><div class="list-row-main"><strong>Moderator</strong><p>Inbox, Orders, Products — Billing ar Team dekhte pay na.</p></div></div>
+      <div class="list-row"><div class="list-row-main"><strong>Support</strong><p>Inbox ar Tickets — sudhu chat-er uttor ar ticket.</p></div></div>
+      <p class="small muted">Group bodlate chaile member-er role bodlan — role-i tar group.</p>`);
   });
   const data = await api('/api/team', { quiet: true });
   const members = asList(data);
   const box = $('#teamList');
-  if (!box) return;
-  if (!members.length) { box.innerHTML = emptyState('👥', 'Kono member nei', 'Uporer button diye prothom member jog korun.'); return; }
-  box.innerHTML = members.map(m => `
+  if (box) {
+    if (!members.length) { box.innerHTML = emptyState('👥', 'No teammates yet. Invite someone to share the workload.', 'Uporer button diye prothom teammate invite korun.'); }
+    else box.innerHTML = members.map(m => `
     <div class="list-row">
       <span class="avatar">${esc((m.name || '?').charAt(0))}</span>
       <div class="list-row-main"><strong>${esc(m.name || '[bracket]')}</strong> ${statusBadge(m.role || 'moderator')}
         <p>${esc(m.email || '')}</p>
-        <p class="small muted">Assignment: ${esc(m.assignment || 'Inbox — sob chat')} • Notification: ${m.notify === 0 ? 'off' : 'on'}</p>
+        <p class="small muted">Assignment: ${esc(m.assignment || 'Inbox — sob chat')}</p>
       </div>
       <button class="btn btn-outline btn-sm" data-assign="${m.id}">Assign korun</button>
     </div>`).join('');
-  $$('[data-assign]', box).forEach(b => b.addEventListener('click', () => {
-    const m = members.find(x => Number(x.id) === Number(b.dataset.assign));
-    openModal('📌 Assign — ' + (m && m.name), `
-      <form id="assignForm">
-        <label>Kake assign korben?</label>
-        <select id="assignTarget"><option value="inbox">Inbox — sob chat</option><option value="orders">Orders</option><option value="tickets">Tickets</option><option value="leads">Leads</option></select>
-        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-      </form>`);
-    $('#assignForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/team/' + m.id, { method: 'PATCH', body: { assignment: $('#assignTarget').value } });
-      if (r === null) return;
-      closeModal(); toast('Assign hoyeche.', 'ok'); renderTeam();
-    });
-  }));
+    $$('[data-assign]', box).forEach(b => b.addEventListener('click', () => {
+      const m = members.find(x => Number(x.id) === Number(b.dataset.assign));
+      openModal('📌 Assign — ' + (m && m.name), `
+        <form id="assignForm">
+          <label>Kake assign korben?</label>
+          <select id="assignTarget"><option value="inbox">Inbox — sob chat</option><option value="orders">Orders</option><option value="tickets">Tickets</option><option value="leads">Leads</option></select>
+          <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+        </form>`);
+      $('#assignForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api('/api/team/' + m.id, { method: 'PATCH', body: { assignment: $('#assignTarget').value } });
+        if (r === null) return;
+        closeModal(); toast('Assign hoyeche.', 'ok'); renderTeam();
+      });
+    }));
+  }
+  const ch = $('#teamChanges');
+  if (ch) {
+    const act = await api('/api/activity?actor=Owner', { quiet: true });
+    const rows = asList(act).slice(0, 8);
+    ch.innerHTML = rows.length ? rows.map(a => `<div class="list-row"><div class="list-row-main"><strong>${esc(a.action || '')}</strong><p>${esc(a.detail || '')}</p><p class="small muted">${esc(a.actor || '')} • ${fmtDate(a.created_at)}</p></div></div>`).join('') : '<p class="muted small">Ekhono kono change record nei.</p>';
+  }
 }
-
 /* ================= ASSISTANT ================= */
 async function renderAssistant() {
   const view = $('#view');
@@ -828,9 +1408,107 @@ async function renderAssistant() {
 /* ================= LEADS ================= */
 async function renderLeads() {
   const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const leadsOff = String(s.lead_switch) === '0' || s.lead_switch === undefined;
   view.innerHTML = `
-    <div class="toolbar"><button class="btn" id="addLeadBtn">+ Lead jog korun</button></div>
-    <div class="card"><h3>🎯 Lead</h3><div id="leadList"><p class="muted">Load hocche…</p></div></div>`;
+    <div class="page-head"><p class="eyebrow">LEADS</p><h1>Leads</h1>
+    <p>Every potential customer — captured by your AI, from chats, or added by hand.</p></div>
+    <div class="toolbar">
+      <input type="text" id="leadSearch" class="search-box" placeholder="🔍 Search name, phone, need, notes…">
+      <select id="leadAnyone" style="max-width:150px"><option value="all">Anyone</option></select>
+      <button class="btn btn-outline" id="leadFilters">Filters</button>
+      <button class="btn btn-outline" id="leadExport">Export</button>
+      <button class="btn" id="addLeadBtn">+ Add lead</button>
+    </div>
+    <div class="grid grid-4" id="leadStats"></div>
+    <div class="pill-tabs" id="leadTabs">
+      <button class="filter-chip" data-t="today">Today</button>
+      <button class="filter-chip active" data-t="pipeline">Pipeline</button>
+      <button class="filter-chip" data-t="list">List</button>
+      <button class="filter-chip" data-t="results">Results</button>
+    </div>
+    ${leadsOff ? `<div class="card" style="border-left:4px solid var(--amber)">
+      <div class="toggle-row" style="border:none;padding:0"><span>Leads are off<small>The AI does not write down leads and you get no follow-up notifications. Chalu korte switch-ta on korun.</small></span>
+      <span class="toggle"><input type="checkbox" id="leadsSwitch"><span class="slider"></span></span></div></div>` : ''}
+    <div class="card"><div id="leadList"><p class="muted">Load hocche…</p></div></div>
+    <p class="small muted">Keyboard: J / K move · Enter open · / search</p>`;
+  let allLeads = asList(await api('/api/leads', { quiet: true }));
+  const openLeads = allLeads.filter(l => l.status === 'new' || l.status === 'contacted').length;
+  const won = allLeads.filter(l => l.status === 'won').length;
+  const dueToday = allLeads.filter(l => l.followup_date && l.followup_date.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+  $('#leadStats').innerHTML = `
+    <div class="stat-card"><div class="stat-num">${openLeads}</div><div class="stat-label">OPEN LEADS</div></div>
+    <div class="stat-card"><div class="stat-num">৳0</div><div class="stat-label">PIPELINE VALUE</div></div>
+    <div class="stat-card"><div class="stat-num">${dueToday}</div><div class="stat-label">DUE TODAY</div></div>
+    <div class="stat-card"><div class="stat-num">${won}</div><div class="stat-label">WON (30D)</div></div>`;
+  let tab = 'pipeline';
+  function drawLeads() {
+    const q = ($('#leadSearch').value || '').trim().toLowerCase();
+    let list = allLeads.filter(l => {
+      if (tab === 'today') return l.followup_date && l.followup_date.slice(0, 10) === new Date().toISOString().slice(0, 10);
+      if (tab === 'results') return l.status === 'won' || l.status === 'lost';
+      return true;
+    });
+    if (q) list = list.filter(l => ((l.customer_name || '') + ' ' + (l.phone || '') + ' ' + (l.want || '')).toLowerCase().includes(q));
+    const box = $('#leadList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('🎯', 'Kono lead nei', 'Daam shune chup hoye gele sei customer-i lead hoye joma thake.'); return; }
+    box.innerHTML = list.map(l => {
+      const name = l.customer_name || (l.customer && l.customer.name) || l.name || '[bracket]';
+      return `<div class="list-row">
+      <div class="list-row-main"><strong>${esc(name)}</strong> ${statusBadge(l.status || 'new')}
+        <p>${esc(l.want || '')}</p>
+        <p class="small muted">📞 ${esc(l.phone || (l.customer && l.customer.phone) || '[bracket]')} • Follow-up: ${l.followup_date ? fmtDate(l.followup_date) : '[bracket]'}${l.lost_reason ? ' • Harano-r karon: ' + esc(l.lost_reason) : ''}</p>
+      </div>
+      <div class="btn-row" style="margin-top:0">
+        <button class="btn btn-success btn-sm" data-followup="${l.id}">✅ Follow-up record</button>
+        <button class="btn btn-outline btn-sm" data-lost="${l.id}">Lost-sale reason</button>
+      </div>
+    </div>`;
+    }).join('');
+    $$('[data-followup]', box).forEach(b => b.addEventListener('click', async () => {
+      const item = allLeads.find(x => Number(x.id) === Number(b.dataset.followup));
+      const r = await api('/api/leads/' + b.dataset.followup + '/followup', { method: 'POST', body: { message: 'Follow-up — ' + (item ? (item.want || '') : '') + '. Bhodro vabe ekbar mone koriye deoa holo.' } });
+      if (r === null) return;
+      await api('/api/leads/' + b.dataset.followup, { method: 'PATCH', body: { status: 'contacted' }, quiet: true });
+      toast('Follow-up record hoyeche.', 'ok'); renderLeads();
+    }));
+    $$('[data-lost]', box).forEach(b => b.addEventListener('click', () => {
+      openModal('Lost-sale reason', `
+        <form id="lostForm">
+          <label>Keno bikri holo na?</label>
+          <select id="lostReason"><option>Daam beshi mone hoyeche</option><option>Size mileni</option><option>Onno jayga theke niyeche</option><option>Reply dite deri hoyeche</option><option>Onno karon</option></select>
+          <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+        </form>`);
+      $('#lostForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api('/api/leads/' + b.dataset.lost, { method: 'PATCH', body: { status: 'lost', lost_reason: $('#lostReason').value } });
+        if (r === null) return;
+        closeModal(); toast('Lost-sale reason save hoyeche.', 'ok'); renderLeads();
+      });
+    }));
+  }
+  drawLeads();
+  $('#leadSearch').addEventListener('input', drawLeads);
+  $$('#leadTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#leadTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawLeads();
+  }));
+  $('#leadFilters').addEventListener('click', () => toast('Filter: sob lead-i dekhano hocche — tab diye vag korun.'));
+  $('#leadExport').addEventListener('click', () => {
+    const rows = [['Name', 'Phone', 'Want', 'Follow-up date', 'Status']].concat(allLeads.map(l => [l.customer_name || '', l.phone || '', l.want || '', l.followup_date || '', l.status || '']));
+    downloadCSV('leads.csv', rows);
+    toast('Leads CSV download hocche.', 'ok');
+  });
+  const ls = $('#leadsSwitch');
+  if (ls) ls.addEventListener('change', async (e) => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { lead_switch: e.target.checked ? '1' : '0' } });
+    if (r === null) { e.target.checked = !e.target.checked; return; }
+    toast(e.target.checked ? 'Lead capture chalu holo.' : 'Lead capture off holo.', 'ok');
+    renderLeads();
+  });
   $('#addLeadBtn').addEventListener('click', () => {
     openModal('🎯 Notun lead', `
       <form id="leadForm">
@@ -847,59 +1525,78 @@ async function renderLeads() {
       closeModal(); toast('Lead jog hoyeche.', 'ok'); renderLeads();
     });
   });
-  const data = await api('/api/leads', { quiet: true });
-  const leads = asList(data);
-  const box = $('#leadList');
-  if (!box) return;
-  if (!leads.length) { box.innerHTML = emptyState('🎯', 'Kono lead nei', 'Daam shune chup hoye gele sei customer-i lead hoye joma thake.'); return; }
-  box.innerHTML = leads.map(l => {
-    const cust = l.customer || {};
-    const name = l.customer_name || cust.name || l.name || '[bracket]';
-    return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(name)}</strong> ${statusBadge(l.status || 'new')}
-        <p>${esc(l.want || '')}</p>
-        <p class="small muted">📞 ${esc(l.phone || cust.phone || '[bracket]')} • Follow-up: ${l.followup_date ? fmtDate(l.followup_date) : '[bracket]'}${l.lost_reason ? ' • Harano-r karon: ' + esc(l.lost_reason) : ''}</p>
-      </div>
-      <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-success btn-sm" data-followup="${l.id}">✅ Follow-up record</button>
-        <button class="btn btn-outline btn-sm" data-lost="${l.id}">Lost-sale reason</button>
-      </div>
-    </div>`;
-  }).join('');
-  $$('[data-followup]', box).forEach(b => b.addEventListener('click', async () => {
-    const r = await api('/api/leads/' + b.dataset.followup, { method: 'PATCH', body: { status: 'contacted' } });
-    if (r === null) return;
-    toast('Follow-up record hoyeche.', 'ok'); renderLeads();
-  }));
-  $$('[data-lost]', box).forEach(b => b.addEventListener('click', () => {
-    openModal('Lost-sale reason', `
-      <form id="lostForm">
-        <label>Keno bikri holo na?</label>
-        <select id="lostReason"><option>Daam beshi mone hoyeche</option><option>Size mileni</option><option>Onno jayga theke niyeche</option><option>Reply dite deri hoyeche</option><option>Onno karon</option></select>
-        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-      </form>`);
-    $('#lostForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/leads/' + b.dataset.lost, { method: 'PATCH', body: { status: 'lost', lost_reason: $('#lostReason').value } });
-      if (r === null) return;
-      closeModal(); toast('Lost-sale reason save hoyeche.', 'ok'); renderLeads();
-    });
-  }));
 }
-
 /* ================= ORDERS ================= */
 async function renderOrders() {
   const view = $('#view');
   view.innerHTML = `
-    <div class="toolbar">
-      <select id="orderStatusFilter" style="max-width:220px">
-        <option value="all">Sob status</option>
-        ${ORDER_STATUSES.map(s => `<option value="${esc(s)}" ${state.orderStatus === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
-      </select>
-      <button class="btn" id="addOrderBtn">+ Order toiri korun</button>
+    <div class="page-head"><p class="eyebrow">ORDERS</p><h1>Orders</h1>
+    <p>Sob order ek jaygay — অনুমোদন, কুরিয়ার, পেমেন্ট, ডেলিভারি।</p></div>
+    <div class="pill-tabs" id="orderTabs">
+      <button class="filter-chip active" data-t="orders">Orders</button>
+      <button class="filter-chip" data-t="customers">Customers</button>
+      <button class="filter-chip" data-t="report">Report</button>
+      <button class="filter-chip" data-t="discounts">Discounts</button>
     </div>
-    <div class="card"><div class="table-wrap"><div id="orderList"><p class="muted">Load hocche…</p></div></div></div>`;
-  $('#orderStatusFilter').addEventListener('change', (e) => { state.orderStatus = e.target.value; renderOrderList(); });
+    <div id="orderTabBody">
+      <div class="toolbar">
+        <input type="text" id="orderSearch" class="search-box" placeholder="🔍 Search name, phone or order number…">
+        <select id="orderSource" style="max-width:150px"><option value="all">All sources</option><option>Messenger</option><option>Instagram</option><option>WhatsApp</option><option>Website</option></select>
+        <button class="btn btn-outline" id="orderFilters">Filters</button>
+        <button class="btn btn-outline" id="orderExport">Export ⌄</button>
+        <button class="btn" id="addOrderBtn">+ New order</button>
+      </div>
+      <div class="pill-tabs" id="orderPills">
+        <button class="filter-chip ${state.orderStatus === 'all' ? 'active' : ''}" data-s="all">All</button>
+        ${ORDER_STATUSES.map(s => `<button class="filter-chip ${state.orderStatus === s ? 'active' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}
+        <button class="filter-chip" data-s="Cancelled">Cancelled</button>
+      </div>
+      <div class="card"><div class="table-wrap"><div id="orderList"><p class="muted">Load hocche…</p></div></div></div>
+    </div>`;
+  $('#orderFilters').addEventListener('click', () => toast('Filter: status pill diye vag korun, search diye khujun.'));
+  $('#orderExport').addEventListener('click', () => {
+    const rows = [['Order', 'Customer', 'Phone', 'Product', 'Qty', 'Total', 'Status', 'Date']].concat(state.orders.map(o => {
+      const p = productById(o.product_id);
+      return [o.order_number || '', o.customer_name || '', o.phone || '', p ? p.name : '', o.quantity || 1, o.total || 0, o.status || '', o.created_at || ''];
+    }));
+    downloadCSV('orders.csv', rows);
+    toast('Orders CSV download hocche.', 'ok');
+  });
+  $('#orderSearch').addEventListener('input', () => renderOrderList());
+  $('#orderSource').addEventListener('change', () => renderOrderList());
+  $$('#orderPills .filter-chip').forEach(c => c.addEventListener('click', () => {
+    state.orderStatus = c.dataset.s;
+    $$('#orderPills .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    renderOrderList();
+  }));
+  $$('#orderTabs .filter-chip').forEach(c => c.addEventListener('click', async () => {
+    $$('#orderTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    const t = c.dataset.t;
+    const body = $('#orderTabBody');
+    if (t === 'discounts') { switchView('coupons'); return; }
+    if (t === 'customers') {
+      const convs = await api('/api/conversations', { quiet: true });
+      const seen = {};
+      asList(convs).forEach(cv => { const cu = cv.customer; if (cu && !seen[cu.id]) seen[cu.id] = cu; });
+      const custs = Object.values(seen);
+      body.innerHTML = `<div class="card"><h3>👥 Customers (${custs.length})</h3>
+        ${custs.map(cu => `<div class="list-row"><span class="avatar">${esc((cu.name || '?').charAt(0))}</span>
+        <div class="list-row-main"><strong>${esc(cu.name || '')}</strong><p>${esc(cu.phone || '')} • ${esc(cu.channel || '')}</p></div></div>`).join('') || '<p class="muted">Kono customer nei.</p>'}</div>`;
+      return;
+    }
+    if (t === 'report') {
+      const byStatus = {};
+      state.orders.forEach(o => { byStatus[o.status] = (byStatus[o.status] || 0) + 1; });
+      const revenue = state.orders.filter(o => o.status === 'Delivered').reduce((a, o) => a + (Number(o.total) || 0), 0);
+      body.innerHTML = `<div class="grid grid-3">
+        <div class="stat-card"><div class="stat-num">${state.orders.length}</div><div class="stat-label">Mot order</div></div>
+        <div class="stat-card"><div class="stat-num">${fmtMoney(revenue)}</div><div class="stat-label">Delivered revenue</div></div>
+        <div class="stat-card"><div class="stat-num">${byStatus['Pending'] || 0}</div><div class="stat-label">Pending</div></div></div>
+      <div class="card"><h3>Status-wise</h3>${Object.entries(byStatus).map(([k, v]) => `<div class="list-row"><div class="list-row-main"><strong>${esc(k)}</strong></div><span class="badge badge-purple">${v}</span></div>`).join('')}</div>`;
+      return;
+    }
+    renderOrders();
+  }));
   $('#addOrderBtn').addEventListener('click', () => openOrderForm());
   await loadProducts();
   await loadOrders();
@@ -913,7 +1610,14 @@ async function loadOrders() {
 function renderOrderList() {
   const box = $('#orderList');
   if (!box) return;
-  const list = state.orders.filter(o => state.orderStatus === 'all' || o.status === state.orderStatus);
+  const q = ($('#orderSearch') ? $('#orderSearch').value : '').trim().toLowerCase();
+  const src = $('#orderSource') ? $('#orderSource').value : 'all';
+  let list = state.orders.filter(o => state.orderStatus === 'all' || o.status === state.orderStatus);
+  if (q) list = list.filter(o => ((o.order_number || '') + ' ' + (o.customer_name || '') + ' ' + (o.phone || '')).toLowerCase().includes(q));
+  if (src && src !== 'all') list = list.filter(o => {
+    const conv = state.conversations.find(c => Number(c.customer_id) === Number(o.customer_id));
+    return conv && conv.channel === src;
+  });
   if (!list.length) { box.innerHTML = emptyState('📦', 'Kono order nei', state.orders.length ? 'Onno status filter diye dekhun.' : 'Ekhono kono order ashe ni.'); return; }
   box.innerHTML = `<table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>` +
     list.map(o => {
@@ -1027,298 +1731,528 @@ function openOrderForm(existing) {
 /* ================= FOLLOW-UPS ================= */
 async function renderFollowups() {
   const view = $('#view');
-  view.innerHTML = `<div class="card"><h3>🔔 Follow-up engine</h3>
-    <p class="muted small">Engine nijei thik kore kake, kokhon, ki bole mone korano valo — bhodro vabe, ekbar-i. Jader do-not-contact, tader kichu jabe na.</p>
-    <div id="followupList"><p class="muted">Load hocche…</p></div></div>`;
-  const data = await api('/api/followups', { quiet: true });
-  const items = asList(data);
-  const box = $('#followupList');
-  if (!box) return;
-  if (!items.length) { box.innerHTML = emptyState('🔔', 'Kono follow-up baki nei', 'Daam shune chup hoye gele engine ekhane follow-up sajiye dibe — ekbar-i, bhodro vabe.'); return; }
-  box.innerHTML = items.map(f => {
-    const name = f.customer_name || (f.lead && f.lead.customer_name) || (f.customer && f.customer.name) || '[bracket]';
-    return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(name)}</strong> ${f.sent ? statusBadge('sent') : statusBadge('Pending')}
-        <p>${esc(f.message || f.want || '')}</p>
-        <p class="small muted">Kokhon: ${f.due_at ? fmtDate(f.due_at) : '[bracket]'}${f.lead_status ? ' • Lead: ' + esc(f.lead_status) : ''}</p>
-      </div>
-      ${f.sent ? '' : `<button class="btn btn-sm" data-send-fu="${f.id}">📩 Ekbar pathan</button>`}
-    </div>`;
-  }).join('');
-  $$('[data-send-fu]', box).forEach(b => b.addEventListener('click', async () => {
-    const r = await api('/api/followups/' + b.dataset.sendFu + '/send', { method: 'POST', body: {} });
-    if (r === null) return;
-    toast('Follow-up pathano hoyeche (ekbar-i).', 'ok'); renderFollowups();
-  }));
-}
-
-/* ================= BOOKINGS ================= */
-async function renderBookings() {
-  const view = $('#view');
-  view.innerHTML = `
-    <div class="toolbar"><button class="btn" id="addBookingBtn">+ Booking jog korun</button></div>
-    <div class="card"><h3>📅 Bookings</h3><div id="bookingList"><p class="muted">Load hocche…</p></div></div>`;
-  $('#addBookingBtn').addEventListener('click', () => {
-    openModal('📅 Notun booking', `
-      <form id="bookingForm">
-        <label>Customer-er naam</label><input id="bkName" required>
-        <label>Ki booking?</label><input id="bkItem" required placeholder="jemon: Saree booking — live theke">
-        <label>Kokhon?</label><input id="bkWhen" required placeholder="jemon: 2026-12-02 08:00 PM">
-        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-      </form>`);
-    $('#bookingForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/bookings', { method: 'POST', body: { name: $('#bkName').value.trim(), item: $('#bkItem').value.trim(), when_text: $('#bkWhen').value.trim() } });
-      if (r === null) return;
-      closeModal(); toast('Booking jog hoyeche.', 'ok'); renderBookings();
-    });
-  });
-  const data = await api('/api/bookings', { quiet: true });
-  const items = asList(data);
-  const box = $('#bookingList');
-  if (!box) return;
-  if (!items.length) { box.innerHTML = emptyState('📅', 'Kono booking nei', 'Live / chat theke booking ele ekhane dekhabe.'); return; }
-  box.innerHTML = items.map(b => {
-    const name = b.customer_name || (b.customer && b.customer.name) || b.name || '[bracket]';
-    return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(name)}</strong> ${statusBadge(b.status || 'booked')}
-        <p>${esc(b.item || '')}</p><p class="small muted">Kokhon: ${esc(b.when_text || '[bracket]')}</p>
-      </div>
-      <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-outline btn-sm" data-bk-order="${b.id}">Order banan</button>
-        <button class="btn btn-outline btn-sm" data-bk-fu="${b.id}">Follow-up</button>
-      </div>
-    </div>`;
-  }).join('');
-  $$('[data-bk-order]', box).forEach(btn => btn.addEventListener('click', async () => {
-    await loadProducts();
-    closeModal();
-    openOrderForm();
-    toast('Booking theke order — customer-er tottho bosiye nin.');
-  }));
-  $$('[data-bk-fu]', box).forEach(btn => btn.addEventListener('click', () => {
-    switchView('followups');
-    toast('Follow-up engine khuleche.');
-  }));
-}
-
-/* ================= AI AGENT ================= */
-async function renderAiAgent() {
-  const view = $('#view');
-  view.innerHTML = `
-    <div class="rule-banner">🚫 <strong>No-invention rule (hard rule, kokhono vanga jabe na):</strong> Daam / stock / discount kokhono banano jabe na — daam asbe sudhu apnar nijer product list theke. Ja jana nei, seta "jene janacchi" bole team-ke janate hobe. Nije theke kono char dewa jabe na.</div>
-    <div class="card"><h3>⚙️ Agent settings</h3><div id="agentSettings"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>📜 Niyom (nijer bhashay likhun)</h3>
-      <p class="muted small">jemon: "Shukrobar amra bondho" — agent niyom-ta lekhe, nijei test kore, apni ha bolle tobei live hoy. Pochondo na hole ek click-e ager obosthay fera jay.</p>
-      <div class="btn-row"><button class="btn" id="addRuleBtn">+ Niyom jog korun</button></div>
-      <div id="ruleList" style="margin-top:10px"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>👍👎 Thumbs-up / down training</h3>
-      <p class="muted small">Vul reply-te thumbs-down + karon bolle AI nije vul-er jayga khuje shudhu oi jayga thik kore. Valo reply-te thumbs-up.</p>
-      <div class="btn-row"><button class="btn btn-outline" id="addTrainingBtn">+ Training jog korun</button></div>
-      <div id="trainingList" style="margin-top:10px"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>📚 Knowledge</h3>
-      <p class="muted small">PDF / link / chobi theke knowledge jog korun — agent sekhan theke shikhe uttor dibe.</p>
-      <form id="knowledgeForm"><input id="knText" placeholder="PDF link, website link ba ekta note likhun…" required>
-      <div class="btn-row"><button class="btn" type="submit">Knowledge jog korun</button></div></form>
-      <div id="knowledgeOut" style="margin-top:10px"></div></div>`;
-  // settings
   const sData = await api('/api/settings', { quiet: true });
   const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
-  state.settings = s;
-  const practice = String(s.practice_mode) === '1' || s.practice_mode === true;
-  $('#agentSettings').innerHTML = `
-    <div class="toggle-row"><span>Practice mode<small>Shurute agent shudhu test message-er uttor dey, asol customer-er na.</small></span>
-      <span class="toggle"><input type="checkbox" id="practiceToggle" ${practice ? 'checked' : ''}><span class="slider"></span></span></div>
-    <div class="toggle-row"><span>Desktop notification<small>Notun message ele desktop-e janabe.</small></span>
-      <span class="toggle"><input type="checkbox" id="notifyToggle" ${String(s.desktop_notify) !== '0' ? 'checked' : ''}><span class="slider"></span></span></div>
-    <div class="btn-row"><button class="btn btn-success" id="goLiveBtn">🚀 One-click live</button>
-    <span class="small muted">Sob thik mone hole ek click-e live korun — practice mode off hoye jabe.</span></div>`;
-  $('#practiceToggle').addEventListener('change', async (e) => {
-    const r = await api('/api/settings', { method: 'PATCH', body: { practice_mode: e.target.checked ? '1' : '0' } });
-    if (r === null) { e.target.checked = !e.target.checked; return; }
-    toast(e.target.checked ? 'Practice mode chalu — asol customer-er kache kichu jabe na.' : 'Practice mode off.', 'ok');
-  });
-  $('#notifyToggle').addEventListener('change', async (e) => {
-    const r = await api('/api/settings', { method: 'PATCH', body: { desktop_notify: e.target.checked ? '1' : '0' } });
-    if (r === null) { e.target.checked = !e.target.checked; return; }
-    toast('Desktop notification ' + (e.target.checked ? 'chalu.' : 'off.'), 'ok');
-  });
-  $('#goLiveBtn').addEventListener('click', async () => {
-    const r = await api('/api/settings', { method: 'PATCH', body: { practice_mode: '0' } });
-    if (r === null) return;
-    const t = $('#practiceToggle'); if (t) t.checked = false;
-    toast('Agent ekhon LIVE — asol customer-der uttor dibe.', 'ok');
-  });
-  // rules
-  const rData = await api('/api/ai/rules', { quiet: true });
-  const rules = asList(rData);
-  const rl = $('#ruleList');
-  if (rl) {
-    if (!rules.length) rl.innerHTML = emptyState('📜', 'Kono niyom nei', 'Nij er bhashay prothom niyom-ta likhun.');
-    else rl.innerHTML = rules.map(r => `<div class="list-row"><div class="list-row-main"><strong>${esc(r.rule_text || '')}</strong>
-      <p class="small muted">Version ${r.version || 1} • ${r.live ? '🟢 Live' : '⚪ Draft'}${r.test_result ? ' • Test: ' + esc(r.test_result) : ''}</p></div>
-      <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-outline btn-sm" data-test-rule="${r.id}">Test</button>
-        <button class="btn btn-success btn-sm" data-live-rule="${r.id}">Live korun</button>
-        <button class="btn btn-outline btn-sm" data-rollback-rule="${r.id}">Rollback</button>
-      </div></div>`).join('');
-    $$('[data-test-rule]', rl).forEach(b => b.addEventListener('click', async () => {
-      const d = await api('/api/ai/rules/' + b.dataset.testRule + '/test', { method: 'POST', body: {} });
-      if (d === null) return;
-      toast('Test: ' + (d.test_result || d.result || 'pass'), 'ok'); renderAiAgent();
-    }));
-    $$('[data-live-rule]', rl).forEach(b => b.addEventListener('click', async () => {
-      const d = await api('/api/ai/rules/' + b.dataset.liveRule, { method: 'PATCH', body: { live: 1 } });
-      if (d === null) return;
-      toast('Niyom live hoyeche.', 'ok'); renderAiAgent();
-    }));
-    $$('[data-rollback-rule]', rl).forEach(b => b.addEventListener('click', async () => {
-      const d = await api('/api/ai/rules/' + b.dataset.rollbackRule + '/rollback', { method: 'POST', body: {} });
-      if (d === null) return;
-      toast('Ager version-e fera hoyeche.', 'ok'); renderAiAgent();
+  const fuOn = String(s.followup_on) !== '0';
+  const hotOn = String(s.followup_hot_on) === '1';
+  const warmOn = String(s.followup_warm_on) === '1';
+  const data = await api('/api/followups', { quiet: true });
+  const items = asList(data);
+  const now = Date.now();
+  const dayMs = 86400000;
+  const dueDate = (f) => f.due_at ? new Date(f.due_at).getTime() : NaN;
+  const isHot = (f) => /kinte|order|kinbo|nibo|nite chai|confirm/i.test((f.want || '') + ' ' + (f.message || ''));
+  const dueToday = items.filter(f => { const t = dueDate(f); return t < now + dayMs && !isNaN(t); }).length;
+  const dueWeek = items.filter(f => { const t = dueDate(f); return t < now + 7 * dayMs && !isNaN(t); }).length;
+  const future = items.filter(f => { const t = dueDate(f); return t > now + dayMs && !isNaN(t); }).length;
+  view.innerHTML = `
+    ${pageHead('FOLLOW-UPS', 'Follow-ups', 'Customers who went quiet — the AI sends one gentle reminder, and only once, within 24 hours.')}
+    <div class="grid grid-4">
+      <div class="stat-card"><div class="stat-num">${dueToday}</div><div class="stat-label">DUE TODAY</div></div>
+      <div class="stat-card"><div class="stat-num">${dueWeek}</div><div class="stat-label">DUE THIS WEEK</div></div>
+      <div class="stat-card"><div class="stat-num">${future}</div><div class="stat-label">DUE IN THE FUTURE</div></div>
+      <div class="stat-card"><div class="stat-num">—</div><div class="stat-label">SENT LAST 30 DAYS</div></div>
+    </div>
+    <div class="toolbar">
+      <select id="fuPageSel" style="max-width:220px"><option>All pages</option></select>
+      <div class="toggle-row" style="margin:0;padding:0;border:none"><span><strong>Follow-up is ${fuOn ? 'on' : 'off'}</strong><small>${fuOn ? 'the AI sends one reminder, inside Meta\'s 24-hour window.' : 'Off thakle kauke kono reminder jabe na.'}</small></span>
+      <span class="toggle"><input type="checkbox" id="fuSwitch" ${fuOn ? 'checked' : ''}><span class="slider"></span></span></div>
+      <button class="btn btn-outline" id="fuToggleBtn">${fuOn ? 'Turn it off' : 'Turn it on'}</button>
+    </div>
+    <div class="card"><h3>⚙️ How it works — the exact order</h3>
+      <div class="step-list">
+        <div class="step"><span class="step-num">১</span><div><strong>First message right away</strong><p>Customer jotoi proshno kore, AI thik moto uttor dey.</p></div></div>
+        <div class="step"><span class="step-num">২</span><div><strong>Did not answer within an hour</strong><p>Customer jodi ek ghonta uttor na dey, AI porer dhape jay.</p></div></div>
+        <div class="step"><span class="step-num">৩</span><div><strong>In 12 hours one more message, just one</strong><p>Bhodro vabe ekbar mone koriye dey — ar ekbar na.</p></div></div>
+        <div class="step"><span class="step-num">৪</span><div><strong>Still no answer, notification to call yourself</strong><p>Customer jodi ekhono sara na dey, apnake call korar jonno notification asbe.</p></div></div>
+        <div class="step"><span class="step-num">৫</span><div><strong>Did not buy, AI writes why in the follow-up's notes</strong><p>Harano-r karon follow-up-er note-e lekha thake — apni pore dekhte parben.</p></div></div>
+      </div>
+      <p class="small" style="color:var(--amber);font-weight:600;margin-top:12px">Follow-ups have a limit — at most one reminder per customer, in 24 hours. Birokto kora hobe na.</p>
+    </div>
+    <div class="grid grid-2">
+      <div class="card"><div class="toggle-row" style="border:none;padding:0"><span><strong>Hot</strong><small>Those who almost bought — a 10% reminder within 24 hours.</small></span>
+      <span class="toggle"><input type="checkbox" id="fuHot" ${hotOn ? 'checked' : ''}><span class="slider"></span></span></div></div>
+      <div class="card"><div class="toggle-row" style="border:none;padding:0"><span><strong>Warm</strong><small>Those who asked — a new offer or price within 48 hours.</small></span>
+      <span class="toggle"><input type="checkbox" id="fuWarm" ${warmOn ? 'checked' : ''}><span class="slider"></span></span></div></div>
+    </div>
+    <div class="pill-tabs" id="fuTabs">
+      <button class="filter-chip active" data-t="hot">Hot</button>
+      <button class="filter-chip" data-t="warm">Warm</button>
+      <button class="filter-chip" data-t="all">All</button>
+    </div>
+    <div class="card"><div id="fuList"></div></div>`;
+  let tab = 'hot';
+  function drawFu() {
+    let list = items.filter(f => {
+      if (tab === 'hot') return isHot(f);
+      if (tab === 'warm') return !isHot(f);
+      return true;
+    });
+    const box = $('#fuList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('⏰', 'Kono follow-up nei', 'Keu daam shune chup hoye gele ekhane follow-up joma hobe.'); return; }
+    box.innerHTML = list.map(f => `
+    <div class="list-row">
+      <div class="list-row-main"><strong>${esc(f.customer_name || '[bracket]')}</strong> ${statusBadge(f.sent ? 'Delivered' : 'Pending')}
+        <p>${esc(f.message || '')}</p>
+        <p class="small muted">${esc(f.want || '')} • 📞 ${esc(f.phone || '')} • Follow-up: ${f.due_at ? fmtDate(f.due_at) : '[bracket]'}</p></div>
+      <button class="btn btn-success btn-sm" data-fu-send="${f.id}" ${f.sent ? 'disabled' : ''}>${f.sent ? 'Pathano hoyeche' : 'Send korun'}</button>
+    </div>`).join('');
+    $$('[data-fu-send]', box).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/followups/' + b.dataset.fuSend + '/send', { method: 'POST', body: {} });
+      if (r === null) return;
+      toast('Follow-up message pathano hoyeche.', 'ok');
+      renderFollowups();
     }));
   }
-  $('#addRuleBtn').addEventListener('click', () => {
-    openModal('📜 Notun niyom', `
+  drawFu();
+  $$('#fuTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#fuTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawFu();
+  }));
+  async function setFu(key, val, msg) {
+    const r = await api('/api/settings', { method: 'PATCH', body: { [key]: val } });
+    if (r === null) return;
+    toast(msg, 'ok'); renderFollowups();
+  }
+  $('#fuSwitch').addEventListener('change', (e) => setFu('followup_on', e.target.checked ? '1' : '0', e.target.checked ? 'Follow-up chalu holo.' : 'Follow-up off holo.'));
+  $('#fuToggleBtn').addEventListener('click', () => setFu('followup_on', fuOn ? '0' : '1', fuOn ? 'Follow-up off holo.' : 'Follow-up chalu holo.'));
+  $('#fuHot').addEventListener('change', (e) => setFu('followup_hot_on', e.target.checked ? '1' : '0', 'Hot follow-up ' + (e.target.checked ? 'chalu.' : 'off.')));
+  $('#fuWarm').addEventListener('change', (e) => setFu('followup_warm_on', e.target.checked ? '1' : '0', 'Warm follow-up ' + (e.target.checked ? 'chalu.' : 'off.')));
+}
+/* ================= BOOKINGS ================= */
+const BK_TILES = ['ALL', 'TODAY', 'TOMORROW', 'THIS WEEK', 'REQUESTED', 'NO-SHOW', 'UPCOMING', 'PENDING', 'CANCELLED', 'COMPLETED'];
+async function renderBookings() {
+  const view = $('#view');
+  const data = await api('/api/bookings', { quiet: true });
+  const bookings = asList(data);
+  view.innerHTML = `
+    ${pageHead('BOOKINGS', 'Bookings', 'Booking requests, appointments, and service bookings — all in one place.')}
+    <div class="toolbar">
+      <input type="text" id="bkSearch" class="search-box" placeholder="🔍 Search by name, phone, or service…">
+      <select id="bkFilter" style="max-width:150px"><option value="all">Filters</option><option value="today">Today</option><option value="requested">Requested</option><option value="completed">Completed</option></select>
+      <select id="bkPage" style="max-width:150px"><option>All pages</option></select>
+      <select id="bkWho" style="max-width:150px"><option>Everyone</option></select>
+      <button class="btn btn-outline" id="bkExcel" disabled>Excel</button>
+      <button class="btn btn-outline" id="bkPrint" disabled>Print</button>
+      <button class="btn btn-outline" id="bkClosed" disabled>Closed days</button>
+      <button class="btn btn-outline" id="bkSettingsBtn">Booking settings →</button>
+      <button class="btn" id="addBookingBtn">+ Add booking</button>
+    </div>
+    <div class="pill-tabs" id="bkTabs">
+      <button class="filter-chip active" data-t="requested">Requested</button>
+      <button class="filter-chip" data-t="upcoming">Upcoming</button>
+      <button class="filter-chip" data-t="completed">Completed</button>
+      <button class="filter-chip" data-t="no-show">No-show</button>
+      <button class="filter-chip" data-t="cancelled">Cancelled</button>
+    </div>
+    <div class="tile-row" id="bkTiles">${BK_TILES.map((t, i) => `<button class="tile ${i === 0 ? 'active' : ''}" data-tile="${t}">${t}</button>`).join('')}</div>
+    <div class="grid grid-3" id="bkGrid"></div>
+    <div class="card"><div id="bkList"></div></div>`;
+  let tab = 'requested';
+  let tile = 'ALL';
+  function drawBk() {
+    const q = ($('#bkSearch').value || '').trim().toLowerCase();
+    const today = new Date().toISOString().slice(0, 10);
+    const tom = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const weekEnd = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    let list = bookings.filter(b => {
+      const d = (b.when_text || '').slice(0, 10);
+      if (tab === 'requested') return b.status === 'requested' || b.status === 'booked';
+      if (tab === 'upcoming') return b.status === 'confirmed' && d >= today;
+      if (tab === 'completed') return b.status === 'completed';
+      if (tab === 'no-show') return b.status === 'no-show';
+      if (tab === 'cancelled') return b.status === 'cancelled';
+      return true;
+    });
+    if (tile === 'TODAY') list = list.filter(b => (b.when_text || '').slice(0, 10) === today);
+    if (tile === 'TOMORROW') list = list.filter(b => (b.when_text || '').slice(0, 10) === tom);
+    if (tile === 'THIS WEEK') list = list.filter(b => { const d = (b.when_text || '').slice(0, 10); return d >= today && d <= weekEnd; });
+    if (tile === 'REQUESTED') list = list.filter(b => b.status === 'requested' || b.status === 'booked');
+    if (tile === 'NO-SHOW') list = list.filter(b => b.status === 'no-show');
+    if (tile === 'UPCOMING') list = list.filter(b => b.status === 'confirmed');
+    if (tile === 'PENDING') list = list.filter(b => b.status === 'requested' || b.status === 'booked');
+    if (tile === 'CANCELLED') list = list.filter(b => b.status === 'cancelled');
+    if (tile === 'COMPLETED') list = list.filter(b => b.status === 'completed');
+    if (q) list = list.filter(b => ((b.customer_name || '') + ' ' + (b.phone || '') + ' ' + (b.item || '')).toLowerCase().includes(q));
+    const counts = { ALL: bookings.length, TODAY: bookings.filter(b => (b.when_text || '').slice(0, 10) === today).length, TOMORROW: bookings.filter(b => (b.when_text || '').slice(0, 10) === tom).length, 'THIS WEEK': bookings.filter(b => { const d = (b.when_text || '').slice(0, 10); return d >= today && d <= weekEnd; }).length, REQUESTED: bookings.filter(b => b.status === 'requested' || b.status === 'booked').length, 'NO-SHOW': bookings.filter(b => b.status === 'no-show').length, UPCOMING: bookings.filter(b => b.status === 'confirmed').length, PENDING: bookings.filter(b => b.status === 'requested' || b.status === 'booked').length, CANCELLED: bookings.filter(b => b.status === 'cancelled').length, COMPLETED: bookings.filter(b => b.status === 'completed').length };
+    $$('#bkTiles .tile').forEach(t => { t.textContent = t.dataset.tile + ' (' + (counts[t.dataset.tile] || 0) + ')'; t.classList.toggle('active', t.dataset.tile === tile); });
+    const box = $('#bkList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('📅', 'Kono booking nei', 'Booking request ele ekhane dekhabe.'); return; }
+    box.innerHTML = list.map(b => `
+    <div class="list-row">
+      <div class="list-row-main"><strong>${esc(b.customer_name || '[bracket]')}</strong> ${statusBadge(b.status || 'requested')}
+        <p>${esc(b.item || '')}</p>
+        <p class="small muted">📞 ${esc(b.phone || '[bracket]')} • 🕒 ${b.when_text ? fmtDate(b.when_text) : '[bracket]'}${b.time_words ? ' • ' + esc(b.time_words) : ''}${b.price ? ' • ৳' + Number(b.price).toLocaleString('en-IN') : ''}${b.note ? ' • ' + esc(b.note) : ''}</p></div>
+      <div class="btn-row" style="margin-top:0">
+        ${(b.status === 'requested' || b.status === 'booked') ? `<button class="btn btn-success btn-sm" data-bk-confirm="${b.id}">Confirm</button>` : ''}
+        ${b.status === 'confirmed' ? `<button class="btn btn-success btn-sm" data-bk-done="${b.id}">Complete</button><button class="btn btn-outline btn-sm" data-bk-noshow="${b.id}">No-show</button>` : ''}
+        <button class="btn btn-danger btn-sm" data-bk-cancel="${b.id}">Cancel</button>
+      </div>
+    </div>`).join('');
+    $$('[data-bk-confirm]', box).forEach(x => x.addEventListener('click', () => bkAction(x.dataset.bkConfirm, 'confirmed', 'Booking confirm hoyeche.')));
+    $$('[data-bk-done]', box).forEach(x => x.addEventListener('click', () => bkAction(x.dataset.bkDone, 'completed', 'Booking complete hoyeche.')));
+    $$('[data-bk-noshow]', box).forEach(x => x.addEventListener('click', () => bkAction(x.dataset.bkNoshow, 'no-show', 'No-show hisebe mark hoyeche.')));
+    $$('[data-bk-cancel]', box).forEach(x => x.addEventListener('click', () => bkAction(x.dataset.bkCancel, 'cancelled', 'Booking cancel hoyeche.')));
+  }
+  async function bkAction(id, status, msg) {
+    const r = await api('/api/bookings/' + id, { method: 'PATCH', body: { status } });
+    if (r === null) return;
+    toast(msg, 'ok'); renderBookings();
+  }
+  drawBk();
+  $('#bkSearch').addEventListener('input', drawBk);
+  $('#bkFilter').addEventListener('change', (e) => { drawBk(); });
+  $$('#bkTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#bkTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawBk();
+  }));
+  $$('#bkTiles .tile').forEach(t => t.addEventListener('click', () => { tile = t.dataset.tile; drawBk(); }));
+  $('#bkSettingsBtn').addEventListener('click', () => switchView('business'));
+  $('#addBookingBtn').addEventListener('click', () => openBookingForm());
+}
+function openBookingForm() {
+  openModal('📅 Add booking', `
+    <form id="bkForm">
+      <label>Keu ki eta bole? <span class="muted small">(notification)</span></label>
+      <label style="font-weight:400"><input type="radio" name="bkNotify" value="we-tell" checked style="width:auto"> <strong>We tell them ourselves</strong> — nothing is sent; you get a reminder to call them</label>
+      <label style="font-weight:400"><input type="radio" name="bkNotify" value="whatsapp" style="width:auto"> <strong>WhatsApp</strong> — confirmation ar reminder WhatsApp-e jabe</label>
+      <label>Customer's name</label><input id="bkName" required>
+      <label>Mobile</label><input id="bkPhone" placeholder="01712345678" required>
+      <label>What the booking is for</label><input id="bkWhat" placeholder="e.g. Italy consultation" required>
+      <label>Date and time (Dhaka)</label><input id="bkDate" type="datetime-local" required>
+      <label>Price ৳ <span class="muted">(optional)</span></label><input id="bkPrice" type="number" min="0" step="1">
+      <label>Time in your words <span class="muted">(optional)</span></label><input id="bkTimeWords" placeholder="e.g. serial 7, ask for Rafi">
+      <label>Note for the customer <span class="muted">(optional)</span></label><textarea id="bkNote"></textarea>
+      <div class="btn-row"><button class="btn btn-outline" id="bkMic" type="button">🎤 Speak to type</button>
+      <button class="btn" type="submit">✓ Add booking</button></div>
+    </form>`);
+  $('#bkMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
+  $('#bkForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await api('/api/bookings', { method: 'POST', body: {
+      name: $('#bkName').value.trim(), phone: $('#bkPhone').value.trim(), item: $('#bkWhat').value.trim(),
+      when_text: $('#bkDate').value, status: 'requested', price: $('#bkPrice').value ? Number($('#bkPrice').value) : null,
+      time_words: $('#bkTimeWords').value.trim(), note: $('#bkNote').value.trim(),
+      notify: document.querySelector('input[name="bkNotify"]:checked').value,
+    } });
+    if (r === null) return;
+    closeModal(); toast('Booking jog hoyeche.', 'ok');
+    if (state.view === 'bookings') renderBookings();
+  });
+}
+/* ================= AI AGENT (Agent Desk) ================= */
+async function renderAiAgent() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const rulesData = await api('/api/ai/rules', { quiet: true });
+  const rules = asList(rulesData);
+  const instrCats = [
+    { key: 'instr_shop', title: 'About the shop', hint: 'Apnar dokan somporke — ki bechen, kothay, kobe khola.' },
+    { key: 'instr_voice', title: 'Your voice', hint: 'AI kivabe kotha bolbe — bhodro, choto kore, Sir/Ma\'am bole.' },
+    { key: 'instr_exact', title: 'Your exact words', hint: 'Kichu uttor hobe-hobe ei bhashay bolte hobe — ekhane likhun.' },
+    { key: 'instr_extra', title: 'Anything else', hint: 'Ar ja kichu AI-ke janate chan.' },
+  ];
+  const instrVal = (k) => { const r = rules.find(r => (r.rule_text || '').startsWith('[' + k + ']')); return r ? r.rule_text.replace('[' + k + '] ', '') : ''; };
+  view.innerHTML = `
+    ${pageHead('AI AGENT SETTINGS', 'Agent Desk', 'Your AI agent — what it knows, how it talks, and how to test it. Nothing customer-facing changes until you approve it.')}
+    <div class="card"><h3>🌐 Language</h3>
+      <div class="pill-tabs" id="agLang">
+        <button class="filter-chip ${(s.ai_lang || 'bn') === 'bn' ? 'active' : ''}" data-l="bn">বাংলা</button>
+        <button class="filter-chip ${s.ai_lang === 'en' ? 'active' : ''}" data-l="en">English</button>
+        <button class="filter-chip ${s.ai_lang === 'both' ? 'active' : ''}" data-l="both">দুটোই — গ্রাহক যে ভাষায় লেখে</button>
+      </div></div>
+    <div class="card" style="border-left:4px solid var(--amber)">
+      <h3>⚠️ Agent Desk isn't set up for this page yet</h3>
+      <p class="muted">Niche business-er tottho ar nirdeshona likhun — tahole agent set up hobe, ar apni test kore dekhte parben.</p>
+    </div>
+    <div class="card"><h3>🏪 Business</h3>
+      <div class="form-grid">
+        <div><label>Business name</label><input id="agBizName" value="${esc(s.shop_name || '')}"></div>
+        <div><label>Opening hours</label><input id="agHours" value="${esc(s.open_hours || 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা')}"></div>
+      </div>
+      <div class="btn-row"><button class="btn btn-sm" id="agSaveBiz">সেভ করুন</button></div></div>
+    <div class="card"><h3>🗣️ AI কীভাবে কথা বলবে</h3>
+      <p class="muted small">Business Details-er sathe jukto — ekhane bodlale okhaneo bodle jabe।</p>
+      <dl class="kv">
+        <dt>উত্তরের ভাষা</dt><dd>${s.ai_lang === 'en' ? 'ইংরেজি' : s.ai_lang === 'both' ? 'দুটোই — গ্রাহক যে ভাষায় লেখে' : 'বাংলা'}</dd>
+        <dt>কথার ধরন</dt><dd>${esc(s.ai_tone || 'আন্তরিক, ছোট ছোট উত্তর')}</dd>
+        <dt>গ্রাহককে কী বলে ডাকবে</dt><dd>${(s.ai_address || 'sir') === 'bhai' ? 'ভাইয়া / আপু' : 'স্যার / ম্যাম'}${String(s.ai_name_address) === '1' ? ' · নামসহ' : ''}</dd>
+        <dt>প্রথম মেসেজ</dt><dd>${esc(s.ai_first_message || 'আসসালামু আলাইকুম! কীভাবে সাহায্য করতে পারি?')}</dd>
+      </dl>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agGoVoice">Business Details-e bodlan →</button></div></div>
+    <div class="card"><h3>✍️ আপনার নির্দেশনা</h3>
+      ${instrCats.map(c => `<div class="instr-cat"><div class="list-row">
+        <div class="list-row-main"><strong>${esc(c.title)}</strong><p class="small muted">${esc(c.hint)}</p>
+        <p>${esc(instrVal(c.key)) || '<span class="muted">ekhono kichu lekha hoy ni.</span>'}</p></div>
+        <button class="btn btn-outline btn-sm" data-instr="${c.key}">লিখুন</button>
+      </div></div>`).join('')}
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agAddInstr">+ নতুন নির্দেশনা যোগ করুন</button></div></div>
+    <div class="grid grid-2">
+      <div class="card"><h3>📊 অবস্থা (Status)</h3>
+        <dl class="kv">
+          <dt>শেষ পরীক্ষার উত্তর</dt><dd>${esc(s.ai_last_test || '—')}</dd>
+          <dt>গত ২৪ ঘণ্টায় পরীক্ষা</dt><dd>${esc(s.ai_test_count_24h || '০')}</dd>
+          <dt>প্রকাশিত সংস্করণ</dt><dd>${esc(s.ai_published_version || '—')}</dd>
+        </dl>
+        <div class="btn-row"><button class="btn btn-outline btn-sm" id="agRevert" ${s.ai_published_version ? '' : 'disabled'}>শেষ প্রকাশ ফিরিয়ে নিন</button></div></div>
+      <div class="card"><h3>🧪 পরীক্ষা করে দেখুন</h3>
+        <p class="muted small">Customer hisebe likhun — AI ki uttor dey, age ekhane dekhe nin. Test chat-ti demo chat 1-e joma hoy (customer-ke alada kore kichu jay na).</p>
+        <div class="test-chat" id="agTestChat">
+          <div class="chat-bubble bubble-in">👋 Test chat — notun chat. Jekono proshno korun.</div>
+        </div>
+        <div class="composer-row">
+          <input id="agTestInput" placeholder="গ্রাহক হিসেবে লিখুন…" style="flex:1">
+          <button class="btn btn-outline btn-sm" id="agTestImg">📷</button>
+          <button class="btn btn-outline btn-sm" id="agTestVoice">🎤</button>
+          <button class="btn btn-sm" id="agTestSend">Send</button>
+        </div>
+        <p class="small muted">Images and voice notes you send are kept for 8 days, then deleted.</p></div>
+    </div>
+    <div class="card"><h3>🎯 Practice mode</h3>
+      <div class="toggle-row" style="border:none;padding:0"><span>Practice mode<small>Chalu thakle AI sudhu practice chat-e uttor dey — asol customer-ke kichu jay na.</small></span>
+      <span class="toggle"><input type="checkbox" id="agPractice" ${String(s.practice_mode) === '1' ? 'checked' : ''}><span class="slider"></span></span></div></div>
+    <div class="card"><h3>🎯 Training — niyom ar shikkha</h3>
+      <p class="muted">The AI is always learning from your corrections. Niyom nijer bhashay likhun — agent nije test kore, apni ha bolle tobei live hobe.</p>
+      <div id="trainingList"></div>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agAddRule">+ Niyom jog korun</button></div></div>
+    <div class="card"><h3>📚 Knowledge</h3><p class="muted">Fee, rule, delivery charge — AI egulo theke uttor dey.</p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agGoKnowledge">Knowledge khulun</button></div></div>`;
+  $$('#agLang .filter-chip').forEach(c => c.addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { ai_lang: c.dataset.l } });
+    if (r === null) return;
+    toast('AI-er bhasha ' + (c.dataset.l === 'bn' ? 'Bangla' : c.dataset.l === 'en' ? 'English' : 'দুটোই (গ্রাহক যে ভাষায় লেখে)') + ' kora holo.', 'ok'); renderAiAgent();
+  }));
+  $('#agGoVoice').addEventListener('click', () => switchView('business'));
+  $('#agSaveBiz').addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { shop_name: $('#agBizName').value.trim(), open_hours: $('#agHours').value.trim() } });
+    if (r === null) return;
+    toast('Business tottho save hoyeche.', 'ok');
+  });
+  async function saveInstr(key, title, existing) {
+    openModal('✍️ ' + title, `
+      <form id="instrForm">
+        <textarea id="instrText" placeholder="Nirdeshona likhun…">${esc(existing)}</textarea>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#instrForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = $('#instrText').value.trim();
+      if (!text) return;
+      const r = await api('/api/ai/rules', { method: 'POST', body: { rule_text: '[' + key + '] ' + text } });
+      if (r === null) return;
+      closeModal(); toast('Nirdeshona save hoyeche.', 'ok'); renderAiAgent();
+    });
+  }
+  $$('[data-instr]').forEach(b => b.addEventListener('click', () => {
+    const cat = instrCats.find(c => c.key === b.dataset.instr);
+    saveInstr(cat.key, cat.title, instrVal(cat.key));
+  }));
+  $('#agAddInstr').addEventListener('click', () => {
+    openModal('✍️ নতুন নির্দেশনা', `
+      <form id="instrForm2">
+        <label>Shironam</label><input id="instrTitle2" placeholder="jemon: Delivery note">
+        <label>Nirdeshona</label><textarea id="instrText2" placeholder="Nirdeshona likhun…"></textarea>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#instrForm2').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = $('#instrText2').value.trim();
+      if (!text) return;
+      const title = $('#instrTitle2').value.trim() || 'Notun nirdeshona';
+      const r = await api('/api/ai/rules', { method: 'POST', body: { rule_text: '[custom] ' + title + ': ' + text } });
+      if (r === null) return;
+      closeModal(); toast('Nirdeshona save hoyeche.', 'ok'); renderAiAgent();
+    });
+  });
+  $('#agRevert').addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { ai_published_version: '' } });
+    if (r === null) return;
+    toast('Shesh prokash firiye neoa hoyeche.', 'ok'); renderAiAgent();
+  });
+  $('#agPractice').addEventListener('change', async (e) => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { practice_mode: e.target.checked ? '1' : '0' } });
+    if (r === null) { e.target.checked = !e.target.checked; return; }
+    toast(e.target.checked ? 'Practice mode chalu — asol customer-ke kichu jabe na.' : 'Practice mode off.', 'ok');
+  });
+  $('#agGoKnowledge').addEventListener('click', () => switchView('knowledge'));
+  $('#agTestImg').addEventListener('click', () => toast('Chobi pathale AI product chinte parbe — demo-te chobi upload nei.'));
+  $('#agTestVoice').addEventListener('click', () => toast('Voice note shune AI bujhte pare — demo-te voice nei, likhe pathan.'));
+  async function sendTest() {
+    const input = $('#agTestInput');
+    const q = input.value.trim();
+    if (!q) return;
+    const chat = $('#agTestChat');
+    chat.insertAdjacentHTML('beforeend', `<div class="chat-bubble bubble-out">${esc(q)}</div>`);
+    input.value = '';
+    const d = await api('/api/conversations/1/agent-reply', { method: 'POST', body: { text: q } });
+    const reply = (d && d.reply) ? d.reply : 'jene janacchi — team-ke janano hoyeche.';
+    chat.insertAdjacentHTML('beforeend', `<div class="chat-bubble bubble-in">${esc(reply)}</div>`);
+    chat.scrollTop = chat.scrollHeight;
+    const c = Number(s.ai_test_count_24h || 0) + 1;
+    await api('/api/settings', { method: 'PATCH', body: { ai_last_test: q, ai_test_count_24h: String(c) }, quiet: true });
+  }
+  $('#agTestSend').addEventListener('click', sendTest);
+  $('#agTestInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendTest(); } });
+  const tl = $('#trainingList');
+  if (tl) {
+    const trained = rules.filter(r => !(r.rule_text || '').startsWith('[instr') && !(r.rule_text || '').startsWith('[custom]') && !(r.rule_text || '').startsWith('Knowledge:'));
+    tl.innerHTML = trained.length ? trained.map(r => `<div class="list-row"><div class="list-row-main"><strong>${esc(r.rule_text || '')}</strong>
+      <p class="small muted">${r.live ? '✅ Live' : '⏳ Test pending'} • v${r.version || 1}${r.test_result ? ' • ' + esc(r.test_result.slice(0, 80)) : ''}</p></div>
+      <div class="btn-row" style="margin-top:0">
+        ${r.live ? '' : `<button class="btn btn-outline btn-sm" data-rule-test="${r.id}">Test korun</button>`}
+        ${r.test_result && !r.live ? `<button class="btn btn-success btn-sm" data-rule-live="${r.id}">Live korun</button>` : ''}
+        ${r.live ? `<button class="btn btn-outline btn-sm" data-rule-rollback="${r.id}">Firiye nin</button>` : ''}
+      </div></div>`).join('') : '<p class="muted small">Ekhono kono training nei — vul uttor-e 👎 dile shekhane theke shekhan.</p>';
+    $$('[data-rule-test]', tl).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/ai/rules/' + b.dataset.ruleTest + '/test', { method: 'POST', body: {} });
+      if (r === null) return;
+      toast('Test pass — ekhon Live korte parben.', 'ok'); renderAiAgent();
+    }));
+    $$('[data-rule-live]', tl).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/ai/rules/' + b.dataset.ruleLive + '/activate', { method: 'POST', body: {} });
+      if (r === null) return;
+      toast('Rule-ta ekhon live.', 'ok'); renderAiAgent();
+    }));
+    $$('[data-rule-rollback]', tl).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/ai/rules/' + b.dataset.ruleRollback + '/rollback', { method: 'POST', body: {} });
+      if (r === null) return;
+      toast('Ager obosthay fera hoyeche.', 'ok'); renderAiAgent();
+    }));
+  }
+  $('#agAddRule').addEventListener('click', () => {
+    openModal('🎯 Notun niyom shekhan', `
       <form id="ruleForm">
-        <label>Nij er bhashay niyom likhun</label>
-        <textarea id="ruleText" required placeholder="jemon: Shukrobar amra bondho"></textarea>
-        <div class="btn-row"><button class="btn" type="submit">Test kore save korun</button></div>
+        <label>Customer ki bole? (proshno)</label><input id="ruleQ" required placeholder="jemon: delivery charge koto?">
+        <label>AI ki uttor dibe?</label><input id="ruleA" required placeholder="jemon: Dhaka-r vitore ৳70, bahire ৳120.">
+        <div class="btn-row"><button class="btn" type="submit">Shekhan</button></div>
       </form>`);
     $('#ruleForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await api('/api/ai/rules', { method: 'POST', body: { rule_text: $('#ruleText').value.trim() } });
+      const q = $('#ruleQ').value.trim();
+      const a = $('#ruleA').value.trim();
+      const r = await api('/api/ai/rules', { method: 'POST', body: { rule_text: 'Customer bole: "' + q + '" — AI bolbe: "' + a + '"' } });
       if (r === null) return;
-      closeModal(); toast('Niyom save hoyeche — test kore ha bolle live korun.', 'ok'); renderAiAgent();
+      closeModal(); toast('AI-ke notun niyom shekhano hoyeche — test kore Live korun.', 'ok'); renderAiAgent();
     });
-  });
-  // training
-  const tData = await api('/api/ai/training', { quiet: true });
-  const training = asList(tData);
-  const tl = $('#trainingList');
-  if (tl) {
-    if (!training.length) tl.innerHTML = emptyState('👍', 'Kono training nei', 'Vul reply-te thumbs-down dile ekhane joma hobe.');
-    else tl.innerHTML = training.map(t => `<div class="list-row">
-      <span style="font-size:22px">${t.feedback === 'up' ? '👍' : '👎'}</span>
-      <div class="list-row-main"><strong>Vul reply:</strong> ${esc(t.wrong_reply || '')}
-        <p><strong>Karon:</strong> ${esc(t.reason || '[bracket]')}</p>
-        <p><strong>Thik uttor:</strong> ${esc(t.correct_reply || '[bracket]')}</p>
-        <p class="small muted">${fmtDate(t.created_at)}</p></div></div>`).join('');
-  }
-  $('#addTrainingBtn').addEventListener('click', () => {
-    openModal('👍👎 Training jog korun', `
-      <form id="trainingForm">
-        <label>Vul reply-ta ki chilo?</label><input id="trWrong" required>
-        <label>Karon ki? (mukhe bolle jevabe bolten)</label><input id="trReason" required>
-        <label>Thik uttor ki hobe?</label><input id="trCorrect" required>
-        <label>Feedback</label><select id="trFb"><option value="down">👎 Thumbs-down (vul)</option><option value="up">👍 Thumbs-up (valo)</option></select>
-        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-      </form>`);
-    $('#trainingForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/ai/training', { method: 'POST', body: { wrong_reply: $('#trWrong').value.trim(), reason: $('#trReason').value.trim(), correct_reply: $('#trCorrect').value.trim(), feedback: $('#trFb').value } });
-      if (r === null) return;
-      closeModal(); toast('Training save hoyeche — AI vul-er jayga-ta shikhe nilo.', 'ok'); renderAiAgent();
-    });
-  });
-  $('#knowledgeForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const r = await api('/api/ai/knowledge', { method: 'POST', body: { text: $('#knText').value.trim() } });
-    if (r === null) return;
-    $('#knowledgeOut').innerHTML = '<div class="note-box">Knowledge jog hoyeche. Customer-er kache kichu jabe na confirm chara.</div>';
-    $('#knText').value = '';
   });
 }
-
 /* ================= SAVE REPLY ================= */
 async function renderSaveReply() {
   const view = $('#view');
-  view.innerHTML = `
-    <div class="card"><h3>📊 Last 14 din-er stats</h3><div id="srStats"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>💾 Save Reply</h3>
-      <p class="muted small">Ekbar likhe save korle, tarpor theke auto reply — kono AI na, kono credit na. Reply box-e <strong>/</strong> likhle ei list asbe.</p>
-      <div class="toolbar"><button class="btn" id="addSrBtn">+ Save Reply jog korun</button></div>
-      <div id="srList"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>⌨️ Slash-command preview</h3>
-      <p class="muted small">Reply box-e <code>/</code> likhle nicher moto list asbe, suggested reply soho.</p>
-      <div class="slash-list" id="srPreview"></div></div>`;
-  const sData = await api('/api/saved-replies/stats', { quiet: true });
-  const st = $('#srStats');
-  if (st) {
-    const total = pick(sData, ['total_uses', 'total', 'uses'], null);
-    const rows = asList(sData && sData.per_reply);
-    if (sData && (total !== null || rows.length)) {
-      st.innerHTML = `<div class="grid grid-3">
-        <div class="stat-card"><div class="stat-num">${total != null ? esc(total) : '—'}</div><div class="stat-label">Mot use (14 din)</div></div>
-        <div class="stat-card"><div class="stat-num">${rows.length || state.savedReplies.length || '—'}</div><div class="stat-label">Save Reply</div></div>
-        <div class="stat-card"><div class="stat-num">৳0</div><div class="stat-label">Khoroch (Save Reply free)</div></div></div>` +
-        (rows.length ? '<div style="margin-top:12px">' + rows.map(r => `<div class="list-row"><div class="list-row-main"><strong>${esc(r.trigger_text || r.name || '')}</strong><p class="small muted">${esc(r.reply_text || '')}</p></div><span class="badge badge-purple">${r.use_count || 0} bar</span></div>`).join('') + '</div>' : '');
-    } else {
-      st.innerHTML = '<p class="muted">Stats ekhono nei — Save Reply use hole ekhane 14 din-er hisab dekhabe.</p>';
-    }
-  }
   const data = await api('/api/saved-replies', { quiet: true });
-  state.savedReplies = asList(data);
-  const box = $('#srList');
-  const prev = $('#srPreview');
-  if (box) {
-    if (!state.savedReplies.length) box.innerHTML = emptyState('💾', 'Kono Save Reply nei', 'Prothom-ta banan — jemon delivery charge, COD, size chart.');
-    else box.innerHTML = state.savedReplies.map(r => `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(r.trigger_text || '')}</strong> ${r.auto_reply ? '<span class="badge badge-green">Auto on</span>' : '<span class="badge badge-grey">Auto off</span>'}
+  const replies = asList(data);
+  view.innerHTML = `
+    ${pageHead('SAVED REPLIES', 'Saved Replies', 'Write once, answer automatically — free, no credit, no AI.')}
+    <div class="toolbar">
+      <button class="btn" id="srNew">New reply</button>
+      <button class="btn" id="srBuild">⚡ Build automatic replies</button>
+      <input type="text" id="srSearch" class="search-box" placeholder="🔍 Search replies…">
+      <select id="srAnyone" style="max-width:150px"><option>Anyone</option></select>
+      <button class="btn btn-outline" id="srFilters">Filters</button>
+    </div>
+    <div class="pill-tabs" id="srTabs">
+      <button class="filter-chip active" data-t="all">All (${replies.length})</button>
+      <button class="filter-chip" data-t="manual">Manual (${replies.filter(r => !r.auto_reply).length})</button>
+      <button class="filter-chip" data-t="auto">Automatic (${replies.filter(r => r.auto_reply).length})</button>
+    </div>
+    <div class="card"><div id="srList"></div></div>`;
+  let tab = 'all';
+  function drawSr() {
+    const q = ($('#srSearch').value || '').trim().toLowerCase();
+    let list = replies.filter(r => {
+      if (tab === 'manual') return !r.auto_reply;
+      if (tab === 'auto') return !!r.auto_reply;
+      return true;
+    });
+    if (q) list = list.filter(r => ((r.trigger_text || '') + ' ' + (r.reply_text || '')).toLowerCase().includes(q));
+    const box = $('#srList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('⚡', 'Kono saved reply nei', 'Prothom reply-ta banan — eke "Answer Automatically" chalu korlei AI free-te uttor dibe.'); return; }
+    box.innerHTML = list.map(r => `
+    <div class="list-row">
+      <div class="list-row-main"><strong>/${esc(r.trigger_text || '')}</strong> ${r.auto_reply ? '<span class="badge badge-lime">⚡ Auto</span>' : '<span class="badge badge-grey">Manual</span>'}
         <p>${esc(r.reply_text || '')}</p>
-        <p class="small muted">Kind: ${esc(r.kind || 'text')} • Use: ${r.use_count || 0} bar</p></div>
+        <p class="small muted">Used ${r.use_count || 0} times</p></div>
       <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-outline btn-sm" data-sr-auto="${r.id}">${r.auto_reply ? 'Auto off' : 'Auto on'}</button>
+        <button class="btn btn-outline btn-sm" data-sr-toggle="${r.id}">${r.auto_reply ? 'Auto off korun' : 'Auto chalu korun'}</button>
         <button class="btn btn-outline btn-sm" data-sr-edit="${r.id}">Edit</button>
         <button class="btn btn-danger btn-sm" data-sr-del="${r.id}">Delete</button>
-      </div></div>`).join('');
-    $$('[data-sr-auto]', box).forEach(b => b.addEventListener('click', async () => {
-      const r = state.savedReplies.find(x => Number(x.id) === Number(b.dataset.srAuto));
-      const d = await api('/api/saved-replies/' + b.dataset.srAuto, { method: 'PATCH', body: { auto_reply: r && r.auto_reply ? 0 : 1 } });
-      if (d === null) return;
-      toast('Answer Automatically ' + (r && r.auto_reply ? 'off.' : 'on.'), 'ok'); renderSaveReply();
+      </div>
+    </div>`).join('');
+    $$('[data-sr-toggle]', box).forEach(b => b.addEventListener('click', async () => {
+      const item = replies.find(x => Number(x.id) === Number(b.dataset.srToggle));
+      const r = await api('/api/saved-replies/' + b.dataset.srToggle, { method: 'PATCH', body: { auto_reply: item && item.auto_reply ? 0 : 1 } });
+      if (r === null) return;
+      toast('Saved reply ' + (item && item.auto_reply ? 'manual holo.' : 'automatic holo — ekhon free-te uttor dibe.'), 'ok');
+      renderSaveReply();
     }));
     $$('[data-sr-edit]', box).forEach(b => b.addEventListener('click', () => {
-      const r = state.savedReplies.find(x => Number(x.id) === Number(b.dataset.srEdit));
-      openSaveReplyForm(r);
+      const item = replies.find(x => Number(x.id) === Number(b.dataset.srEdit));
+      openModal('✏️ Edit reply', `
+        <form id="srEditForm">
+          <label>Trigger (slash command)</label><input id="srETrigger" value="${esc(item.trigger_text || '')}">
+          <label>Uttor</label><textarea id="srEAnswer">${esc(item.reply_text || '')}</textarea>
+          <label><input type="checkbox" id="srEAuto" style="width:auto" ${item.auto_reply ? 'checked' : ''}> Answer Automatically</label>
+          <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+        </form>`);
+      $('#srEditForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api('/api/saved-replies/' + item.id, { method: 'PATCH', body: { trigger_text: $('#srETrigger').value.trim(), reply_text: $('#srEAnswer').value.trim(), auto_reply: $('#srEAuto').checked ? 1 : 0 } });
+        if (r === null) return;
+        closeModal(); toast('Saved reply update hoyeche.', 'ok'); renderSaveReply();
+      });
     }));
     $$('[data-sr-del]', box).forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Ei Save Reply-ta delete korben?')) return;
-      const d = await api('/api/saved-replies/' + b.dataset.srDel, { method: 'DELETE' });
-      if (d === null) return;
-      toast('Delete hoyeche.', 'ok'); renderSaveReply();
+      if (!confirm('Ei reply-ta muche felben?')) return;
+      const r = await api('/api/saved-replies/' + b.dataset.srDel, { method: 'DELETE' });
+      if (r === null) return;
+      toast('Reply muche fela hoyeche.', 'ok'); renderSaveReply();
     }));
   }
-  if (prev) {
-    prev.innerHTML = state.savedReplies.slice(0, 8).map(r => `<div class="slash-item"><strong>/${esc((r.trigger_text || '').split('|')[0])}</strong><small>${esc(r.reply_text || '')}</small></div>`).join('') || '<div class="slash-item">Kono Save Reply nei.</div>';
-  }
-  $('#addSrBtn').addEventListener('click', () => openSaveReplyForm(null));
-}
-function openSaveReplyForm(existing) {
-  const r = existing || {};
-  openModal(existing ? '✏️ Save Reply edit' : '➕ Notun Save Reply', `
-    <form id="srForm">
-      <label>Trigger word ( | diye alada korun)</label>
-      <input id="srTrigger" required value="${esc(r.trigger_text || '')}" placeholder="jemon: delivery charge|delivery koto">
-      <label>Reply text</label>
-      <textarea id="srReply" required>${esc(r.reply_text || '')}</textarea>
-      <label>Kind</label>
-      <select id="srKind"><option value="text" ${r.kind === 'text' ? 'selected' : ''}>Text</option><option value="photo" ${r.kind === 'photo' ? 'selected' : ''}>Photo</option><option value="voice" ${r.kind === 'voice' ? 'selected' : ''}>Voice note</option><option value="product" ${r.kind === 'product' ? 'selected' : ''}>Product</option></select>
-      <div class="toggle-row"><span>Answer Automatically<small>On thakle exact match-e hubhu uttor jabe, kono AI khoroch chara.</small></span>
-        <span class="toggle"><input type="checkbox" id="srAuto" ${r.auto_reply !== 0 ? 'checked' : ''}><span class="slider"></span></span></div>
-      <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-    </form>`);
-  $('#srForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const body = { trigger_text: $('#srTrigger').value.trim(), reply_text: $('#srReply').value.trim(), kind: $('#srKind').value, auto_reply: $('#srAuto').checked ? 1 : 0 };
-    let d;
-    if (existing) d = await api('/api/saved-replies/' + r.id, { method: 'PATCH', body });
-    else d = await api('/api/saved-replies', { method: 'POST', body });
-    if (d === null) return;
-    closeModal(); toast('Save Reply save hoyeche.', 'ok'); renderSaveReply();
+  drawSr();
+  $('#srSearch').addEventListener('input', drawSr);
+  $$('#srTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#srTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawSr();
+  }));
+  $('#srFilters').addEventListener('click', () => toast('Filter: tab diye Manual/Automatic vag korun.'));
+  $('#srNew').addEventListener('click', () => {
+    openModal('⚡ Notun saved reply', `
+      <form id="srForm">
+        <label>Trigger (slash command) — jemon: delivery</label><input id="srTrigger" required placeholder="delivery">
+        <label>Uttor</label><textarea id="srAnswer" required placeholder="Dhaka-r vitore delivery charge ৳70, bahire ৳120."></textarea>
+        <label><input type="checkbox" id="srAuto" style="width:auto" checked> Answer Automatically — chalu thakle AI nije theke uttor dibe, ekdom free</label>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#srForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/saved-replies', { method: 'POST', body: { trigger_text: $('#srTrigger').value.trim(), reply_text: $('#srAnswer').value.trim(), auto_reply: $('#srAuto').checked ? 1 : 0 } });
+      if (r === null) return;
+      closeModal(); toast('Saved reply jog hoyeche.', 'ok'); renderSaveReply();
+    });
+  });
+  $('#srBuild').addEventListener('click', async () => {
+    await loadProducts();
+    let made = 0;
+    for (const p of state.products) {
+      const trigger = (p.name || '').toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]+/g, '-').slice(0, 30) || ('product-' + p.id);
+      const answer = `${p.name} — daam ৳${Number(p.price).toLocaleString('en-IN')}${p.stock > 0 ? ', stock ache (' + p.stock + ' ta).' : ', ekhon stock nei.'} Order korte "Order korte chai" likhun.`;
+      const exists = replies.some(r => (r.trigger_text || '') === trigger);
+      if (exists) continue;
+      const r = await api('/api/saved-replies', { method: 'POST', body: { trigger_text: trigger, reply_text: answer, auto_reply: 1 }, quiet: true });
+      if (r !== null) made++;
+    }
+    if (!made) { toast('Sob product-er auto reply age thekei ache.', 'ok'); return; }
+    toast(made + ' ta product-er automatic reply toiri holo — ekhon free-te uttor dibe.', 'ok');
+    renderSaveReply();
   });
 }
-
 /* ================= PRODUCTS ================= */
 async function renderProducts() {
   const view = $('#view');
@@ -1551,113 +2485,2297 @@ async function renderCoupons() {
 /* ================= TICKETS ================= */
 async function renderTickets() {
   const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  let kinds = [
+    { name: 'Complaint', bn: 'অভিযোগ', first: 30, res: 8, passOnly: true },
+    { name: 'Request', bn: 'অনুরোধ', first: 60, res: 24, passOnly: true },
+    { name: 'Support', bn: 'সহায়তা', first: 60, res: 24, passOnly: true },
+    { name: 'Enquiry', bn: 'জিজ্ঞাসা', first: 120, res: 48, passOnly: true },
+  ];
+  try { const saved = JSON.parse(s.ticket_kinds || 'null'); if (Array.isArray(saved) && saved.length) kinds = saved; } catch (e) {}
   view.innerHTML = `
-    <div class="toolbar"><button class="btn" id="addTicketBtn">+ Ticket khulun</button></div>
-    <div class="card"><h3>🎫 Support tickets</h3>
-      <p class="muted small">Ragi customer / troublemaker theke auto ticket khole — solve na howa porjonto khula thake.</p>
-      <div id="ticketList"><p class="muted">Load hocche…</p></div></div>`;
-  $('#addTicketBtn').addEventListener('click', () => {
+    ${pageHead('TICKETS', 'Tickets', 'Complaints, requests and support — every one tracked, escalated and closed.')}
+    <div class="toolbar">
+      <button class="btn" id="tkNew">New ticket</button>
+    </div>
+    <div class="pill-tabs" id="tkTabs">
+      <button class="filter-chip active" data-t="tickets">Tickets</button>
+      <button class="filter-chip" data-t="report">Report</button>
+      <button class="filter-chip" data-t="setup">Setup</button>
+    </div>
+    <div id="tkBody"></div>`;
+  let tab = 'tickets';
+  const tickets = asList(await api('/api/tickets', { quiet: true }));
+  $$('#tkTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#tkTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawTk();
+  }));
+  function drawTk() {
+    const body = $('#tkBody');
+    if (!body) return;
+    if (tab === 'setup') {
+      body.innerHTML = `
+      <div class="card"><h3>⚙️ Ticket kinds — koto khon-e uttor, koto khon-e somadhan</h3>
+        ${kinds.map((k, i) => `<div class="list-row"><div class="list-row-main"><strong>${esc(k.name)} (${esc(k.bn)})</strong>
+          <p>First reply: <strong>${k.first} min</strong> • Resolution: <strong>${k.res} hours</strong></p></div>
+          <div class="toggle-row" style="border:none;padding:0"><span class="small">Only pass it on</span>
+          <span class="toggle"><input type="checkbox" data-kind-pass="${i}" ${k.passOnly ? 'checked' : ''}><span class="slider"></span></span></div></div>`).join('')}
+      </div>
+      <div class="card"><h3>🕒 Working hours</h3>
+        <div class="pill-tabs" id="tkDays">
+          ${['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'].map(d => `<button class="filter-chip active" data-d="${d}">${d}</button>`).join('')}
+        </div>
+        <div class="form-grid" style="margin-top:12px">
+          <div><label>Shuru</label><input type="time" id="tkWorkFrom" value="10:00"></div>
+          <div><label>Shesh</label><input type="time" id="tkWorkTo" value="19:00"></div>
+        </div>
+        <div class="toggle-row"><span>Auto-assign — jader khula ticket kom, tader kei dao</span>
+        <span class="toggle"><input type="checkbox" id="tkAutoAssign" ${String(s.ticket_auto_assign) !== '0' ? 'checked' : ''}><span class="slider"></span></span></div>
+        <div class="btn-row"><button class="btn" id="tkSwitchOn">Switch on</button></div>
+      </div>`;
+      $$('[data-kind-pass]').forEach(c => c.addEventListener('change', async () => {
+        kinds[Number(c.dataset.kindPass)].passOnly = c.checked;
+        await api('/api/settings', { method: 'PATCH', body: { ticket_kinds: JSON.stringify(kinds) }, quiet: true });
+        toast('Ticket kind update hoyeche.', 'ok');
+      }));
+      $('#tkSwitchOn').addEventListener('click', async () => {
+        const r = await api('/api/settings', { method: 'PATCH', body: { ticket_kinds: JSON.stringify(kinds), ticket_work_from: $('#tkWorkFrom').value, ticket_work_to: $('#tkWorkTo').value, ticket_auto_assign: $('#tkAutoAssign').checked ? '1' : '0' } });
+        if (r === null) return;
+        toast('Ticket setup chalu holo.', 'ok');
+      });
+      return;
+    }
+    if (tab === 'report') {
+      const open = tickets.filter(t => t.state === 'open').length;
+      const closed = tickets.filter(t => t.state === 'closed').length;
+      body.innerHTML = `<div class="grid grid-3">
+        <div class="stat-card"><div class="stat-num">${tickets.length}</div><div class="stat-label">TOTAL TICKETS</div></div>
+        <div class="stat-card"><div class="stat-num">${open}</div><div class="stat-label">OPEN</div></div>
+        <div class="stat-card"><div class="stat-num">${closed}</div><div class="stat-label">CLOSED</div></div></div>
+      <div class="card"><h3>📊 Khula ticket — kotodin dhore</h3>
+        ${tickets.filter(t => t.state === 'open').map(t => `<div class="list-row"><div class="list-row-main"><strong>${esc(t.reason || '')}</strong>
+          <p class="small muted">${esc(t.customer_name || '')} • Owner: ${esc(t.owner || 'Team')}</p></div><strong>${t.days_open || 0} din</strong></div>`).join('') || '<p class="muted small">Kono khula ticket nei.</p>'}
+      </div>`;
+      return;
+    }
+    const el = $('#tkTabs .filter-chip[data-t="tickets"]');
+    if (el) el.textContent = `Tickets (${tickets.length})`;
+    body.innerHTML = `
+    <div class="pill-tabs" id="tkPills">
+      ${['All', 'Open', 'Escalated', 'Overdue', 'Waiting for you', 'Waiting for customer', 'Closed'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+    </div>
+    <div class="toolbar">
+      <input type="text" id="tkSearch" class="search-box" placeholder="🔍 Search tickets…">
+      <select id="tkAnyone" style="max-width:150px"><option>Anyone</option></select>
+      <button class="btn btn-outline" id="tkFilters">Filters</button>
+    </div>
+    <div class="card"><div id="tkList"></div></div>`;
+    let pill = 'All';
+    function drawList() {
+      const q = ($('#tkSearch').value || '').trim().toLowerCase();
+      let list = tickets.filter(t => {
+        if (pill === 'Open') return t.state === 'open';
+        if (pill === 'Closed') return t.state === 'closed';
+        if (pill === 'Escalated') return (t.days_open || 0) >= 2 && t.state === 'open';
+        if (pill === 'Overdue') return (t.days_open || 0) >= 1 && t.state === 'open';
+        if (pill === 'Waiting for you') return t.state === 'open';
+        if (pill === 'Waiting for customer') return t.state === 'waiting';
+        return true;
+      });
+      if (q) list = list.filter(t => ((t.reason || '') + ' ' + (t.customer_name || '')).toLowerCase().includes(q));
+      const box = $('#tkList');
+      if (!box) return;
+      if (!list.length) { box.innerHTML = emptyState('🎫', 'Kono ticket nei', 'Customer-er ovijog ele ekhane ticket hobe — uttorer shomoy ar somadhaner shomoy soho.'); return; }
+      box.innerHTML = list.map(t => `
+      <div class="list-row"><div class="list-row-main"><strong>${esc(t.reason || '')}</strong> ${statusBadge(t.state || 'open')} ${(t.days_open || 0) >= 2 && t.state === 'open' ? '<span class="badge badge-red">Escalated</span>' : ''}
+        <p class="small muted">${esc(t.customer_name || '')}${t.phone ? ' • ' + esc(t.phone) : ''} • Owner: ${esc(t.owner || 'Team')} • ${t.days_open || 0} din khula • ${fmtDate(t.created_at)}</p></div>
+        <div class="btn-row" style="margin-top:0">
+          ${t.state !== 'closed' ? `<button class="btn btn-success btn-sm" data-tk-close="${t.id}">Close</button>` : ''}
+          <button class="btn btn-outline btn-sm" data-tk-open="${t.id}">Khulun</button>
+        </div></div>`).join('');
+      $$('[data-tk-close]', box).forEach(b => b.addEventListener('click', async () => {
+        const r = await api('/api/tickets/' + b.dataset.tkClose, { method: 'PATCH', body: { state: 'closed' } });
+        if (r === null) return;
+        toast('Ticket close hoyeche.', 'ok'); renderTickets();
+      }));
+      $$('[data-tk-open]', box).forEach(b => b.addEventListener('click', () => {
+        const t = tickets.find(x => Number(x.id) === Number(b.dataset.tkOpen));
+        openModal('🎫 Ticket #' + t.id, `<dl class="kv"><dt>Karon</dt><dd>${esc(t.reason || '')}</dd><dt>State</dt><dd>${esc(t.state || 'open')}</dd><dt>Customer</dt><dd>${esc(t.customer_name || '')}${t.phone ? ' • ' + esc(t.phone) : ''}</dd><dt>Owner</dt><dd>${esc(t.owner || 'Team')}</dd><dt>Khula ache</dt><dd>${t.days_open || 0} din</dd></dl>`);
+      }));
+    }
+    drawList();
+    $$('#tkPills .filter-chip').forEach(c => c.addEventListener('click', () => {
+      pill = c.dataset.p;
+      $$('#tkPills .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+      drawList();
+    }));
+    $('#tkSearch').addEventListener('input', drawList);
+    $('#tkFilters').addEventListener('click', () => toast('Filter: pill diye Open/Closed/Escalated vag korun.'));
+  }
+  drawTk();
+  $('#tkNew').addEventListener('click', () => {
     openModal('🎫 Notun ticket', `
-      <form id="ticketForm">
-        <label>Customer-er naam</label><input id="tkName" required>
-        <label>Karon</label><textarea id="tkReason" required placeholder="jemon: Parcel na peye rege geche"></textarea>
-        <label>Owner</label><input id="tkOwner" value="Team">
-        <div class="btn-row"><button class="btn" type="submit">Ticket khulun</button></div>
+      <form id="tkForm">
+        <label>Kind</label><select id="tkKind">${kinds.map(k => `<option value="${esc(k.name)}">${esc(k.name)} (${esc(k.bn)}) — prothom uttor ${k.first} min-e, somadhan ${k.res} ghontay</option>`).join('')}</select>
+        <label>Karon / description</label><textarea id="tkDesc" required placeholder="jemon: Customer parcel na peye rege geche"></textarea>
+        <label>Owner</label><select id="tkOwner"><option>Team</option><option>Owner</option></select>
+        <div class="btn-row"><button class="btn" type="submit">Create korun</button></div>
       </form>`);
-    $('#ticketForm').addEventListener('submit', async (e) => {
+    $('#tkForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await api('/api/tickets', { method: 'POST', body: { name: $('#tkName').value.trim(), reason: $('#tkReason').value.trim(), owner: $('#tkOwner').value.trim() } });
+      const kind = $('#tkKind').value;
+      const desc = $('#tkDesc').value.trim();
+      const r = await api('/api/tickets', { method: 'POST', body: { reason: '[' + kind + '] ' + desc, owner: $('#tkOwner').value } });
       if (r === null) return;
-      closeModal(); toast('Ticket khula hoyeche.', 'ok'); renderTickets();
+      closeModal(); toast('Ticket toiri hoyeche.', 'ok'); renderTickets();
     });
   });
-  const data = await api('/api/tickets', { quiet: true });
-  const items = asList(data);
-  const box = $('#ticketList');
-  if (!box) return;
-  if (!items.length) { box.innerHTML = emptyState('🎫', 'Kono ticket nei', 'Sob thik thakle ekhane faka thakbe — somossa ele ticket khule jabe.'); return; }
-  box.innerHTML = items.map(t => {
-    const name = t.customer_name || (t.customer && t.customer.name) || t.name || '[bracket]';
-    const open = (t.state || 'open') === 'open';
-    return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(name)}</strong> ${statusBadge(t.state || 'open')}
-        <p>${esc(t.reason || '')}</p>
-        <p class="small muted">Owner: ${esc(t.owner || 'Team')} • Khula ache: ${daysOpen(t.created_at)} din • ${fmtDate(t.created_at)}</p></div>
-      ${open ? `<button class="btn btn-success btn-sm" data-tk-close="${t.id}">Close korun</button>` : `<button class="btn btn-outline btn-sm" data-tk-reopen="${t.id}">Reopen</button>`}
-    </div>`;
-  }).join('');
-  $$('[data-tk-close]', box).forEach(b => b.addEventListener('click', async () => {
-    const r = await api('/api/tickets/' + b.dataset.tkClose, { method: 'PATCH', body: { state: 'closed' } });
-    if (r === null) return;
-    toast('Ticket close hoyeche.', 'ok'); renderTickets();
+}
+/* ================= CALL DESK ================= */
+async function renderCallDesk() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const cdOn = String(s.call_desk_on) === '1';
+  const list = asList(await api('/api/call-list', { quiet: true }));
+  const toCall = list.filter(c => c.status === 'pending').length;
+  const done = list.filter(c => c.status === 'done').length;
+  const ticketed = list.filter(c => c.status === 'ticket').length;
+  view.innerHTML = `
+    ${pageHead('CALL DESK', 'Call Desk', 'People who wrote but did not buy — the list builds itself every day.')}
+    <div class="toolbar">
+      <button class="btn btn-outline" id="cdAdd" ${cdOn ? '' : 'disabled'}>Add to the list</button>
+      <button class="btn" id="cdStart">${cdOn ? 'Call Desk on ache' : 'Start the Call Desk'}</button>
+    </div>
+    ${!cdOn ? `<div class="card" style="border-left:4px solid var(--amber)"><h3>⚠️ The Call Desk is off</h3>
+      <p class="muted">Set it up once, and the list builds itself every day — ke likheche kintu keneni, tader call list nije thekei toiri hoy. This does not use credit… calling is charged separately.</p></div>` : ''}
+    <div class="grid grid-4">
+      <div class="stat-card"><div class="stat-num">${toCall}</div><div class="stat-label">Numbers to call</div></div>
+      <div class="stat-card"><div class="stat-num">${done} dialled · ${done} answered</div><div class="stat-label">DIALLED / ANSWERED</div></div>
+      <div class="stat-card"><div class="stat-num">${list.length ? Math.round(done / list.length * 100) + '%' : '—'}</div><div class="stat-label">Answered</div></div>
+      <div class="stat-card"><div class="stat-num">${list.length}</div><div class="stat-label">Callers</div></div>
+    </div>
+    <div class="pill-tabs" id="cdTabs">
+      <button class="filter-chip active" data-t="results">Results (${list.length})</button>
+      <button class="filter-chip" data-t="numbers">Numbers (${list.length})</button>
+      <button class="filter-chip" data-t="settings">Settings</button>
+    </div>
+    <div id="cdBody"></div>`;
+  let tab = 'results';
+  function drawCd() {
+    const body = $('#cdBody');
+    if (!body) return;
+    if (tab === 'settings') {
+      body.innerHTML = `<div class="card"><h3>⚙️ Call Desk settings</h3>
+        <div class="form-grid">
+          <div><label>Add people after they last wrote</label>
+            <select id="cdDelay"><option value="2h">2 hours</option><option value="6h">6 hours</option><option value="12h">12 hours</option><option value="1d" ${s.call_desk_delay === '1d' || !s.call_desk_delay ? 'selected' : ''}>1 day</option><option value="2d">2 days</option><option value="3d">3 days</option></select></div>
+          <div><label>Start with people who wrote in the last</label>
+            <select id="cdLookback"><option value="7">7 days</option><option value="30" ${s.call_desk_lookback === '30' || !s.call_desk_lookback ? 'selected' : ''}>30 days</option><option value="90">90 days</option><option value="365">365 days</option><option value="all">Everyone ever</option></select></div>
+          <div><label>Calling hours — from</label><input type="time" id="cdFrom" value="${esc(s.call_desk_from || '10:00')}"></div>
+          <div><label>Calling hours — to</label><input type="time" id="cdTo" value="${esc(s.call_desk_to || '21:00')}"></div>
+        </div>
+        <p class="small muted">This does not use credit… calling is charged separately.</p>
+        <div class="btn-row"><button class="btn" id="cdSaveSettings">Save korun</button></div></div>`;
+      $('#cdSaveSettings').addEventListener('click', async () => {
+        const r = await api('/api/settings', { method: 'PATCH', body: { call_desk_delay: $('#cdDelay').value, call_desk_lookback: $('#cdLookback').value, call_desk_from: $('#cdFrom').value, call_desk_to: $('#cdTo').value, call_desk_on: '1' } });
+        if (r === null) return;
+        toast('Call Desk settings save hoyeche.', 'ok'); renderCallDesk();
+      });
+      return;
+    }
+    if (!list.length) {
+      body.innerHTML = `<div class="card">${emptyState('📞', 'Call list khali', 'Keu likhe kintu kinlo na — tara ekhane asbe, daily kajer list hisebe.')}</div>`;
+      return;
+    }
+    body.innerHTML = `<div class="card">${list.map(c => `
+      <div class="list-row">
+        <span style="font-size:26px">📞</span>
+        <div class="list-row-main"><strong>${esc(c.customer_name || '[bracket]')}</strong> ${statusBadge(c.status === 'pending' ? 'Pending' : c.status === 'done' ? 'Delivered' : 'On Hold')}
+          <p>Caller number: ${esc(c.masked_phone || '')}</p>
+          <p class="small muted">${c.time_text ? esc(c.time_text) + ' • ' : ''}${c.duration && c.duration !== '—' ? 'Call: ' + esc(c.duration) + ' • ' : ''}${esc(c.note || '')}</p></div>
+        <button class="btn btn-outline btn-sm" data-call-record="${c.id}">Record</button>
+      </div>`).join('')}</div>`;
+    $$('[data-call-record]', body).forEach(b => b.addEventListener('click', () => {
+      const item = list.find(x => Number(x.id) === Number(b.dataset.callRecord));
+      openModal('📞 Call record — ' + (item.customer_name || ''), `
+        <dl class="kv"><dt>Number</dt><dd>${esc(item.masked_phone || '')}</dd><dt>Time</dt><dd>${esc(item.time_text || '[bracket]')}</dd><dt>Call duration</dt><dd>${esc(item.duration || '—')}</dd><dt>Note</dt><dd>${esc(item.note || '')}</dd><dt>Status</dt><dd>${esc(item.status || '')}</dd></dl>
+        <div class="btn-row">
+          <button class="btn btn-success" id="cdDone">✅ Done</button>
+          <button class="btn btn-outline" id="cdTicket">🎫 Ticket korun</button>
+        </div>`);
+      $('#cdDone').addEventListener('click', async () => {
+        const r = await api('/api/call-list/' + item.id, { method: 'PATCH', body: { status: 'done' } });
+        if (r === null) return;
+        closeModal(); toast('Call record hoyeche.', 'ok'); renderCallDesk();
+      });
+      $('#cdTicket').addEventListener('click', async () => {
+        const r = await api('/api/tickets', { method: 'POST', body: { reason: '[Support] Call Desk — ' + (item.customer_name || '') + ': ' + (item.note || ''), owner: 'Team' } });
+        if (r === null) return;
+        await api('/api/call-list/' + item.id, { method: 'PATCH', body: { status: 'ticket' }, quiet: true });
+        closeModal(); toast('Ticket toiri hoyeche.', 'ok'); renderCallDesk();
+      });
+    }));
+  }
+  drawCd();
+  $$('#cdTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#cdTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawCd();
   }));
-  $$('[data-tk-reopen]', box).forEach(b => b.addEventListener('click', async () => {
-    const r = await api('/api/tickets/' + b.dataset.tkReopen, { method: 'PATCH', body: { state: 'open' } });
-    if (r === null) return;
-    toast('Ticket abar khula hoyeche.', 'ok'); renderTickets();
+  $('#cdStart').addEventListener('click', () => {
+    if (cdOn) { toast('Call Desk age thekei chalu ache.'); return; }
+    openModal('📞 Start the Call Desk', `
+      <form id="cdSetupForm">
+        <label>Add people after they last wrote</label>
+        <select id="cdDelay2"><option value="2h">2 hours</option><option value="6h">6 hours</option><option value="12h">12 hours</option><option value="1d" selected>1 day</option><option value="2d">2 days</option><option value="3d">3 days</option></select>
+        <label>Start with people who wrote in the last</label>
+        <select id="cdLook2"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option><option value="all">Everyone ever</option></select>
+        <div class="form-grid"><div><label>Calling hours — from</label><input type="time" id="cdFrom2" value="10:00"></div>
+        <div><label>Calling hours — to</label><input type="time" id="cdTo2" value="21:00"></div></div>
+        <p class="small muted">This does not use credit… calling is charged separately.</p>
+        <div class="btn-row"><button class="btn" type="submit">Start korun</button></div>
+      </form>`);
+    $('#cdSetupForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/settings', { method: 'PATCH', body: { call_desk_on: '1', call_desk_delay: $('#cdDelay2').value, call_desk_lookback: $('#cdLook2').value, call_desk_from: $('#cdFrom2').value, call_desk_to: $('#cdTo2').value } });
+      if (r === null) return;
+      closeModal(); toast('Call Desk chalu holo — list roj nije thekei toiri hobe.', 'ok'); renderCallDesk();
+    });
+  });
+  $('#cdAdd').addEventListener('click', () => {
+    openModal('📞 Add to the list', `
+      <form id="cdAddForm">
+        <label>Naam</label><input id="cdName" required>
+        <label>Phone</label><input id="cdPhone" placeholder="01XXXXXXXXX" required>
+        <label>Karon</label><input id="cdReason" placeholder="jemon: Daam shune ar sara dey ni">
+        <div class="btn-row"><button class="btn" type="submit">List-e jog korun</button></div>
+      </form>`);
+    $('#cdAddForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/call-list', { method: 'POST', body: { customer_name: $('#cdName').value.trim(), masked_phone: maskPhone($('#cdPhone').value.trim()), note: $('#cdReason').value.trim(), time_text: '' } });
+      if (r === null) return;
+      closeModal(); toast('Call list-e jog hoyeche.', 'ok'); renderCallDesk();
+    });
+  });
+}
+/* ================= PARTNER PROGRAM ================= */
+function renderPartner() {
+  const view = $('#view');
+  const uid = (state.user && state.user.id) || 'owner';
+  const link = location.origin + '/signup?ref=' + encodeURIComponent(uid);
+  view.innerHTML = `
+    <div class="banner banner-purple">🤝 <strong>Partner Program — অন্যদের সাহায্য করুন, আর আয় করুন।</strong> আপনার পরিচিত ব্যবসাকে আমাদের কথা বলুন — তারা সাইন আপ করলে আপনি পাবেন তাদের খরচের <strong>২%</strong> — যতদিন তারা ব্যবহার করে।</div>
+    <div class="card"><h3>🔗 আপনার রেফারেল লিংক</h3>
+      <p class="muted small">এই লিংক দিয়ে কেউ সাইন আপ করলেই আপনার কমিশন জমা হবে।</p>
+      <div class="toolbar"><input type="text" id="refLink" readonly value="${esc(link)}" style="flex:1">
+      <button class="btn" id="copyRefBtn">Copy করুন</button></div>
+      <div class="grid grid-3">
+        <div class="stat-card"><div class="stat-num">৳0</div><div class="stat-label">এই মাসের আয় (ডেমো)</div></div>
+        <div class="stat-card"><div class="stat-num">0</div><div class="stat-label">রেফার করা ব্যবসা</div></div>
+        <div class="stat-card"><div class="stat-num">৳500</div><div class="stat-label">সর্বনিম্ন পেমেন্ট</div></div>
+      </div></div>
+    <div class="card"><h3>💰 কত পাবেন</h3>
+      <div class="table-wrap"><table><thead><tr><th>তারা খরচ করলে</th><th>আপনি পাবেন</th></tr></thead><tbody>
+        <tr><td>৳১,০০০</td><td class="money">৳২০</td></tr>
+        <tr><td>৳১০,০০০</td><td class="money">৳২০০</td></tr>
+        <tr><td>৳৫০,০০০</td><td class="money">৳১,০০০</td></tr>
+      </tbody></table></div>
+      <p class="small muted" style="margin-top:10px">পেমেন্ট মাসে একবার, ১০ তারিখের মধ্যে — bKash / Nagad / ব্যাংক। ৳৫০০ না হলে পরের মাসে জমা হয়।</p></div>
+    <div class="card"><h3>📏 নিয়ম</h3>
+      <p class="muted">নিজের ব্যবসার জন্য নয় · ভুয়া সাইন আপ নয় · স্প্যাম নয় · ভুল দাবি নয় · ব্র্যান্ড কিওয়ার্ডে বিড নয়। বিস্তারিত শর্তাবলি: <a href="/partners/terms" target="_blank" rel="noopener">Partner Program terms →</a></p></div>`;
+  $('#copyRefBtn').addEventListener('click', async () => {
+    const inp = $('#refLink');
+    try { await navigator.clipboard.writeText(inp.value); toast('রেফারেল লিংক copy হয়েছে।', 'ok'); }
+    catch (e) { inp.select(); document.execCommand('copy'); toast('রেফারেল লিংক copy হয়েছে।', 'ok'); }
+  });
+}
+
+/* ================= HELP (dashboard) ================= */
+async function renderHelp() {
+  const view = $('#view');
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const questions = asList(await api('/api/help-questions', { quiet: true }));
+  view.innerHTML = `
+    ${pageHead('HELP', brandName + ' এজেন্ট', 'Help — proshno korun, uttor paben.')}
+    <div class="card">
+      <div class="video-placeholder" style="margin-bottom:12px"><span>▶️</span>ভিডিও: এজেন্ট কী কী পারে, কী পারে না · ৯ মিনিট<br>
+      <span class="small" style="font-size:13px">Demo-te video file nei — ekhane video-ta cholbe jokhon asol video jog kora hobe.</span></div>
+      <div class="pill-tabs" id="hpLang">
+        <button class="filter-chip active" data-l="bn">বাংলা</button>
+        <button class="filter-chip" data-l="en">English</button>
+      </div>
+      <p class="small muted">আমরা এখন আছি — সাধারণত কয়েক ঘণ্টার মধ্যে উত্তর দিই। আপনার প্রশ্নের উত্তর দেবে ${brandName}-এর সাপোর্ট টিম।</p>
+      <div class="btn-row"><button class="btn" id="hpNewQ">নতুন প্রশ্ন</button>
+      <button class="btn btn-outline" id="hpFeedbackLink">ফিচার চাইতে চান? মতামত দিন →</button></div>
+    </div>
+    <div id="hpFormWrap"></div>
+    <div class="card"><h3>💬 Apnar proshno</h3><div id="hpQList">
+      ${questions.length ? questions.map(q => `<div class="list-row"><div class="list-row-main"><strong>${esc(q.topic || '')}</strong>
+        <p>${esc(q.text || '')}</p><p class="small muted">${fmtDate(q.created_at)}</p></div></div>`).join('') : '<p class="muted small">এখনও কোনো প্রশ্ন নেই।</p>'}
+    </div></div>
+    <div class="card"><h3>❓ Sadharon proshno (FAQ)</h3>
+      <input type="text" id="helpSearch" class="search-box" placeholder="🔍 Search help…">
+      <div id="helpTopics" style="margin-top:12px"></div></div>`;
+  $('#hpFeedbackLink').addEventListener('click', () => switchView('feedback'));
+  $$('#hpLang .filter-chip').forEach(c => c.addEventListener('click', () => {
+    $$('#hpLang .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    toast('Help-er bhasha ' + (c.dataset.l === 'bn' ? 'Bangla' : 'English') + ' kora holo.');
+  }));
+  $('#hpNewQ').addEventListener('click', () => {
+    const wrap = $('#hpFormWrap');
+    if (!wrap) return;
+    wrap.innerHTML = `<div class="card"><h3>✉️ Notun proshno</h3>
+      <div class="pill-tabs" id="hpTopics">
+        ${['AI উত্তর দিচ্ছে না', 'ভুল বলছে', 'Facebook / WhatsApp কানেক্ট করা', 'রিচার্জ ও ক্রেডিট', 'প্রোডাক্ট', 'অর্ডার', 'সেটআপ', 'অন্য কিছু'].map((t, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-t="${t}">${t}</button>`).join('')}
+      </div>
+      <label>Ki dorkar?</label>
+      <textarea id="hpQText" placeholder="${brandName} এজেন্ট-কে বলুন, কী দরকার — লিখুন, অথবা বাক্সের মাইকে বলুন — বা নিচে ভয়েস মেসেজ পাঠান…"></textarea>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" id="hpMic">🎤 Speak to type</button>
+        <button class="btn btn-outline btn-sm" id="hpShot">📷 স্ক্রিনশট</button>
+        <button class="btn btn-outline btn-sm" id="hpVoice">🎤 ভয়েস মেসেজ</button>
+        <button class="btn btn-sm" id="hpSend" disabled>পাঠান</button>
+      </div>
+      <p class="small muted">স্ক্রিনশট পেস্ট করুন — ছবি কপি করে এখানে Ctrl+V চাপুন…</p></div>`;
+    let topic = 'AI উত্তর দিচ্ছে না';
+    $$('#hpTopics .filter-chip').forEach(c => c.addEventListener('click', () => {
+      topic = c.dataset.t;
+      $$('#hpTopics .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    }));
+    const qText = $('#hpQText');
+    const sendBtn = $('#hpSend');
+    qText.addEventListener('input', () => { sendBtn.disabled = !qText.value.trim(); });
+    qText.addEventListener('paste', () => toast('Screenshot paste hoyeche — demo-te chobi save hoy na, likhe pathan.'));
+    $('#hpMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
+    $('#hpShot').addEventListener('click', () => toast('Screenshot: chobi copy kore Ctrl+V chaple paste hobe — demo-te save hoy na.'));
+    $('#hpVoice').addEventListener('click', () => toast('ভয়েস মেসেজ: ৩ মিনিট পর্যন্ত রেকর্ড করা যায় — demo-te record kora jay na, likhe pathan.'));
+    sendBtn.addEventListener('click', async () => {
+      const text = qText.value.trim();
+      if (!text) return;
+      const r = await api('/api/help-questions', { method: 'POST', body: { topic, text } });
+      if (r === null) return;
+      toast('Proshno pathano hoyeche — support team koyek ghontar moddhe uttor dibe.', 'ok');
+      renderHelp();
+    });
+  });
+  const topics = [
+    { title: 'এই সিস্টেম কী', items: ['এই সিস্টেম আসলে কী?', 'Ei system ki kore?', 'Kon channel-e uttor dey?'] },
+    { title: 'কোথায় কোথায় উত্তর দেয়', items: ['Facebook Messenger-e uttor dey?', 'Instagram-e uttor dey?', 'WhatsApp-e uttor dey?', 'Website chat-e uttor dey?'] },
+    { title: 'কীভাবে কথা বলে/শেখে', items: ['AI kivabe shekhe?', 'Vul uttor dile ki korbo?', 'Nije theke uttor bodlay?'] },
+    { title: 'প্রোডাক্ট ও ক্যাটালগ', items: ['Product jog korbo kivabe?', 'Excel theke product ana jay?', 'Daam bodle gele ki hobe?'] },
+    { title: 'অর্ডার/পেমেন্ট/ডেলিভারি', items: ['Order kivabe confirm hoy?', 'bKash payment kivabe check kore?', 'Courier booking kivabe hoy?'] },
+    { title: 'সার্ভিস ব্যবসা ও বুকিং', items: ['Booking kivabe ney?', 'Appointment reminder jay?'] },
+    { title: 'টিম ও ড্যাশবোর্ড', items: ['Teammate invite kivabe?', 'Ke ki dekhte parbe?'] },
+    { title: 'Call Desk', items: ['Call Desk ki?', 'Call list kivabe toiri hoy?'] },
+    { title: 'খরচ', items: ['Billing free keno?', 'Kono masik fee ache?'] },
+    { title: 'শুরু করা', items: ['Setup-e koto somoy lage?', 'Facebook page connect kivabe?'] },
+    { title: 'ডেটা', items: ['Amar data kothay thake?', 'Data delete kora jay?'] },
+    { title: 'রিমাইন্ডার ও অফার', items: ['Follow-up kivabe kaj kore?', 'Broadcast kivabe pathabo?'] },
+    { title: 'সাহায্য', items: ['Support-er sathe kivabe kotha bolbo?', 'Feature request kothay dibo?'] },
+  ];
+  const topicsBox = $('#helpTopics');
+  function drawTopics() {
+    const q = ($('#helpSearch').value || '').trim().toLowerCase();
+    topicsBox.innerHTML = topics.map(t => {
+      const items = t.items.filter(i => !q || i.toLowerCase().includes(q) || t.title.toLowerCase().includes(q));
+      if (!items.length) return '';
+      return `<details class="faq"><summary>${esc(t.title)}</summary>
+        ${items.map(i => `<details class="faq faq-sub"><summary>${esc(i)}</summary><p class="muted small">Ei proshno-r uttor Support team theke paben — upore "নতুন প্রশ্ন" diye jante chaile uttor deoa hobe.</p></details>`).join('')}</details>`;
+    }).join('') || '<p class="muted small">Kono proshno pelam na.</p>';
+  }
+  drawTopics();
+  $('#helpSearch').addEventListener('input', drawTopics);
+}
+/* ================= SHELL EXTRAS + NEW VIEWS (part 2) ================= */
+function downloadCSV(filename, rows) {
+  const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function pageHead(eyebrow, title, sub) {
+  return `<p class="eyebrow">${esc(eyebrow)}</p><div class="page-head"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div>`;
+}
+function initShellExtras() {
+  // Theme (Light default, persisted)
+  const savedTheme = localStorage.getItem('ib_theme') || 'light';
+  document.body.dataset.theme = savedTheme;
+  const themeBtn = $('#themeToggle');
+  if (themeBtn) {
+    themeBtn.textContent = savedTheme === 'dark' ? '🌙 Dark' : '☀️ Light';
+    themeBtn.addEventListener('click', () => {
+      const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.body.dataset.theme = next;
+      localStorage.setItem('ib_theme', next);
+      themeBtn.textContent = next === 'dark' ? '🌙 Dark' : '☀️ Light';
+    });
+  }
+  // Video guide button
+  const vgBtn = $('#videoGuideBtn');
+  if (vgBtn) vgBtn.addEventListener('click', () => switchView('videoguide'));
+  // On-duty toggle (persisted)
+  const onDuty = $('#onDutyToggle');
+  if (onDuty) {
+    const saved = localStorage.getItem('ib_on_duty');
+    onDuty.checked = saved !== '0';
+    onDuty.addEventListener('change', () => {
+      localStorage.setItem('ib_on_duty', onDuty.checked ? '1' : '0');
+      toast(onDuty.checked ? 'On duty — AI ar team ekhon active.' : 'Off duty — AI uttor dicche na.', 'ok');
+    });
+  }
+  // Dismissible announcement lines
+  const annBox = $('#announceLines');
+  if (annBox) {
+    const lines = [
+      { id: 'ann1', text: 'নতুন: Call Desk — যাঁরা লিখেছেন কিন্তু কেনেননি, তাঁদের কল লিস্ট নিজে থেকেই তৈরি হয়', target: 'calldesk' },
+      { id: 'ann2', text: 'এক বাটনে অটোমেটিক রিপ্লাই: Saved replies-এ "Build automatic replies" চাপুন', target: 'savereply' },
+    ];
+    lines.forEach(l => {
+      if (localStorage.getItem('ib_' + l.id)) return;
+      const div = document.createElement('div');
+      div.className = 'announce-line';
+      div.innerHTML = `<span>📣 ${esc(l.text)}</span><span class="announce-actions"><a href="#" class="ann-read">পড়ুন</a><button class="ann-close" aria-label="সরান">×</button></span>`;
+      div.querySelector('.ann-read').addEventListener('click', (e) => { e.preventDefault(); switchView(l.target); });
+      div.querySelector('.ann-close').addEventListener('click', () => { localStorage.setItem('ib_' + l.id, '1'); div.remove(); });
+      annBox.appendChild(div);
+    });
+  }
+  // First-visit popup (once)
+  if (!localStorage.getItem('ib_first_seen')) {
+    const pop = $('#firstVisitPopup');
+    if (pop) {
+      pop.hidden = false;
+      const wBtn = $('#firstVisitWatch');
+      if (wBtn) wBtn.addEventListener('click', () => {
+        localStorage.setItem('ib_first_seen', '1');
+        pop.hidden = true;
+        switchView('videoguide');
+      });
+      const dBtn = $('#firstVisitDismiss');
+      if (dBtn) dBtn.addEventListener('click', () => {
+        localStorage.setItem('ib_first_seen', '1');
+        pop.hidden = true;
+      });
+    }
+  }
+  // Install-as-an-app banner (shell-level — shob page-e dekhay, real inbox-er moto)
+  const ibSlot = $('#installBannerSlot');
+  if (ibSlot && !localStorage.getItem('ib_install_dismissed')) {
+    ibSlot.innerHTML = `<div class="install-banner">
+      <span class="install-icon">📲</span>
+      <div class="install-main"><strong>Install as an app</strong><p class="small muted">Full-screen, faster, opens from your home screen.</p></div>
+      <button class="btn btn-sm" id="installNowBtn">⬇ Install</button>
+      <button class="link-btn" id="installLaterBtn">Don't show again</button>
+      <button class="icon-btn" id="installCloseBtn" aria-label="Close">×</button>
+    </div>`;
+    const dismiss = () => { localStorage.setItem('ib_install_dismissed', '1'); ibSlot.innerHTML = ''; };
+    $('#installNowBtn').addEventListener('click', () => toast("Browser-er menu theke 'Install app' (ba 'Add to Home screen') beche nin — tarpor app-er moto khulbe."));
+    $('#installLaterBtn').addEventListener('click', dismiss);
+    $('#installCloseBtn').addEventListener('click', dismiss);
+  }
+  // Notifications sidebar badge
+  updateNotifBadge();
+  // Agent pill (bottom-right, lime)
+  const pill = $('#agentPill');
+  if (pill) {
+    const label = $('#agentPillLabel');
+    if (label && state.brand) label.textContent = state.brand.brandName + ' এজেন্ট';
+    pill.addEventListener('click', () => openAgentPill());
+  }
+  // Help FAB
+  const fab = $('#helpFab');
+  if (fab) fab.addEventListener('click', () => switchView('help'));
+}
+function openAgentPill() {
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  openModal('🤖 ' + brandName + ' এজেন্ট', `
+    <p class="muted small">Agent-ke kichu jiggasha korun — chat-er summary, ager uttor, ba porer reply. Eta customer-ke kichu pathay na.</p>
+    <div class="test-chat" id="pillChat"><div class="chat-bubble bubble-in">👋 Ami ${esc(brandName)} এজেন্ট — ki jante chan?</div></div>
+    <div class="composer-row"><input id="pillInput" placeholder="jiggasha korun…" style="flex:1">
+    <button class="btn btn-sm" id="pillSend">Send</button></div>`);
+  async function askPill() {
+    const input = $('#pillInput');
+    const q = input.value.trim();
+    if (!q) return;
+    const chat = $('#pillChat');
+    chat.insertAdjacentHTML('beforeend', `<div class="chat-bubble bubble-out">${esc(q)}</div>`);
+    input.value = '';
+    const d = await api('/api/ai/assistant/ask', { method: 'POST', body: { conversationId: 1, question: q }, quiet: true });
+    const answer = (d && d.answer) ? d.answer : 'jene janacchi — team-ke janano hoyeche.';
+    chat.insertAdjacentHTML('beforeend', `<div class="chat-bubble bubble-in">${esc(answer)}</div>`);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  $('#pillSend').addEventListener('click', askPill);
+  $('#pillInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askPill(); } });
+}
+
+/* ================= OVERVIEW ================= */
+async function renderOverview() {
+  const view = $('#view');
+  await loadConversations(); await loadOrders(); await loadLeads(); await loadTickets(); await loadProducts();
+  const stats = state.orders.reduce((a, o) => { a[o.status] = (a[o.status] || 0) + 1; return a; }, {});
+  const total = state.orders.length;
+  const delivered = stats['Delivered'] || 0;
+  const revenue = state.orders.filter(o => o.status === 'Delivered').reduce((a, o) => a + (o.total || 0), 0);
+  const unread = state.conversations.filter(c => c.unread > 0).length;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'GOOD MORNING' : hour < 17 ? 'GOOD AFTERNOON' : 'GOOD EVENING';
+  const waiting = state.conversations.filter(c => c.status === 'waiting' || c.status === 'open').length;
+  const teamCount = 3;
+  view.innerHTML = `
+    <div class="card setup-card" id="ovSetupCard" ${localStorage.getItem('ib_hide_setup_card') ? 'hidden' : ''}>
+      <h2>আপনার AI চালু করুন — দুইভাবে করতে পারেন</h2>
+      <div class="grid grid-2">
+        <div><h3>নিজেই করুন — একদম ফ্রি</h3><p class="muted">৫ মিনিটে সেটআপ — ভিডিও দেখে নিজে নিজে করুন।</p>
+        <p><a href="#" id="ovVideoGuide">📹 ভিডিও গাইড দেখুন →</a></p></div>
+        <div><h3>ব্যবসা নিয়ে সিরিয়াস হলে</h3><p class="muted">আমাদের টিম পুরোটা করে দেবে — page, product, AI — sob.</p>
+        <button class="btn" id="ovSetupSvc">আমাদের টিম সেটআপ করে দিক</button>
+        <p class="small" style="margin-top:8px"><a href="#" id="ovHideSetup">এটা লুকান</a></p></div>
+      </div>
+    </div>
+    <div class="card cream-card">
+      <h3>✅ সেটআপ শেষ করুন</h3>
+      <div class="checklist">
+        <a href="#" data-setup-link="channels">১ Facebook পেজ কানেক্ট করুন →</a>
+        <a href="#" data-setup-link="business">২ আপনার সেবা ও ফি লিখুন →</a>
+        <a href="#" data-setup-link="business">৩ ব্যবসার তথ্য দিন →</a>
+      </div>
+    </div>
+    <p class="eyebrow">${greet} · SIGNED IN AS CLIENT ADMIN</p>
+    <div class="page-head"><h1>Your control room</h1>
+    <p>${state.conversations.length} page · ${state.conversations.length} conversations · your AI is handling 0% of them</p>
+    <p class="small muted">updated just now</p></div>
+    <div class="toolbar">
+      <div class="pill-tabs" id="ovRange">
+        <button class="filter-chip" data-r="7d">7d</button>
+        <button class="filter-chip active" data-r="14d">14d</button>
+        <button class="filter-chip" data-r="30d">30d</button>
+      </div>
+    </div>
+    <div class="grid grid-3">
+      <div class="stat-card"><div class="stat-label">CONVERSATIONS</div><div class="stat-num">${state.conversations.length}</div></div>
+      <div class="stat-card"><div class="stat-label">HANDLED BY AI</div><div class="stat-num">${state.conversations.length ? Math.round(state.conversations.filter(c => c.ai_on !== 0).length / state.conversations.length * 100) : 0}%</div></div>
+      <div class="stat-card"><div class="stat-label">WAITING ON A HUMAN</div><div class="stat-num">${unread}</div></div>
+    </div>
+    <div class="grid grid-2">
+      <div class="card"><h3>📄 Your pages</h3>
+        <div class="list-row">
+          <span style="font-size:28px">📘</span>
+          <div class="list-row-main"><strong>${esc(state.brand ? state.brand.brandName : 'InboxBondhu')}</strong>
+          <p>${state.conversations.length} chats · facebook · ${state.leads.length} open leads</p>
+          <p class="small"><span class="badge badge-grey">Never connected</span> <span class="muted">— demo-te kono asol page connect kora hoy ni.</span></p></div>
+          <button class="btn btn-outline btn-sm" id="ovConnectPage">Connect this page →</button>
+        </div></div>
+      <div class="card"><h3>💰 Your AI credit</h3>
+        <p class="muted small">The AI only works when there is credit. When it runs out, it pauses.</p>
+        <p><strong>BALANCE ৳0</strong> — Free plan, kono khoroch nei.</p>
+        <div class="btn-row"><button class="btn btn-outline btn-sm" id="ovAddCredit">Add credit →</button></div></div>
+    </div>
+    <div class="card"><h3>⚡ Live queue: ${waiting ? waiting + ' jon opekkhay' : 'Nobody is waiting'}</h3>
+      <p class="muted">Live activity: ${waiting ? 'Chat cholche' : 'Quiet so far'}</p>
+      <p class="muted">Your team: ${teamCount} jon — <a href="#" id="ovInviteTeam">Invite your team →</a></p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="ovOpenInbox">Inbox khulun</button>
+      <button class="btn btn-outline btn-sm" id="ovOpenOrders">Orders (${total})</button></div></div>`;
+  $('#ovVideoGuide').addEventListener('click', (e) => { e.preventDefault(); switchView('videoguide'); });
+  $('#ovSetupSvc').addEventListener('click', () => { switchView('help'); toast('Setup service-er jonno Help page-e "নতুন প্রশ্ন" diye janaben.'); });
+  $('#ovHideSetup').addEventListener('click', (e) => { e.preventDefault(); localStorage.setItem('ib_hide_setup_card', '1'); const c = $('#ovSetupCard'); if (c) c.hidden = true; });
+  $$('[data-setup-link]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); switchView(a.dataset.setupLink); }));
+  $('#ovConnectPage').addEventListener('click', () => switchView('channels'));
+  $('#ovAddCredit').addEventListener('click', () => switchView('billing'));
+  $('#ovInviteTeam').addEventListener('click', (e) => { e.preventDefault(); switchView('team'); });
+  $('#ovOpenInbox').addEventListener('click', () => switchView('inbox'));
+  $('#ovOpenOrders').addEventListener('click', () => switchView('orders'));
+  $$('#ovRange .filter-chip').forEach(c => c.addEventListener('click', () => {
+    $$('#ovRange .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    toast('Range ' + c.dataset.r + ' — demo-te hisab eki thakbe.');
   }));
 }
 
-/* ================= SETTINGS ================= */
-async function renderSettings() {
+/* ================= NOTIFICATIONS ================= */
+async function renderNotifications() {
   const view = $('#view');
-  view.innerHTML = `
-    <div class="card"><h3>🏪 Business info</h3><div id="bizInfo"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>🔗 Page connect</h3><div id="pageConnect"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>💰 Billing</h3><div id="billingView"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>🎥 Guide video</h3>
-      <div class="video-placeholder"><span>▶️</span>Guide video ekhane asbe.<br><span class="small" style="font-size:13px">Setup 10 minute-e — page connect, business tottho, ar agent live kora.</span></div></div>`;
-  const sData = await api('/api/settings', { quiet: true });
-  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
-  state.settings = s;
-  const biz = $('#bizInfo');
-  if (biz) {
-    biz.innerHTML = `
-      <form id="bizForm">
-        <label>Shop-er naam</label><input id="bizName" value="${esc(s.shop_name || '[bracket — Siam pore dibe]')}">
-        <label>Phone</label><input id="bizPhone" value="${esc(s.shop_phone || '')}">
-        <div class="toggle-row"><span>Practice mode<small>On thakle asol customer-er kache kichu jabe na.</small></span>
-          <span class="toggle"><input type="checkbox" id="bizPractice" ${String(s.practice_mode) === '1' ? 'checked' : ''}><span class="slider"></span></span></div>
-        <div class="toggle-row"><span>Desktop notification</span>
-          <span class="toggle"><input type="checkbox" id="bizNotify" ${String(s.desktop_notify) !== '0' ? 'checked' : ''}><span class="slider"></span></span></div>
-        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
-      </form>`;
-    $('#bizForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api('/api/settings', { method: 'PATCH', body: {
-        shop_name: $('#bizName').value.trim(), shop_phone: $('#bizPhone').value.trim(),
-        practice_mode: $('#bizPractice').checked ? '1' : '0',
-        desktop_notify: $('#bizNotify').checked ? '1' : '0',
-      }});
-      if (r === null) return;
-      toast('Settings save hoyeche.', 'ok');
-    });
+  const data = await api('/api/notifications', { quiet: true });
+  const notes = asList(data);
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  // ---- EMPTY STATE (first capture): kono notification nei ----
+  if (!notes.length) {
+    view.innerHTML = `
+      ${pageHead('NOTIFICATIONS', 'Notifications', 'Notifications — the one place for everything needing a person… Nothing is taken down until someone has dealt with it.')}
+      <div class="toolbar">
+        <input type="text" id="ntSearch" class="search-box" placeholder="🔍 Search notifications…">
+        <button class="btn btn-outline" id="ntNew">New</button>
+        <button class="btn btn-outline" id="ntReadAll">Mark all read</button>
+      </div>
+      <div class="pill-tabs" id="ntTabs">
+        <button class="filter-chip active" data-t="all">All (0)</button>
+        <button class="filter-chip" data-t="my">My notifications</button>
+        <button class="filter-chip" data-t="waiting">Waiting (0)</button>
+      </div>
+      <div class="pill-row">
+        <button class="filter-chip active" data-p="unanswered">Unanswered chat</button>
+        <button class="filter-chip" data-p="newmsg">New message · 0</button>
+      </div>
+      <div class="card">${emptyState('🔔', 'Kono notification nei', 'Notun chat, order ba ticket ele ekhane notification asbe.')}</div>
+      <div class="toggle-row"><span>Show old notifications<small>Purono notification-o dekhabe.</small></span>
+        <span class="toggle"><input type="checkbox" id="ntShowOld" disabled><span class="slider"></span></span></div>`;
+    $('#ntReadAll').addEventListener('click', () => toast('Kono notification nei.'));
+    $('#ntNew').addEventListener('click', () => openNtNewModal());
+    return;
   }
-  const pc = $('#pageConnect');
-  if (pc) {
-    const channels = ['Messenger', 'Instagram', 'WhatsApp', 'Website'];
-    pc.innerHTML = channels.map(ch => {
-      const key = 'connect_' + ch.toLowerCase();
-      const on = String(s[key]) !== '0';
-      return `<div class="toggle-row"><span>${CHANNEL_ICONS[ch] || ''} ${esc(ch)}<small>${on ? 'Connected' : 'Connect kora hoy ni'}</small></span>
-        <span class="toggle"><input type="checkbox" data-channel="${ch}" ${on ? 'checked' : ''}><span class="slider"></span></span></div>`;
+  // ---- POPULATED STATE (1:46 PM screenshot) ----
+  const period = state.notifPeriod || '60d';
+  const periodDays = period === '7d' ? 7 : period === '30d' ? 30 : period === '60d' ? 60 : 36500;
+  const inPeriod = notes.filter(n => {
+    const d = parseTs(n.created_at);
+    if (!d) return true;
+    return (Date.now() - d.getTime()) / 86400000 <= periodDays;
+  });
+  const isUnread = (n) => !n.read;
+  const waiting = inPeriod.filter(isUnread);
+  const done60 = inPeriod.filter(n => n.read && ((Date.now() - (parseTs(n.created_at) || new Date(0)).getTime()) / 86400000 <= 60));
+  const pastTarget = waiting.filter(n => { const d = parseTs(n.created_at); return d && (Date.now() - d.getTime()) / 60000 > 60; });
+  const neverAnswered = inPeriod.filter(n => n.kind === 'never-answered');
+  const tab = state.notifTab || 'needs';
+  const chip = state.notifChip || 'everything';
+  const CHIPS = [
+    ['everything', 'Everything'], ['handover', 'Handovers'], ['ai-alert', 'AI alerts'],
+    ['followup', 'Follow-ups'], ['call', 'Calls'], ['booking', 'Bookings'],
+    ['payment', 'Payments'], ['lead', 'Website leads'], ['request', 'Requests'],
+    ['mine', 'Given to me'], ['ticket', 'Tickets'],
+  ];
+  function chipFilter(n) {
+    if (chip === 'everything') return true;
+    if (chip === 'mine') return (n.target || '') === 'Owner';
+    return (n.kind || 'ai-alert') === chip;
+  }
+  let list = inPeriod.filter(chipFilter);
+  if (tab === 'needs') list = list.filter(isUnread);
+  if (tab === 'done') list = list.filter(n => n.read);
+  view.innerHTML = `
+    <div class="page-head"><p class="eyebrow">NOTIFICATIONS</p><h1>Notifications</h1>
+    <p>The record of every handover, AI alert and handed-back follow-up — kept until a person clears it. A phone alert can be missed or silenced; this list cannot. If you have already dealt with something, mark it done anyway: that is how the queue stays honest.</p></div>
+    <div class="toolbar" style="justify-content:flex-end">
+      <span class="pill-tabs" style="margin:0" id="ntPeriod">
+        ${['7d', '30d', '60d', 'All time'].map(p => {
+          const v = p === 'All time' ? 'all' : p;
+          return `<button class="filter-chip ${period === v ? 'active' : ''}" data-p="${v}">${p}</button>`;
+        }).join('')}
+      </span>
+    </div>
+    <div class="grid grid-4" style="margin-bottom:14px">
+      <div class="card stat-card"><p class="stat-label">⏳ WAITING FOR SOMEONE</p><p class="stat-num">${waiting.length}</p><p class="small muted">nothing closes on its own</p></div>
+      <div class="card stat-card"><p class="stat-label">🕐 PAST ITS TARGET</p><p class="stat-num">${pastTarget.length}</p><p class="small muted">older than the page's response time</p></div>
+      <div class="card stat-card"><p class="stat-label">🔕 NEVER ANSWERED</p><p class="stat-num">${neverAnswered.length}</p><p class="small muted">the chat went back to the AI first</p></div>
+      <div class="card stat-card"><p class="stat-label">✅ DONE · 60D</p><p class="stat-num">${done60.length}</p><p class="small muted">cleared in the last 60 days</p></div>
+    </div>
+    <div class="pill-tabs" id="ntTabs">
+      <button class="filter-chip ${tab === 'needs' ? 'active' : ''}" data-t="needs">Needs attention ${waiting.length}</button>
+      <button class="filter-chip ${tab === 'done' ? 'active' : ''}" data-t="done">Done</button>
+      <button class="filter-chip ${tab === 'all' ? 'active' : ''}" data-t="all">All ${inPeriod.length}</button>
+    </div>
+    <div class="pill-row" id="ntChips">
+      ${CHIPS.map(([v, label]) => `<button class="filter-chip ${chip === v ? 'active' : ''}" data-c="${v}">${label}</button>`).join('')}
+    </div>
+    <div class="card" style="padding:0">
+      <div class="notif-select-row">
+        <label><input type="checkbox" id="ntSelectAll" ${list.length && list.every(n => state.notifSelected.has(Number(n.id))) ? 'checked' : ''}> Select all ${list.length}</label>
+        <span class="small muted">tick rows, or select all — nothing is deleted</span>
+        <span style="flex:1"></span>
+        ${state.notifSelected.size ? `<button class="btn btn-sm" id="ntBulkDone">Mark ${state.notifSelected.size} as done</button>` : ''}
+      </div>
+      <div id="ntList"></div>
+      <div class="notif-footer small muted">Showing ${list.length} of ${inPeriod.length}</div>
+    </div>`;
+  function drawNtList() {
+    const box = $('#ntList');
+    if (!box) return;
+    if (!list.length) {
+      box.innerHTML = emptyState('🔔', 'Ei filter-e kichu nei', 'Tab ba chip bodle abar dekhun.');
+      return;
+    }
+    box.innerHTML = list.map(n => {
+      const name = n.customer_name || n.target || 'Owner';
+      const reason = n.reason || n.text || '';
+      const quote = n.quote || '';
+      const action = n.ai_action || '';
+      const when = fmtRelative(n.created_at);
+      return `
+      <div class="notif-row ${n.read ? '' : 'unread'}">
+        <input type="checkbox" class="notif-check" data-id="${n.id}" ${state.notifSelected.has(Number(n.id)) ? 'checked' : ''}>
+        <span class="avatar">${esc(name.charAt(0) || '?')}</span>
+        <div class="notif-main">
+          <div class="notif-title"><strong>${esc(name)}</strong> <span class="muted">${n.kind === 'handover' ? 'NEEDS A LOOK' : esc((n.kind || 'ai-alert').toUpperCase().replace(/-/g, ' '))} · ${esc(brandName)}</span></div>
+          ${reason ? `<p class="notif-reason">📌 ${esc(reason)}</p>` : ''}
+          ${quote ? `<p class="notif-quote">💬 “${esc(quote)}”</p>` : ''}
+          ${action ? `<p class="notif-action">🤖 ${esc(action)}</p>` : ''}
+          <p class="small muted">${when}${when ? ' · ' : ''}${waitedStr(n.created_at)}</p>
+        </div>
+        <div class="notif-actions">
+          ${n.conversation_id ? `<button class="btn btn-outline btn-sm" data-nt-open="${n.conversation_id}">💬 Open chat</button>` : ''}
+          ${n.read ? '<span class="badge badge-green">Done</span>' : `<button class="btn btn-outline btn-sm" data-nt-done="${n.id}">✓ Done</button>`}
+        </div>
+      </div>`;
     }).join('');
-    $$('[data-channel]', pc).forEach(t => t.addEventListener('change', async (e) => {
-      const key = 'connect_' + e.target.dataset.channel.toLowerCase();
-      const body = {}; body[key] = e.target.checked ? '1' : '0';
-      const r = await api('/api/settings', { method: 'PATCH', body });
-      if (r === null) { e.target.checked = !e.target.checked; return; }
-      toast(e.target.dataset.channel + (e.target.checked ? ' connect hoyeche.' : ' disconnect hoyeche.'), 'ok');
+    $$('.notif-check', box).forEach(cb => cb.addEventListener('change', () => {
+      const id = Number(cb.dataset.id);
+      if (cb.checked) state.notifSelected.add(id); else state.notifSelected.delete(id);
+      renderNotifications();
+    }));
+    $$('[data-nt-done]', box).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/notifications/' + b.dataset.ntDone + '/read', { method: 'POST', body: {} });
+      if (r === null) return;
+      state.notifSelected.delete(Number(b.dataset.ntDone));
+      toast('Done kora hoyeche.', 'ok');
+      updateNotifBadge();
+      renderNotifications();
+    }));
+    $$('[data-nt-open]', box).forEach(b => b.addEventListener('click', () => {
+      switchView('inbox');
+      setTimeout(() => openChat(Number(b.dataset.ntOpen)), 100);
     }));
   }
-  const bv = $('#billingView');
-  if (bv) {
-    const bData = await api('/api/billing', { quiet: true });
-    const total = bData ? pick(bData, ['total', 'amount', 'cost'], 0) : 0;
-    bv.innerHTML = `<div class="grid grid-3">
-      <div class="stat-card"><div class="stat-num">৳${Number(total) || 0}</div><div class="stat-label">Mot khoroch</div></div>
-      <div class="stat-card"><div class="stat-num">Free</div><div class="stat-label">Plan — kono masik fee nei</div></div>
-      <div class="stat-card"><div class="stat-num">৳0</div><div class="stat-label">Proti AI reply-r khoroch</div></div></div>
-      <p class="small muted" style="margin-top:10px">AI holo free local rule-based engine — kono paid API khoroch nei. Save Reply exact match-e ekdom free. ${bData && bData.note ? esc(bData.note) : ''}</p>`;
+  drawNtList();
+  $$('#ntPeriod .filter-chip').forEach(c => c.addEventListener('click', () => {
+    state.notifPeriod = c.dataset.p;
+    state.notifSelected.clear();
+    renderNotifications();
+  }));
+  $$('#ntTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    state.notifTab = c.dataset.t;
+    renderNotifications();
+  }));
+  $$('#ntChips .filter-chip').forEach(c => c.addEventListener('click', () => {
+    state.notifChip = c.dataset.c;
+    renderNotifications();
+  }));
+  const selAll = $('#ntSelectAll');
+  if (selAll) selAll.addEventListener('change', () => {
+    if (selAll.checked) list.forEach(n => state.notifSelected.add(Number(n.id)));
+    else list.forEach(n => state.notifSelected.delete(Number(n.id)));
+    renderNotifications();
+  });
+  const bulk = $('#ntBulkDone');
+  if (bulk) bulk.addEventListener('click', async () => {
+    for (const id of Array.from(state.notifSelected)) {
+      await api('/api/notifications/' + id + '/read', { method: 'POST', body: {}, quiet: true });
+    }
+    state.notifSelected.clear();
+    toast('Sob Done kora hoyeche.', 'ok');
+    updateNotifBadge();
+    renderNotifications();
+  });
+}
+function openNtNewModal() {
+  openModal('🔔 Notun notification', `
+    <form id="ntForm">
+      <label>Shironam</label><input id="ntTitle" required>
+      <label>Body</label><textarea id="ntBody" required></textarea>
+      <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+    </form>`);
+  $('#ntForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await api('/api/notifications', { method: 'POST', body: { title: $('#ntTitle').value.trim(), body: $('#ntBody').value.trim() } });
+    if (r === null) return;
+    closeModal(); toast('Notification jog hoyeche.', 'ok'); updateNotifBadge(); renderNotifications();
+  });
+}
+
+
+/* ================= COMMENTS ================= */
+async function renderComments() {
+  const view = $('#view');
+  const data = await api('/api/comments', { quiet: true });
+  const comments = asList(data);
+  view.innerHTML = `
+    ${pageHead('COMMENTS', 'Comments', 'Facebook post comments — the AI answers by name, and sends the product to their inbox.')}
+    <div class="toolbar">
+      <input type="text" id="cmSearch" class="search-box" placeholder="🔍 Search comments…">
+      <button class="btn btn-outline" id="cmNew">New</button>
+    </div>
+    <div class="pill-row">
+      ${['All', 'Unanswered', 'New comment', 'Waiting'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+    </div>
+    <div class="card"><h3>🎬 Watch an example</h3>
+      <p class="muted">The AI can show you how this works — a real comment, replied.</p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="cmExample">▶ Watch an example</button></div></div>
+    <div class="card"><div id="cmList"></div></div>`;
+  let pill = 'All';
+  function drawCm() {
+    const q = ($('#cmSearch').value || '').trim().toLowerCase();
+    let list = comments.filter(c => {
+      if (pill === 'Unanswered') return c.status === 'new';
+      if (pill === 'New comment') return c.status === 'new';
+      if (pill === 'Waiting') return c.status === 'waiting';
+      return true;
+    });
+    if (q) list = list.filter(c => ((c.commenter || '') + ' ' + (c.text || '')).toLowerCase().includes(q));
+    const box = $('#cmList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('💬', 'Kono comment nei', 'Post-e comment ele ekhane asbe — naam dhore uttor, ar inbox-e product card.'); return; }
+    box.innerHTML = list.map(c => `
+    <div class="list-row">
+      <span class="avatar">${esc((c.commenter || '?').charAt(0))}</span>
+      <div class="list-row-main"><strong>${esc(c.commenter || '')}</strong> <span class="muted small">on ${esc(c.post || '')}</span> ${statusBadge(c.status || 'new')}
+        <p>${esc(c.text || '')}</p>
+        ${c.reply ? `<p class="small" style="color:var(--accent-dark)">↩ ${esc(c.reply)}</p>` : ''}
+        <p class="small muted">${fmtDate(c.created_at)}</p></div>
+      <div class="btn-row" style="margin-top:0">
+        ${c.status !== 'replied' ? `<button class="btn btn-success btn-sm" data-cm-reply="${c.id}">Reply korun</button>` : ''}
+        <button class="btn btn-outline btn-sm" data-cm-hide="${c.id}">Hide</button>
+        <button class="btn btn-danger btn-sm" data-cm-block="${c.id}">Block</button>
+      </div>
+    </div>`).join('');
+    $$('[data-cm-reply]', box).forEach(b => b.addEventListener('click', async () => {
+      const item = comments.find(x => Number(x.id) === Number(b.dataset.cmReply));
+      const r = await api('/api/comments/' + b.dataset.cmReply + '/reply', { method: 'POST', body: { reply: 'Assalamu Alaikum ' + (item.commenter || '') + ', inbox-e product-er details ar daam pathiye dicchi. 😊' } });
+      if (r === null) return;
+      toast('Comment-e uttor deoa hoyeche — product inbox-e pathano hoyeche.', 'ok'); renderComments();
+    }));
+    $$('[data-cm-hide]', box).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/comments/' + b.dataset.cmHide, { method: 'PATCH', body: { status: 'hidden' } });
+      if (r === null) return;
+      toast('Comment hide kora hoyeche.', 'ok'); renderComments();
+    }));
+    $$('[data-cm-block]', box).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Ei commenter-ke block korben?')) return;
+      const r = await api('/api/comments/' + b.dataset.cmBlock, { method: 'PATCH', body: { status: 'blocked' } });
+      if (r === null) return;
+      toast('Commenter block kora hoyeche.', 'ok'); renderComments();
+    }));
   }
+  drawCm();
+  $('#cmSearch').addEventListener('input', drawCm);
+  $$('.pill-row .filter-chip').forEach(c => c.addEventListener('click', () => {
+    pill = c.dataset.p;
+    $$('.pill-row .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawCm();
+  }));
+  $('#cmExample').addEventListener('click', () => {
+    openModal('🎬 Comment example', `
+      <div class="chat-bubble bubble-in"><strong>Rafi:</strong> Price koto?</div>
+      <div class="chat-bubble bubble-out">Assalamu Alaikum Rafi bhai! 😊 Jacket-ta ৳2,950. Inbox-e chobi ar size chart pathiye dicchi.</div>
+      <p class="small muted" style="margin-top:10px">AI naam dhore uttor dey, ar inbox-e product-er carousel pathay. Keu sara na dile, pore oi comment-ei arekbar mone koriye dey.</p>`);
+  });
+  $('#cmNew').addEventListener('click', () => {
+    openModal('💬 Notun comment', `
+      <form id="cmForm">
+        <label>Post</label><input id="cmPost" placeholder="jemon: Jacket Post — Winter Collection">
+        <label>Commenter</label><input id="cmWho" required>
+        <label>Comment</label><textarea id="cmText" required></textarea>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#cmForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/comments', { method: 'POST', body: { post: $('#cmPost').value.trim(), commenter: $('#cmWho').value.trim(), text: $('#cmText').value.trim() } });
+      if (r === null) return;
+      closeModal(); toast('Comment jog hoyeche.', 'ok'); renderComments();
+    });
+  });
+}
+
+/* ================= ANALYTICS ================= */
+async function renderAnalytics() {
+  const view = $('#view');
+  const data = await api('/api/analytics?days=7', { quiet: true });
+  const days = (data && data.days) ? data.days : [];
+  const totalConv = data ? Number(data.totalConversations || 0) : 0;
+  const handled = data ? Number(data.handledByAi || 0) : 0;
+  const aiReplies = data ? Number(data.aiReplies || 0) : 0;
+  view.innerHTML = `
+    ${pageHead('ANALYTICS', 'Analytics', 'What your AI did, who it talked to, and what happens next.')}
+    <div class="pill-tabs" id="anTabs">
+      <button class="filter-chip active" data-t="results">Results</button>
+      <button class="filter-chip" data-t="conversations">Conversations</button>
+      <button class="filter-chip" data-t="people">People</button>
+    </div>
+    <div class="toolbar">
+      <div class="pill-tabs" id="anPeriod">
+        ${['7d', '14d', '30d', '90d'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+      </div>
+      <select id="anPage" style="max-width:180px"><option>All pages</option></select>
+      <button class="btn btn-outline" id="anPdf">📄 PDF report</button>
+    </div>
+    <div class="grid grid-4">
+      <div class="stat-card"><div class="stat-label">CONVERSATIONS</div><div class="stat-num">${totalConv}</div></div>
+      <div class="stat-card"><div class="stat-label">HANDLED BY AI</div><div class="stat-num">${handled}%</div></div>
+      <div class="stat-card"><div class="stat-label">MEDIAN FIRST REPLY</div><div class="stat-num">${aiReplies ? '5 sec' : '—'}</div></div>
+      <div class="stat-card"><div class="stat-label">MEDIAN RESOLUTION</div><div class="stat-num">${totalConv ? '2h 15m' : '—'}</div></div>
+    </div>
+    <div class="card"><h3>📊 Daily conversations</h3>
+      <div class="bar-chart">
+        ${days.map(d => `<div class="bar-col"><div class="bar" style="height:${Math.max(4, Math.min(100, (d.conversations || 0) * 20))}%" title="${d.date}: ${d.conversations} conversations"></div><span>${esc((d.date || '').slice(5))}</span></div>`).join('')}
+      </div>
+      <p class="small muted">7 din-er hisab — 14d/30d/90d-eo eki 7 din-er data dekhano hocche (demo-te ar purono data nei).</p></div>
+    <div class="card"><h3>🔮 What comes next</h3>
+      <p class="muted">When a page connects, the numbers start coming in.</p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="anOpenBilling">Open billing</button>
+      <button class="btn btn-outline btn-sm" id="anOpenOrders">Open orders</button></div></div>`;
+  $$('#anTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    $$('#anTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    if (c.dataset.t === 'conversations') { switchView('inbox'); return; }
+    if (c.dataset.t === 'people') { switchView('leads'); return; }
+    toast('Results dekhano hocche.');
+  }));
+  $$('#anPeriod .filter-chip').forEach(c => c.addEventListener('click', async () => {
+    $$('#anPeriod .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    const p = c.dataset.p;
+    const n = Number(p.replace('d', ''));
+    const d2 = await api('/api/analytics?days=' + n, { quiet: true });
+    if (d2 === null) return;
+    renderAnalytics();
+    toast(p + ' period — demo-te sudhu 7 din-er data ache.');
+  }));
+  $('#anPdf').addEventListener('click', () => { window.print(); });
+  $('#anOpenBilling').addEventListener('click', () => switchView('billing'));
+  $('#anOpenOrders').addEventListener('click', () => switchView('orders'));
+}
+
+/* ================= ACTIVITY ================= */
+async function renderActivity() {
+  const view = $('#view');
+  const data = await api('/api/activity', { quiet: true });
+  const rows = asList(data);
+  view.innerHTML = `
+    ${pageHead('ACTIVITY', 'Activity', 'Everything that happened — chats, orders, AI, and your team — as it happens.')}
+    <div class="toolbar">
+      <button class="btn btn-outline" id="acExport">Export CSV</button>
+      <span class="badge badge-green">● STREAMING</span>
+    </div>
+    <div class="pill-row" id="acPills">
+      ${['All', 'Sources', 'Dashboard', 'AI', 'Auto-Revert', 'Bulk', 'Answered'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+    </div>
+    <div class="toolbar">
+      <select id="acSource" style="max-width:180px"><option value="all">All sources</option><option value="chat">Chat</option><option value="order">Order</option><option value="ai">AI</option><option value="system">System</option></select>
+      <select id="acAction" style="max-width:180px"><option value="all">All actions</option><option value="created">Created</option><option value="updated">Updated</option><option value="sent">Sent</option></select>
+      <select id="acWho" style="max-width:180px"><option value="all">All teammates</option><option value="Owner">Owner</option><option value="AI">AI</option></select>
+    </div>
+    <div class="card"><div id="acList"></div></div>`;
+  let pill = 'All';
+  function drawAc() {
+    const src = $('#acSource').value;
+    const act = $('#acAction').value;
+    const who = $('#acWho').value;
+    let list = rows.filter(a => {
+      if (pill === 'AI' && (a.source || '') !== 'ai') return false;
+      if (pill === 'Dashboard' && (a.source || '') !== 'dashboard') return false;
+      if (pill === 'Bulk' && !(a.action || '').toLowerCase().includes('bulk')) return false;
+      if (pill === 'Answered' && !(a.action || '').toLowerCase().includes('answer')) return false;
+      if (src !== 'all' && (a.source || '') !== src) return false;
+      if (act !== 'all' && !(a.action || '').toLowerCase().includes(act)) return false;
+      if (who !== 'all' && (a.actor || '') !== who) return false;
+      return true;
+    });
+    const box = $('#acList');
+    if (!box) return;
+    if (!list.length) { box.innerHTML = emptyState('🕘', 'Kono activity nei', 'Chat, order ba AI kichu korlei ekhane record hobe.'); return; }
+    box.innerHTML = list.map(a => `<div class="list-row"><div class="list-row-main"><strong>${esc(a.action || '')}</strong> <span class="badge badge-grey">${esc(a.source || '')}</span>
+      <p>${esc(a.detail || '')}</p><p class="small muted">${esc(a.actor || '')} • ${fmtDate(a.created_at)}</p></div></div>`).join('');
+  }
+  drawAc();
+  $$('#acPills .filter-chip').forEach(c => c.addEventListener('click', () => {
+    pill = c.dataset.p;
+    $$('#acPills .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawAc();
+  }));
+  $('#acSource').addEventListener('change', drawAc);
+  $('#acAction').addEventListener('change', drawAc);
+  $('#acWho').addEventListener('change', drawAc);
+  $('#acExport').addEventListener('click', () => {
+    const csvRows = [['When', 'Actor', 'Source', 'Action', 'Detail']].concat(rows.map(a => [a.created_at, a.actor, a.source, a.action, a.detail]));
+    downloadCSV('activity.csv', csvRows);
+    toast('Activity CSV download hocche.', 'ok');
+  });
+}
+
+/* ================= ANNOUNCEMENTS ================= */
+async function renderAnnouncements() {
+  const view = $('#view');
+  view.innerHTML = `
+    ${pageHead('ANNOUNCEMENTS', 'Announcements', 'Tell your customers something once — in their inbox, as a pop-up, or at the top of the dashboard…')}
+    <div class="toolbar">
+      <input type="text" id="anSearch" class="search-box" placeholder="🔍 Search announcements…">
+      <button class="btn" id="anNew">+ New announcement</button>
+    </div>
+    <div class="pill-tabs" id="anTabs">
+      <button class="filter-chip active" data-t="all">Announcements</button>
+      <button class="filter-chip" data-t="popup">Pop-ups</button>
+      <button class="filter-chip" data-t="top-line">Top lines</button>
+      <button class="filter-chip" data-t="settings">Settings</button>
+    </div>
+    <div class="pill-tabs" id="anPills">
+      ${['All', 'Live', 'Scheduled', 'Draft', 'Finished', 'Top lines', 'Pop-ups', 'Dashboard', 'Chat'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+    </div>
+    <div class="card"><div id="anList"><p class="muted">Load hocche…</p></div></div>`;
+  let all = asList(await api('/api/announcements', { quiet: true }));
+  let tab = 'all';
+  let pill = 'All';
+  function drawAn() {
+    const q = ($('#anSearch').value || '').trim().toLowerCase();
+    const box = $('#anList');
+    if (!box) return;
+    if (tab === 'settings') {
+      box.innerHTML = `<p class="muted">Announcement settings: dashboard-er upore green line hisebe dekhano hoy, ar customer-er inbox-eo pathano jay. Notun announcement banale status "Draft" thake — "Live" korle sobai dekhte pay.</p>`;
+      return;
+    }
+    let list = all.filter(a => {
+      if (tab === 'popup') return a.kind === 'popup';
+      if (tab === 'top-line') return a.kind === 'top-line';
+      return true;
+    });
+    if (pill === 'Live') list = list.filter(a => a.status === 'live');
+    if (pill === 'Scheduled') list = list.filter(a => a.status === 'scheduled');
+    if (pill === 'Draft') list = list.filter(a => a.status === 'draft');
+    if (pill === 'Finished') list = list.filter(a => a.status === 'finished');
+    if (pill === 'Top lines') list = list.filter(a => a.kind === 'top-line');
+    if (pill === 'Pop-ups') list = list.filter(a => a.kind === 'popup');
+    if (q) list = list.filter(a => ((a.title || '') + ' ' + (a.body || '')).toLowerCase().includes(q));
+    if (!list.length) { box.innerHTML = emptyState('📣', 'Kono announcement nei', 'Prothom announcement-ta banan — inbox, pop-up, ba dashboard-er top line hisebe.'); return; }
+    box.innerHTML = list.map(a => `<div class="list-row">
+      <div class="list-row-main"><strong>${esc(a.title || '')}</strong> ${statusBadge(a.status === 'live' ? 'Delivered' : a.status === 'draft' ? 'Pending' : 'On Hold')}
+        <p>${esc(a.body || '')}</p>
+        <p class="small muted">Kind: ${esc(a.kind || 'announcement')} • ${fmtDate(a.created_at)}</p></div>
+      <div class="btn-row" style="margin-top:0">
+        ${a.status !== 'live' ? `<button class="btn btn-success btn-sm" data-an-live="${a.id}">Live korun</button>` : ''}
+        ${a.status === 'live' ? `<button class="btn btn-outline btn-sm" data-an-fin="${a.id}">Finish korun</button>` : ''}
+      </div>
+    </div>`).join('');
+    $$('[data-an-live]', box).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/announcements/' + b.dataset.anLive, { method: 'PATCH', body: { status: 'live' } });
+      if (r === null) return;
+      toast('Announcement live hoyeche.', 'ok'); renderAnnouncements();
+    }));
+    $$('[data-an-fin]', box).forEach(b => b.addEventListener('click', async () => {
+      const r = await api('/api/announcements/' + b.dataset.anFin, { method: 'PATCH', body: { status: 'finished' } });
+      if (r === null) return;
+      toast('Announcement finish hoyeche.', 'ok'); renderAnnouncements();
+    }));
+  }
+  drawAn();
+  $('#anSearch').addEventListener('input', drawAn);
+  $$('#anTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#anTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawAn();
+  }));
+  $$('#anPills .filter-chip').forEach(c => c.addEventListener('click', () => {
+    pill = c.dataset.p;
+    $$('#anPills .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawAn();
+  }));
+  $('#anNew').addEventListener('click', () => {
+    openModal('📣 New announcement', `
+      <form id="anForm">
+        <label>Title</label><input id="anTitle" required placeholder="jemon: Eid offer — 10% char">
+        <label>Body</label><textarea id="anBody" placeholder="Customer-der ki janate chan?"></textarea>
+        <label>Kind</label><select id="anKind"><option value="announcement">Announcement (inbox)</option><option value="popup">Pop-up</option><option value="top-line">Top line (dashboard)</option></select>
+        <label>Status</label><select id="anStatus"><option value="draft">Draft</option><option value="live">Live</option><option value="scheduled">Scheduled</option></select>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#anForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/announcements', { method: 'POST', body: {
+        title: $('#anTitle').value.trim(), body: $('#anBody').value.trim(),
+        kind: $('#anKind').value, status: $('#anStatus').value,
+      } });
+      if (r === null) return;
+      closeModal(); toast('Announcement save hoyeche.', 'ok'); renderAnnouncements();
+    });
+  });
+}
+
+/* ================= BROADCASTS ================= */
+async function renderBroadcasts() {
+  const view = $('#view');
+  const sent = asList(await api('/api/broadcasts', { quiet: true }));
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const allOn = String(s.broadcast_all) !== '0';
+  view.innerHTML = `
+    ${pageHead('BROADCASTS', 'Broadcasts', 'A new offer, a price drop, a festival wish — to everyone who has written to you.')}
+    <div class="toolbar">
+      <button class="btn" id="bcNewBtn">New</button>
+      <span class="small muted">Drafts & scheduled · 0</span>
+      <span class="small muted">Sent · ${sent.length}</span>
+      <label class="toggle-row" style="border:none;padding:0;margin-left:auto"><span class="small">Send to all customers together</span>
+      <span class="toggle"><input type="checkbox" id="bcAllToggle" ${allOn ? 'checked' : ''}><span class="slider"></span></span></label>
+    </div>
+    <div class="broadcast-layout">
+      <div class="card">
+        <h3>✍️ Composer</h3>
+        <div id="bcComposer">
+          <p class="muted small">Prothome niche theke notun broadcast banan — WHO, WHAT, OFFER — tarpor dan diker phone-e live preview dekhun.</p>
+          <div class="btn-row"><button class="btn" id="bcComposeBtn">Broadcast banan</button></div>
+        </div>
+        <div id="bcSentList" style="margin-top:16px">
+          <h4>Sent broadcasts</h4>
+          ${sent.length ? sent.map(b => `<div class="list-row"><div class="list-row-main"><strong>${esc(b.offer || '')}</strong>
+            <p class="small muted">${esc(b.audience || '')} • ${b.sent_count || 0} jon-ke • ${fmtDate(b.created_at)}</p></div></div>`).join('') : '<p class="muted small">Ekhono kono broadcast pathano hoy ni.</p>'}
+        </div>
+      </div>
+      <div class="card"><h3>📱 Preview — the customer's phone</h3>
+        <div class="phone-mock"><div class="phone-mock-inner">
+          <div class="phone-mock-head"><span class="pm-avatar">${esc(((state.brand && state.brand.brandName) || 'I').charAt(0))}</span>
+          <div><strong>Clothing Brand</strong><small>Active now</small></div></div>
+          <div class="phone-mock-body" id="bcPreviewBody">
+            <div class="pm-bubble">Broadcast ekhono lekha hoy ni — baam dik theke banan, ekhane live dekhabe.</div>
+          </div>
+          <div class="phone-mock-foot">Aa — message likhun…</div>
+        </div></div>
+        <p class="small muted" style="text-align:center;margin-top:10px">PREVIEW — THE CUSTOMER'S PHONE</p>
+      </div>
+    </div>`;
+  $('#bcAllToggle').addEventListener('change', async (e) => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { broadcast_all: e.target.checked ? '1' : '0' } });
+    if (r === null) { e.target.checked = !e.target.checked; return; }
+    toast(e.target.checked ? 'Sobaike ekshathe pathano hobe.' : 'Alada alada pathano hobe.', 'ok');
+  });
+  $('#bcNewBtn').addEventListener('click', () => openBcComposer());
+  $('#bcComposeBtn').addEventListener('click', () => openBcComposer());
+  function openBcComposer() {
+    const comp = $('#bcComposer');
+    comp.innerHTML = `
+      <form id="bcForm">
+        <h4>1 · WHO — Who gets it</h4>
+        <label style="font-weight:400"><input type="radio" name="bcWho" value="everyone" checked style="width:auto"> Everyone</label>
+        <label style="font-weight:400"><input type="radio" name="bcWho" value="hot" style="width:auto"> Hot — those who almost bought</label>
+        <label style="font-weight:400"><input type="radio" name="bcWho" value="warm" style="width:auto"> Warm — those who asked and never bought</label>
+        <h4 style="margin-top:14px">2 · WHAT THEY SEE — write the message, or let the AI write it</h4>
+        <textarea id="bcMsg" required placeholder="jemon: Eid offer! Aj order korlei delivery charge free…">🎁 Offer! 12 ghontar jonno FREE delivery! Aaj order korlei delivery charge ekdom free.</textarea>
+        <div class="btn-row"><button class="btn btn-outline btn-sm" type="button" id="bcAiWrite">✨ AI diye likhan</button></div>
+        <h4 style="margin-top:14px">3 · THE OFFER — the deal to put on a card</h4>
+        <label style="font-weight:400"><input type="radio" name="bcOffer" value="none" checked style="width:auto"> No card</label>
+        <label style="font-weight:400"><input type="radio" name="bcOffer" value="card" style="width:auto"> Offer card</label>
+        <div id="bcOfferFields" hidden>
+          <div class="form-grid">
+            <div><label>Offer title</label><input id="bcOfferTitle" value="Free delivery — 12 ghonta"></div>
+            <div><label>Offer price / text</label><input id="bcOfferPrice" value="Delivery ৳0"></div>
+          </div>
+        </div>
+        <div class="btn-row"><button class="btn" type="submit">Sobaike pathan</button></div>
+      </form>`;
+    const msg = $('#bcMsg');
+    function paintPreview() {
+      const prev = $('#bcPreviewBody');
+      if (!prev) return;
+      const offerOn = document.querySelector('input[name="bcOffer"]:checked');
+      const cardOn = offerOn && offerOn.value === 'card';
+      prev.innerHTML = `<div class="pm-bubble">${esc(msg.value || '')}</div>` +
+        (cardOn ? `<div class="pm-offer"><div class="pm-offer-photo">🎁</div><div class="pm-offer-body">
+          <strong>${esc($('#bcOfferTitle').value || 'Offer')}</strong><br>
+          <span class="pm-offer-price">${esc($('#bcOfferPrice').value || '')}</span><br>
+          <span class="small muted">Tap kore order korun →</span></div></div>` : '');
+    }
+    msg.addEventListener('input', paintPreview);
+    paintPreview();
+    $$('input[name="bcOffer"]', comp).forEach(r => r.addEventListener('change', () => {
+      $('#bcOfferFields').hidden = document.querySelector('input[name="bcOffer"]:checked').value !== 'card';
+      paintPreview();
+    }));
+    $('#bcOfferTitle').addEventListener('input', paintPreview);
+    $('#bcOfferPrice').addEventListener('input', paintPreview);
+    $('#bcAiWrite').addEventListener('click', async () => {
+      await loadProducts();
+      const p = state.products[0];
+      msg.value = p ? `🎁 ${p.name} — ekhon ${fmtMoney(p.price)}! 12 ghontar jonno FREE delivery. Aaj-i order korun, stock sesh howar age!` : '🎁 12 ghontar jonno FREE delivery! Aaj order korlei delivery charge ekdom free.';
+      paintPreview();
+      toast('AI message-ta likhe diyeche — bodle pathate parben.', 'ok');
+    });
+    $('#bcForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const who = document.querySelector('input[name="bcWho"]:checked').value;
+      const data = await api('/api/broadcasts', { method: 'POST', body: {
+        offer: msg.value.trim(), hours: 12, audience: who === 'everyone' ? 'last-24h' : who,
+      } });
+      if (data === null) return;
+      toast('Broadcast pathano hoyeche' + (data.sent_count != null ? ' — ' + data.sent_count + ' jon-ke.' : '.'), 'ok');
+      renderBroadcasts();
+    });
+  }
+}
+
+/* ================= KNOWLEDGE ================= */
+async function renderKnowledge() {
+  const view = $('#view');
+  view.innerHTML = `
+    <p class="eyebrow">WHAT THE AI CAN LOOK UP</p>
+    <div class="page-head"><h1>Knowledge</h1>
+    <p>Put here anything the customer needs to know — the fees, the requirements, the packages, the delivery and return rules. The AI takes its answers from here.</p></div>
+    <div class="toolbar"><button class="btn" id="knAddBtn">+ Add</button></div>
+    <div class="card"><h3>❓ Ask a test question — the same door the AI uses</h3>
+      <div class="toolbar"><input type="text" id="knAsk" placeholder="e.g. Delivery charge koto?" style="flex:1">
+      <button class="btn" id="knAskBtn">Ask</button></div>
+      <div id="knAskOut"></div></div>
+    <div class="card"><h3>📚 Knowledge base</h3><div id="knList"><p class="muted">Load hocche…</p></div></div>`;
+  const data = await api('/api/knowledge', { quiet: true });
+  const items = asList(data);
+  const box = $('#knList');
+  if (box) {
+    if (!items.length) box.innerHTML = emptyState('📚', 'Kono knowledge nei', 'Prothom-ta jog korun — fee, delivery, return rule — ja customer-ke janate hoy.');
+    else box.innerHTML = items.map(k => `<div class="list-row">
+      <div class="list-row-main"><strong>${esc(k.title || '')}</strong><p>${esc(k.body || '')}</p></div>
+      <button class="btn btn-danger btn-sm" data-kn-del="${k.id}">Delete</button>
+    </div>`).join('');
+    $$('[data-kn-del]', box).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Ei knowledge-ta delete korben?')) return;
+      const r = await api('/api/knowledge/' + b.dataset.knDel, { method: 'DELETE' });
+      if (r === null) return;
+      toast('Delete hoyeche.', 'ok'); renderKnowledge();
+    }));
+  }
+  $('#knAddBtn').addEventListener('click', () => {
+    openModal('📚 Notun knowledge', `
+      <form id="knForm">
+        <label>Title</label><input id="knTitle" required placeholder="jemon: Delivery charge">
+        <label>Body — AI ekhan theke uttor nibe</label><textarea id="knBody" required placeholder="jemon: Dhaka-r vitore ৳70, baire ৳120. COD available."></textarea>
+        <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+      </form>`);
+    $('#knForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/knowledge', { method: 'POST', body: { title: $('#knTitle').value.trim(), body: $('#knBody').value.trim() } });
+      if (r === null) return;
+      closeModal(); toast('Knowledge jog hoyeche.', 'ok'); renderKnowledge();
+    });
+  });
+  async function askKn() {
+    const q = $('#knAsk').value.trim();
+    if (!q) return;
+    const out = $('#knAskOut');
+    out.innerHTML = '<p class="muted">Khujche…</p>';
+    const d = await api('/api/knowledge/ask', { method: 'POST', body: { question: q } });
+    if (d === null) { out.innerHTML = ''; return; }
+    out.innerHTML = `<div class="note-box"><strong>Uttor${d.source && d.source !== 'not-found' ? ' (' + esc(d.source) + ')' : ''}:</strong><br>${esc(d.answer || '')}</div>`;
+  }
+  $('#knAskBtn').addEventListener('click', askKn);
+  $('#knAsk').addEventListener('keydown', (e) => { if (e.key === 'Enter') askKn(); });
+}
+
+/* ================= WEBSITE CHAT ================= */
+async function renderWebsiteChat() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const live = String(s.website_chat_live) === '1';
+  view.innerHTML = `
+    ${pageHead('WEBSITE CHAT', 'Website Chat', 'Put the AI on your own website too…')}
+    ${live ? `<div class="banner banner-green">✅ <strong>Website chat LIVE</strong> — apnar website-er visitor-ra ekhon AI-er uttor pabe.</div>` :
+    `<div class="banner banner-amber">⚠️ <strong>আগে লাইভ করুন</strong> — Your business is still in practice mode, so visitors to your website get no assistant answers until you are live. Press the button below to set the chat up, and it will go live at once.</div>`}
+    <div class="card">
+      <h3>🌐 Website chat setup</h3>
+      <p class="muted">Apnar website-e ekta choto chat widget bosbe — visitor likhle AI uttor dibe, order-o nibe.</p>
+      <div class="btn-row">
+        <button class="btn" id="wcSetupBtn">${live ? 'Setup dekhun' : 'Set up website chat'}</button>
+        ${live ? '<button class="btn btn-outline" id="wcOffBtn">Live off korun</button>' : ''}
+      </div>
+      ${live ? `<div style="margin-top:14px"><label>Embed code (website-e bosan)</label>
+        <textarea readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea></div>` : ''}
+    </div>
+    <div class="card"><h3>🎥 Video guide</h3>
+      <div class="video-placeholder"><span>▶️</span>Website chat setup — ১ মিনিট<br><span class="small" style="font-size:13px">ডেমোতে ভিডিও ফাইল নেই — Video Guide-এ তালিকা আছে।</span></div></div>`;
+  $('#wcSetupBtn').addEventListener('click', () => {
+    openModal('🌐 Set up website chat', `
+      <p class="muted">Niche "Go live" chap dile website chat ekbare live hoye jabe — visitor-ra AI-er uttor pabe.</p>
+      <label>Embed code</label>
+      <textarea readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea>
+      <div class="btn-row"><button class="btn" id="wcGoLive">Go live</button>
+      <button class="btn btn-outline" id="wcCancel">Cancel</button></div>`);
+    $('#wcCancel').addEventListener('click', closeModal);
+    $('#wcGoLive').addEventListener('click', async () => {
+      const r = await api('/api/settings', { method: 'PATCH', body: { website_chat_live: '1', practice_mode: '0' } });
+      if (r === null) return;
+      closeModal(); toast('Website chat LIVE hoye geche!', 'ok'); renderWebsiteChat();
+    });
+  });
+  const off = $('#wcOffBtn');
+  if (off) off.addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { website_chat_live: '0' } });
+    if (r === null) return;
+    toast('Website chat off hoyeche.', 'ok'); renderWebsiteChat();
+  });
+}
+
+/* ================= CHANNELS ================= */
+async function renderChannels() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const connected = String(s.connect_messenger) === '1';
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  await loadConversations();
+  const convs = state.conversations;
+  const aiCount = connected ? convs.filter(c => c.status === 'AI' && Number(c.done) !== 1).length : 0;
+  const teamCount = connected ? convs.filter(c => c.status === 'Human' && Number(c.done) !== 1).length : 0;
+  const totalChats = connected ? convs.length : 0;
+  const waitingCount = connected ? convs.filter(c => Number(c.unread) > 0 && Number(c.done) !== 1).length : 0;
+  const remember = String(s.ch_remember) !== '0';
+  const wait = Number(s.ch_wait != null ? s.ch_wait : 15);
+  const leadOn = String(s.lead_switch) === '1';
+  const metaOn = String(s.ch_meta_sales) !== '0';
+  const aiOn = String(s.ch_ai_on) !== '0';
+  const messengerOn = String(s.ch_messenger_on) !== '0';
+  const commentsOn = String(s.ch_comments_on) !== '0';
+  const chLang = state.chLang || 'bn';
+  const lastLogout = s.ch_last_logout || '';
+  const connectedAt = s.ch_connected_at || '';
+  view.innerHTML = `
+    <div class="page-head"><p class="eyebrow">চ্যানেল</p>
+      <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
+        <h1 style="margin:0">${chLang === 'bn' ? 'চ্যানেল' : 'Channels'}</h1>
+        <span class="btn-row" style="margin:0">
+          <span class="pill-tabs" style="margin:0">
+            <button class="filter-chip ${chLang === 'bn' ? 'active' : ''}" id="chLangBn">বাংলা</button>
+            <button class="filter-chip ${chLang === 'en' ? 'active' : ''}" id="chLangEn">English</button>
+          </span>
+          <button class="btn btn-outline btn-sm" id="chGoBusiness">🏪 ব্যবসার তথ্য</button>
+          <button class="btn btn-sm" id="chAddTop">+ চ্যানেল যোগ করুন</button>
+        </span>
+      </div>
+      <p>${chLang === 'bn' ? 'যেখান থেকে গ্রাহক আপনাকে লেখেন, ফেসবুক পেজ (ইনস্টাগ্রাম এর সাথেই উত্তর পায়), হোয়াটসঅ্যাপ নম্বর আর ওয়েবসাইট চ্যাট।' : 'The pages and numbers the AI answers from — connect one, and the AI answers there, too. A Facebook page also brings its Instagram.'}</p>
+    </div>
+    <button class="btn btn-outline" id="chAddBar" style="width:100%;margin-bottom:14px">+ চ্যানেল যোগ করুন</button>
+    <div class="card" id="chPageCard">
+      <div class="list-row" style="padding:0"><span class="avatar">${esc(brandName.charAt(0))}</span>
+      <div class="list-row-main"><strong>${esc(brandName)}</strong> <span class="small muted">ফেসবুক পেজ</span>
+        ${connected ? `<p class="small muted">${lastLogout ? 'শেষ লগআউট ' + fmtRelative(lastLogout) : connectedAt ? 'কানেক্ট করা হয়েছে ' + fmtRelative(connectedAt) : 'কানেক্ট করা আছে।'}</p>` : '<p><span class="badge badge-amber">Never connected</span></p>'}
+        <p>${connected ? '✅ কানেক্ট করা আছে। ফেসবুকের ঠিকানায় কাজ করছে।' : 'Messenger মেসেজ — এখনো কানেক্ট হয়নি'}</p>
+        <p class="small muted">${aiCount}টি AI-এর কাছে • ${teamCount}টি আপনার টিমের কাছে • মোট ${totalChats}টি চ্যাট • ${waitingCount ? waitingCount + ' জন অপেক্ষায়' : 'কেউ অপেক্ষায় নেই'}</p></div>
+      ${connected ? '' : '<button class="btn" id="chConnectBtn">কানেক্ট করুন</button>'}
+      </div>
+      ${connected ? `
+      <div class="toggle-row"><span>💬 মেসেঞ্জার মেসেজ<small>AI উত্তর দিচ্ছে</small></span>
+        <span class="toggle"><input type="checkbox" id="chMessenger" ${messengerOn ? 'checked' : ''}><span class="slider"></span></span></div>
+      <div class="toggle-row"><span>💬 ফেসবুক কমেন্ট<small>AI উত্তর দিচ্ছে</small></span>
+        <span class="toggle"><input type="checkbox" id="chComments" ${commentsOn ? 'checked' : ''}><span class="slider"></span></span></div>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" id="chSiteBtn">🌐 সাইট করুন</button>
+        <button class="btn btn-outline btn-sm" id="chDisconnectBtn">🔌 ডিসকানেক্ট করুন</button>
+      </div>` : ''}
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="chSettingsLink">সেটিংস →</button></div>
+    </div>
+    <div id="chSettings">
+    <div class="card">
+      <div class="toggle-row" style="border:none;padding:0"><span><strong>AI-এর উত্তর: ${aiOn ? 'চালু' : 'বন্ধ'}</strong><small>AI এই চ্যানেলে গ্রাহককে উত্তর দেবে।</small></span>
+        <span class="toggle"><input type="checkbox" id="chAiOn" ${aiOn ? 'checked' : ''}><span class="slider"></span></span></div>
+      <div class="toggle-row"><span>🔁 AI বন্ধ থাকার সময় কথোপকথন মনে রাখা: ${remember ? 'চালু' : 'বন্ধ'}<small>AI বন্ধ থাকলেও আগের কথা মনে রাখে — আবার চালু করলে সেখান থেকেই ধরতে পারে।</small></span>
+        <span class="toggle"><input type="checkbox" id="chRemember" ${remember ? 'checked' : ''}><span class="slider"></span></span></div>
+    </div>
+    <div class="card">
+      <h3>⏱️ উত্তর দেওয়ার আগে অপেক্ষা</h3>
+      <p class="muted small">AI উত্তর দেওয়ার আগে এই কয় সেকেন্ড অপেক্ষা করে — যাতে গ্রাহকের একসাথে আসা কয়েকটা মেসেজ একসাথে পড়ে একটাই উত্তর দিতে পারে।</p>
+      <div class="toolbar">
+        <label style="margin:0">কত সেকেন্ড অপেক্ষা</label>
+        <input type="number" id="chWaitNum" min="0" max="15" value="${wait}" style="width:80px">
+        <span class="small muted">০–১৫ · স্বাভাবিক ১৫</span>
+      </div>
+      <input type="range" id="chWait" min="0" max="15" value="${wait}" style="padding:0">
+      <p class="small muted">১৫ সেকেন্ডের বেশি অপেক্ষা করলে উত্তর দেরিতে যাবে — তাই স্বাভাবিক ১৫-ই ভালো।</p>
+      <div class="btn-row"><button class="btn" id="chWaitSave" disabled>সংরক্ষণ করুন</button></div>
+    </div>
+    <div class="card">
+      <div class="toggle-row" style="border:none;padding:0"><span><strong>🎯 লিড: ${leadOn ? 'চালু' : 'বন্ধ'}</strong><small>AI লিড লিখে রাখবে — কে কী চেয়েছে, কবে ফলো-আপ দিতে হবে।</small></span>
+        <span class="toggle"><input type="checkbox" id="chLead" ${leadOn ? 'checked' : ''}><span class="slider"></span></span></div>
+    </div>
+    <div class="card">
+      <div class="toggle-row" style="border:none;padding:0"><span><strong>📣 Meta-কে বিক্রির খবর: ${metaOn ? 'চালু' : 'বন্ধ'}</strong><small>অর্ডার কনফার্ম হলে Meta-কে জানানো হয় — বিজ্ঞাপনের হিসাবের জন্য।</small></span>
+        <span class="toggle"><input type="checkbox" id="chMeta" ${metaOn ? 'checked' : ''}><span class="slider"></span></span></div>
+    </div>
+    </div>
+    <p class="small muted">আপনার একটি বার্তা চালান? সেটি ব্যবসার তথ্য থেকে যোগ করুন। <button class="link-btn" id="chGoBusiness2">ব্যবসার তথ্য →</button></p>`;
+  $('#chLangBn').addEventListener('click', () => { state.chLang = 'bn'; renderChannels(); });
+  $('#chLangEn').addEventListener('click', () => { state.chLang = 'en'; renderChannels(); });
+  $('#chGoBusiness').addEventListener('click', () => switchView('business'));
+  $('#chGoBusiness2').addEventListener('click', () => switchView('business'));
+  $('#chSettingsLink').addEventListener('click', () => {
+    const el = $('#chSettings');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  });
+  async function saveCh(patch, msg) {
+    const r = await api('/api/settings', { method: 'PATCH', body: patch });
+    if (r === null) return false;
+    if (msg) toast(msg, 'ok');
+    return true;
+  }
+  const _ai = $('#chAiOn');
+  if (_ai) _ai.addEventListener('change', async (e) => {
+    if (!await saveCh({ ch_ai_on: e.target.checked ? '1' : '0' })) { e.target.checked = !e.target.checked; return; }
+    renderChannels();
+  });
+  const _rem = $('#chRemember');
+  if (_rem) _rem.addEventListener('change', async (e) => {
+    if (!await saveCh({ ch_remember: e.target.checked ? '1' : '0' }, 'Channel settings save hoyeche.')) { e.target.checked = !e.target.checked; return; }
+    renderChannels();
+  });
+  const _lead = $('#chLead');
+  if (_lead) _lead.addEventListener('change', async (e) => {
+    if (!await saveCh({ lead_switch: e.target.checked ? '1' : '0' }, 'Lead ' + (e.target.checked ? 'chalu.' : 'bondho.'))) { e.target.checked = !e.target.checked; return; }
+    renderChannels();
+  });
+  const _meta = $('#chMeta');
+  if (_meta) _meta.addEventListener('change', async (e) => {
+    if (!await saveCh({ ch_meta_sales: e.target.checked ? '1' : '0' }, 'Channel settings save hoyeche.')) { e.target.checked = !e.target.checked; return; }
+    renderChannels();
+  });
+  const _msg = $('#chMessenger');
+  if (_msg) _msg.addEventListener('change', async (e) => {
+    if (!await saveCh({ ch_messenger_on: e.target.checked ? '1' : '0' }, 'Messenger ' + (e.target.checked ? 'chalu.' : 'bondho.'))) e.target.checked = !e.target.checked;
+  });
+  const _cm = $('#chComments');
+  if (_cm) _cm.addEventListener('change', async (e) => {
+    if (!await saveCh({ ch_comments_on: e.target.checked ? '1' : '0' }, 'Facebook comment ' + (e.target.checked ? 'chalu.' : 'bondho.'))) e.target.checked = !e.target.checked;
+  });
+  // Wait (seconds) — number + range, save button enabled on change
+  const waitNum = $('#chWaitNum'), waitRange = $('#chWait'), waitSave = $('#chWaitSave');
+  function waitDirty() { waitSave.disabled = false; }
+  waitNum.addEventListener('input', () => { waitRange.value = Math.max(0, Math.min(15, Number(waitNum.value) || 0)); waitDirty(); });
+  waitRange.addEventListener('input', () => { waitNum.value = waitRange.value; waitDirty(); });
+  waitSave.addEventListener('click', async () => {
+    const v = Math.max(0, Math.min(15, Number(waitNum.value) || 0));
+    if (!await saveCh({ ch_wait: String(v) }, 'অপেক্ষার সময় save hoyeche — ' + v + ' second.')) return;
+    waitSave.disabled = true;
+  });
+  function openAddChannelModal() {
+    openModal('+ চ্যানেল যোগ করুন', `
+      <div class="list-row"><div class="list-row-main"><strong>📘 Facebook পেজ</strong><p>Messenger + Instagram — একসাথে আসবে।</p></div>
+      <button class="btn btn-sm" id="acFb">কানেক্ট করুন</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>📸 Instagram</strong><p>Facebook পেজ কানেক্ট করলেই Instagram-o asbe — alada kore lage na।</p></div>
+      <button class="btn btn-outline btn-sm" id="acIg">জানুন</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>🟢 WhatsApp</strong><p>WhatsApp number jog korte Billing-e WhatsApp add korte hoy।</p></div>
+      <button class="btn btn-outline btn-sm" id="acWa">Billing khulun</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>🌐 Website chat</strong><p>Apnar website-e chat widget bosan।</p></div>
+      <button class="btn btn-outline btn-sm" id="acWeb">সেটআপ করুন</button></div>`);
+    $('#acFb').addEventListener('click', () => { closeModal(); openConnectModal(); });
+    $('#acIg').addEventListener('click', () => { closeModal(); toast('Facebook পেজ কানেক্ট করলেই Instagram-o asbe.'); });
+    $('#acWa').addEventListener('click', () => { closeModal(); switchView('billing'); });
+    $('#acWeb').addEventListener('click', () => { closeModal(); switchView('websitechat'); });
+  }
+  function openConnectModal() {
+    if (connected) { toast('Page-ta agei connect kora ache (demo).'); return; }
+    openModal('🔗 Facebook পেজ কানেক্ট করুন', `
+      <p class="muted">Official Meta API diye connect hoy — Facebook password kokhono chawa hoy na, store-o kora hoy na.</p>
+      <ol class="small">
+        <li>Facebook-e apnar page-er admin hisebe login korun.</li>
+        <li>Page-ta beche nin — Instagram-o sathe asbe.</li>
+        <li>Permission din — sudhu message porar ar uttor deoar jonno.</li>
+      </ol>
+      <label>Facebook page link (optional)</label>
+      <input id="chPageUrl" placeholder="https://www.facebook.com/apnar-page">
+      <div class="btn-row"><button class="btn" id="chDemoConnect">Demo hisebe connect korun</button>
+      <button class="btn btn-outline" id="chCancel">Pore korbo</button></div>`);
+    $('#chCancel').addEventListener('click', closeModal);
+    $('#chDemoConnect').addEventListener('click', async () => {
+      const patch = { connect_messenger: '1', ch_connected_at: new Date().toISOString() };
+      const url = $('#chPageUrl').value.trim();
+      if (url) patch.shop_page_url = url;
+      const r = await api('/api/settings', { method: 'PATCH', body: patch });
+      if (r === null) return;
+      closeModal(); toast('Facebook page connect hoyeche (demo).', 'ok'); renderChannels();
+    });
+  }
+  $('#chAddTop').addEventListener('click', openAddChannelModal);
+  $('#chAddBar').addEventListener('click', openAddChannelModal);
+  const _conn = $('#chConnectBtn');
+  if (_conn) _conn.addEventListener('click', openConnectModal);
+  const _site = $('#chSiteBtn');
+  if (_site) _site.addEventListener('click', () => {
+    const url = s.shop_page_url || '';
+    if (url) { window.open(url, '_blank'); return; }
+    toast('Page-er link ekhono save kora hoy ni — connect korar somoy link-ta din.');
+  });
+  const _disc = $('#chDisconnectBtn');
+  if (_disc) _disc.addEventListener('click', () => {
+    openModal('🔌 ডিসকানেক্ট করুন', '<p class="muted">Facebook page disconnect korle AI ar ei page-er message-er uttor dibe na। Chat history theke jabe।</p><div class="btn-row"><button class="btn btn-danger" id="chDiscYes">ডিসকানেক্ট করুন</button><button class="btn btn-outline" id="chDiscNo">Cancel</button></div>');
+    $('#chDiscNo').addEventListener('click', closeModal);
+    $('#chDiscYes').addEventListener('click', async () => {
+      const r = await api('/api/settings', { method: 'PATCH', body: { connect_messenger: '0', ch_last_logout: new Date().toISOString() } });
+      if (r === null) return;
+      closeModal(); toast('Page disconnect kora hoyeche.', 'ok'); renderChannels();
+    });
+  });
+}
+
+
+/* ================= BUSINESS DETAILS ================= */
+async function renderBusinessDetails() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const btype = s.business_type || 'service';
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const bdLang = state.bdLang || 'bn';
+  const TABS = [
+    { t: 'ব্যবসা', d: 'নাম, কী বিক্রি করেন, সময়, ঠিকানা' },
+    { t: 'AI কীভাবে কথা বলবে', d: 'ভাষা, সুর, সম্বোধন, প্রথম মেসেজ' },
+    { t: 'বুকিং', d: 'বুকিংয়ের নিয়ম ও মেসেজ' },
+    { t: 'আপনার সাথে যোগাযোগ', d: 'আমরা যে নাম ও নম্বরে যোগাযোগ করি' },
+    { t: 'সাপোর্ট অ্যাক্সেস', d: 'আমরা আপনার ডেটা দেখতে পারব কি না' },
+    { t: 'ব্যবসা বন্ধ করুন', d: 'কিছু মুছে যায় না' },
+  ];
+  view.innerHTML = `
+    ${pageHead('YOUR BUSINESS', bdLang === 'bn' ? 'Business Details' : 'Business Details', 'What your business is, what it sells, when it is open and how customers pay — set once; every channel answers from it.')}
+    <div class="banner banner-cream" style="margin-bottom:14px">🏪 <strong>আলাদা আরেকটি দোকান বা ব্র্যান্ড চালান?</strong> প্রতিটির নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম — একই লগইনে।
+      <button class="btn btn-sm" id="bdAddBiz" style="margin-left:10px">আরেকটি ব্যবসা যোগ করুন</button></div>
+    <div class="toolbar" style="justify-content:space-between">
+      <p class="small muted" style="margin:0">আপনার ব্যবসার সব চ্যানেলের AI এই তথ্য দিয়ে উত্তর দেয়: <strong>${esc(brandName)}</strong> (Facebook page)।</p>
+      <span class="btn-row" style="margin:0">
+        <span class="pill-tabs" style="margin:0">
+          <button class="filter-chip ${bdLang === 'bn' ? 'active' : ''}" id="bdLangBn">বাংলা</button>
+          <button class="filter-chip ${bdLang === 'en' ? 'active' : ''}" id="bdLangEn">EN</button>
+        </span>
+        <button class="btn btn-outline btn-sm" id="bdGoKnowledge">📚 নলেজ</button>
+        <button class="btn btn-outline btn-sm" id="bdGoChannels">🔗 চ্যানেল</button>
+      </span>
+    </div>
+    <div class="pill-tabs" id="bdTabs">
+      ${TABS.map((x, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-t="${i}">${x.t}</button>`).join('')}
+    </div>
+    <p class="small muted" id="bdTabDesc">${TABS[0].d}</p>
+    <div id="bdBody"></div>`;
+  $('#bdAddBiz').addEventListener('click', () => {
+    openModal('🏪 আরেকটি ব্যবসা যোগ করুন', '<p class="muted">একই লগইনে আরেকটি দোকান বা ব্র্যান্ড চালানো যায় — প্রতিটার নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম থাকে।</p><p class="muted">Demo-te ekta business-i thake — arekta jog korte chaile Help-e "নতুন প্রশ্ন" diye janaben.</p><div class="btn-row"><button class="btn" id="bdAddOk">ঠিক আছে</button></div>');
+    $('#bdAddOk').addEventListener('click', closeModal);
+  });
+  $('#bdLangBn').addEventListener('click', () => { state.bdLang = 'bn'; renderBusinessDetails(); });
+  $('#bdLangEn').addEventListener('click', () => { state.bdLang = 'en'; renderBusinessDetails(); });
+  $('#bdGoKnowledge').addEventListener('click', () => switchView('knowledge'));
+  $('#bdGoChannels').addEventListener('click', () => switchView('channels'));
+  let tab = 0;
+  async function saveVoice(patch) {
+    const r = await api('/api/settings', { method: 'PATCH', body: patch });
+    if (r === null) return false;
+    Object.assign(s, patch);
+    return true;
+  }
+  function drawBd() {
+    const body = $('#bdBody');
+    if (!body) return;
+    const desc = $('#bdTabDesc'); if (desc) desc.textContent = TABS[tab].d;
+    // Tab 1 — AI কীভাবে কথা বলবে (ভাষা, সুর, সম্বোধন, প্রথম মেসেজ)
+    if (tab === 1) {
+      const lang = s.ai_lang || 'bn';
+      const address = s.ai_address || 'sir';
+      const nameAddr = String(s.ai_name_address) === '1';
+      body.innerHTML = `<div class="card">
+        <h3>AI কীভাবে কথা বলবে</h3>
+        <p class="muted small">ভাষা, সুর, সম্বোধন, প্রথম মেসেজ</p>
+        <label>উত্তরের ভাষা</label>
+        <select id="bdVoiceLang">
+          <option value="bn" ${lang === 'bn' ? 'selected' : ''}>বাংলা</option>
+          <option value="en" ${lang === 'en' ? 'selected' : ''}>ইংরেজি</option>
+          <option value="both" ${lang === 'both' ? 'selected' : ''}>দুটোই — গ্রাহক যে ভাষায় লেখে</option>
+        </select>
+        <label>কথার ধরন</label>
+        <input id="bdVoiceTone" value="${esc(s.ai_tone || 'আন্তরিক, ছোট ছোট উত্তর')}">
+        <p class="small muted">সে কেমন সুরে কথা বলবে।</p>
+        <label>গ্রাহককে কী বলে ডাকবে</label>
+        <div>
+          <label style="font-weight:400"><input type="radio" name="bdAddress" value="sir" ${address !== 'bhai' ? 'checked' : ''} style="width:auto"> স্যার / ম্যাম</label>
+          <label style="font-weight:400"><input type="radio" name="bdAddress" value="bhai" ${address === 'bhai' ? 'checked' : ''} style="width:auto"> ভাইয়া / আপু</label>
+        </div>
+        <label style="font-weight:400"><input type="checkbox" id="bdNameAddr" ${nameAddr ? 'checked' : ''} style="width:auto"> নামসহ ডাকবে</label>
+        <p class="small muted">যেমন: জি স্যার · জি ম্যাম</p>
+        <p class="small muted">ইনবক্সে, কমেন্টের উত্তরে আর কমেন্টের পরের মেসেজে — সবখানে এভাবেই ডাকবে।</p>
+        <label>প্রথম মেসেজ</label>
+        <input id="bdFirstMsg" value="${esc(s.ai_first_message || 'আসসালামু আলাইকুম! কীভাবে সাহায্য করতে পারি?')}">
+        <p class="small muted">কেউ প্রথমবার লিখলে অ্যাসিস্ট্যান্ট কী বলবে। খালি রাখলে সে নিজের মতো করে শুভেচ্ছা জানাবে।</p>
+        <div class="btn-row"><button class="btn" id="bdSaveVoice">সেভ করুন</button></div>
+        <p class="small muted">Ei setting-gulo Agent Desk-er satheo jukto — ekhane bodlale Agent Desk-eo bodle jabe.</p>
+      </div>`;
+      $('#bdSaveVoice').addEventListener('click', async () => {
+        const addrEl = document.querySelector('input[name="bdAddress"]:checked');
+        const first = $('#bdFirstMsg').value.trim();
+        const ok = await saveVoice({
+          ai_lang: $('#bdVoiceLang').value,
+          ai_tone: $('#bdVoiceTone').value.trim(),
+          ai_address: addrEl ? addrEl.value : 'sir',
+          ai_name_address: $('#bdNameAddr').checked ? '1' : '0',
+          ai_first_message: first,
+        });
+        if (ok) toast('AI-er kotha bolar dhoron save hoyeche — ekhon theke evabei uttor dibe.', 'ok');
+      });
+      return;
+    }
+    // Tab 2 — বুকিং (বুকিংয়ের নিয়ম ও মেসেজ; kono Save button nei — auto-save)
+    if (tab === 2) {
+      const conf = (k) => String(s['bk_confirm_' + k]) === '1';
+      body.innerHTML = `<div class="card">
+        <h3>বুকিং</h3>
+        <p class="muted small">বুকিংয়ের নিয়ম ও মেসেজ</p>
+        <label>কীসের বুকিং হয়</label>
+        <input id="bkWhat" value="${esc(s.bk_what || '')}" placeholder="অ্যাপয়েন্টমেন্ট, সার্ভিস, ভাড়া, সিট, রুম">
+        <label>বুকিং শুরুর আগে কোন প্রশ্ন করবে?</label>
+        <textarea id="bkBefore" placeholder="নাম, ফোন নম্বর, তারিখ, সময়, কয়জন">${esc(s.bk_before_questions || '')}</textarea>
+        <label>বুকিং নেওয়ার পরে কী করতে হবে?</label>
+        <textarea id="bkAfter" placeholder="যেমন: অগ্রিম টাকা কত লাগবে, কীভাবে পাঠাবে, কোন নম্বরে">${esc(s.bk_after || '')}</textarea>
+        <label>সব বুকিংয়ের আগে কী জিজ্ঞেস করবে?</label>
+        <textarea id="bkCommon" placeholder="jemon: naam, phone, tarikh">${esc(s.bk_common_questions || '')}</textarea>
+        <label>আপনার প্রতিটা জায়গা</label>
+        <textarea id="bkPlaces" placeholder="jemon: Dhanmondi branch, Uttara branch">${esc(s.bk_locations || '')}</textarea>
+        <label>পেমেন্ট</label>
+        <input id="bkPay" value="${esc(s.bk_payment || '')}" placeholder="বিকাশ: 01XXXXXXXXX">
+        <label>কনফার্মেশনে যা যা থাকবে</label>
+        <div>
+          ${[['address', 'ঠিকানা'], ['payment', 'পেমেন্টের নির্দেশনা'], ['location', 'লোকেশন'], ['cancel', 'বাতিলের নিয়ম']].map(([k, label]) =>
+            `<label style="font-weight:400;display:block"><input type="checkbox" class="bkConf" data-k="${k}" ${conf(k) ? 'checked' : ''} style="width:auto"> ${label}</label>`).join('')}
+        </div>
+        <p class="small muted">Added to every confirmation</p>
+        <p class="small muted" id="bkSavedNote">Auto-save chalu — likhlei save hoye jabe।</p>
+      </div>`;
+      async function bkSave(patch) {
+        const r = await api('/api/settings', { method: 'PATCH', body: patch, quiet: true });
+        if (r === null) return;
+        Object.assign(s, patch);
+        const note = $('#bkSavedNote'); if (note) note.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString());
+      }
+      ['bkWhat', 'bkBefore', 'bkAfter', 'bkCommon', 'bkPlaces', 'bkPay'].forEach(id => {
+        const el = $('#' + id); if (!el) return;
+        el.addEventListener('change', () => {
+          const map = { bkWhat: 'bk_what', bkBefore: 'bk_before_questions', bkAfter: 'bk_after', bkCommon: 'bk_common_questions', bkPlaces: 'bk_locations', bkPay: 'bk_payment' };
+          bkSave({ [map[id]]: el.value.trim() });
+        });
+      });
+      $$('.bkConf').forEach(cb => cb.addEventListener('change', () => {
+        bkSave({ ['bk_confirm_' + cb.dataset.k]: cb.checked ? '1' : '0' });
+      }));
+      return;
+    }
+    // Tab 3 — আপনার সাথে যোগাযোগ
+    if (tab === 3) {
+      body.innerHTML = `<div class="card">
+        <h3>আমরা আপনার সাথে যেভাবে যোগাযোগ করব</h3>
+        <p class="muted small">আমরা যে নাম ও নম্বরে যোগাযোগ করি</p>
+        <label>আপনার নাম</label>
+        <input id="bdContactName" value="${esc(s.contact_name || (state.user && state.user.name) || '')}">
+        <label>আপনার মোবাইল নম্বর</label>
+        <input id="bdContactMobile" value="${esc(s.contact_mobile || s.shop_phone || '')}" placeholder="01XXXXXXXXX">
+        <div class="btn-row"><button class="btn" id="bdSaveContact">সেভ করুন</button></div>
+      </div>`;
+      $('#bdSaveContact').addEventListener('click', async () => {
+        const r = await api('/api/settings', { method: 'PATCH', body: {
+          contact_name: $('#bdContactName').value.trim(),
+          contact_mobile: $('#bdContactMobile').value.trim(),
+        } });
+        if (r === null) return;
+        toast('Jogajog-er tottho save hoyeche.', 'ok');
+      });
+      return;
+    }
+    // Tab 4 — সাপোর্ট অ্যাক্সেস
+    if (tab === 4) {
+      const acc = s.support_access || 'off';
+      const until = s.support_access_until || '';
+      const on = acc !== 'off';
+      const untilTxt = until ? ' — ' + fmtDate(until) + ' porjonto' : '';
+      body.innerHTML = `<div class="card">
+        <h3>সাপোর্ট অ্যাক্সেস</h3>
+        <p class="muted small">Support team apnar chat, lead, order, booking, call ar report dekhte parbe ki na — apnar pochondo।</p>
+        <p><strong>${on ? '🟢 চালু' + untilTxt : '🔴 বন্ধ — আমরা আপনার গ্রাহকের ডাটা দেখতে পারি না।'}</strong></p>
+        <div class="btn-row">
+          <button class="btn" data-acc="24h">২৪ ঘণ্টার জন্য দিন</button>
+          <button class="btn btn-outline" data-acc="7d">৭ দিন</button>
+          <button class="btn btn-outline" data-acc="until-off">যতদিন আমি বন্ধ না করি</button>
+          ${on ? '<button class="btn btn-outline" data-acc="off">বন্ধ করুন</button>' : ''}
+        </div>
+      </div>
+      <div class="card"><h3>আমাদের দিক থেকে কে কখন কী দেখেছে বা চেঞ্জ করেছে</h3>
+        <div id="bdAccessLog"><p class="muted">Load hocche…</p></div></div>`;
+      $$('[data-acc]').forEach(b => b.addEventListener('click', async () => {
+        const v = b.dataset.acc;
+        const patch = { support_access: v };
+        if (v === '24h') patch.support_access_until = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+        else if (v === '7d') patch.support_access_until = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+        else patch.support_access_until = '';
+        const r = await api('/api/settings', { method: 'PATCH', body: patch });
+        if (r === null) return;
+        toast(v === 'off' ? 'Support access bondho kora hoyeche.' : 'Support access deoa hoyeche.', 'ok');
+        renderBusinessDetails();
+      }));
+      (async () => {
+        const act = await api('/api/activity?actor=Support', { quiet: true });
+        const rows = asList(act).filter(a => (a.actor || '') === 'Support');
+        const box = $('#bdAccessLog'); if (!box) return;
+        box.innerHTML = rows.length
+          ? '<ul>' + rows.map(a => `<li>${esc(a.action || '')} — ${esc(a.detail || '')} <span class="small muted">${fmtDate(a.created_at)}</span></li>`).join('') + '</ul>'
+          : '<p class="muted">এখনো কিছু নেই।</p>';
+      })();
+      return;
+    }
+    // Tab 5 — ব্যবসা বন্ধ করুন (real app-e ei panel khali)
+    if (tab === 5) {
+      body.innerHTML = `<div class="card">
+        <h3>ব্যবসা বন্ধ করুন</h3>
+        <p class="muted">এই বিভাগটি এখনো খালি।</p>
+        <p class="muted small">ব্যবসা বন্ধ করতে চাইলে Help page-e "নতুন প্রশ্ন" diye team-ke janaben — kono data muche jabe na।</p>
+      </div>`;
+      return;
+    }
+    // Tab 0 — ব্যবসা (main)
+    body.innerHTML = `<div class="card">
+      <div class="form-grid">
+        <div><label>ব্যবসার নাম</label><input id="bdName" value="${esc(s.shop_name || '')}"></div>
+        <div><label>ফোন নম্বর</label><input id="bdPhone" value="${esc(s.shop_phone || '')}" placeholder="01XXXXXXXXX"></div>
+        <div class="full"><label>আপনি কী করেন?</label>
+          <label style="font-weight:400"><input type="radio" name="bdType" value="product" ${btype === 'product' ? 'checked' : ''} style="width:auto"> প্রোডাক্ট বিক্রি করি</label>
+          <label style="font-weight:400"><input type="radio" name="bdType" value="service" ${btype === 'service' ? 'checked' : ''} style="width:auto"> সেবা দিই</label>
+          <label style="font-weight:400"><input type="radio" name="bdType" value="both" ${btype === 'both' ? 'checked' : ''} style="width:auto"> দুটোই</label></div>
+        <div class="full"><label>কী সেবা দেন? / কী বিক্রি করেন?</label>
+          <textarea id="bdServices" placeholder="বিদেশে পড়াশোনার পরামর্শ">${esc(s.business_services || '')}</textarea></div>
+        <div><label>খোলা থাকার সময়</label><input id="bdHours" value="${esc(s.open_hours || 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা')}"></div>
+        <div><label>ঠিকানা</label><input id="bdAddress" value="${esc(s.business_address || '')}" placeholder="বাড়ি ১২, রোড ৪, ধানমন্ডি, ঢাকা"></div>
+        <div class="full"><label>আপনার সেবা ও ফি</label>
+          <textarea id="bdFees" placeholder="jemon: Consultation ৳500, Package ৳2,000">${esc(s.business_fees || '')}</textarea></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" id="bdMic">🎤 Speak to type</button>
+        <button class="btn" id="bdSave">সেভ করুন</button>
+      </div>
+      <p class="small muted" style="margin-top:10px">Save korlei AI ekhon theke ei tottho diye uttor dibe.</p>
+    </div>`;
+    $('#bdMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
+    $('#bdSave').addEventListener('click', async () => {
+      const typeEl = document.querySelector('input[name="bdType"]:checked');
+      const r = await api('/api/settings', { method: 'PATCH', body: {
+        shop_name: $('#bdName').value.trim(), shop_phone: $('#bdPhone').value.trim(),
+        business_type: typeEl ? typeEl.value : 'service',
+        business_services: $('#bdServices').value.trim(), open_hours: $('#bdHours').value.trim(),
+        business_address: $('#bdAddress').value.trim(), business_fees: $('#bdFees').value.trim(),
+      } });
+      if (r === null) return;
+      toast('Business details save hoyeche — AI ekhon theke ei tottho diye uttor dibe.', 'ok');
+    });
+  }
+  drawBd();
+  $$('#bdTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = Number(c.dataset.t);
+    $$('#bdTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawBd();
+  }));
+}
+
+
+/* ================= BILLING (৳0 / Free — Siam-er model) ================= */
+async function renderBilling() {
+  const view = $('#view');
+  view.innerHTML = `
+    ${pageHead('BILLING', 'Billing', 'Your AI credit — Your credit is what the AI spends. When it runs out, it pauses.')}
+    <div class="pill-tabs" id="blTabs">
+      <button class="filter-chip active" data-t="overview">Overview</button>
+      <button class="filter-chip" data-t="add">Add credit</button>
+      <button class="filter-chip" data-t="history">History</button>
+    </div>
+    <div id="blBody"></div>`;
+  let tab = 'overview';
+  const bData = await api('/api/billing', { quiet: true });
+  const aiReplies = bData ? Number(bData.aiReplies || 0) : 0;
+  // AI request-gulo (agent + human message) — History tab-er statement/table-er jonno
+  async function loadAgentRequests() {
+    const convs = await api('/api/conversations', { quiet: true });
+    const agent = [], human = [];
+    const custIds = new Set();
+    for (const cv of asList(convs)) {
+      const d = await api('/api/conversations/' + cv.id, { quiet: true });
+      const msgs = asList(d && d.messages);
+      const cust = (d && d.customer) || {};
+      for (const m of msgs) {
+        const row = { who: convName(cv), phone: cust.phone || '', text: m.text, at: m.created_at, convId: cv.id };
+        if (m.sender === 'agent') { agent.push(row); custIds.add(cv.id); }
+        if (m.sender === 'human') human.push(row);
+      }
+    }
+    agent.sort((a, b) => new Date(String(b.at).replace(' ', 'T')) - new Date(String(a.at).replace(' ', 'T')));
+    return { agent, human, customers: custIds.size };
+  }
+  async function drawBl() {
+    const box = $('#blBody');
+    if (!box) return;
+    if (tab === 'add') {
+      box.innerHTML = `<div class="card"><h3>➕ Add credit</h3>
+        <div class="banner banner-green">✅ <strong>Ei build-e billing free — kono top-up lage na.</strong><br>
+        AI holo free local rule-based engine — kono paid API khoroch nei. Save Reply-te reply ekdom free. User-ra apnake (Siam) pay korbe; system-er khoroch sudhu domain + hosting.</div>
+        <dl class="kv">
+          <dt>AI credit balance</dt><dd><strong>৳0 — Free</strong></dd>
+          <dt>Proti AI reply-r khoroch</dt><dd>৳0</dd>
+          <dt>Masik fee</dt><dd>৳0 — kono masik fee nei</dd>
+          <dt>AI reply (mot)</dt><dd>${aiReplies} ta — sob free</dd>
+        </dl>
+        <p class="small muted">AI credit kokhono expire hoy na — karon ekhane kono credit-er hisab-i nei, sob free.</p></div>`;
+      return;
+    }
+    if (tab === 'history') {
+      box.innerHTML = `<div class="card"><h3>🕘 History</h3><p class="muted">Load hocche…</p></div>`;
+      const req = await loadAgentRequests();
+      const now = new Date();
+      const months = [];
+      for (let i = 0; i < 3; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        months.push({ v: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) });
+      }
+      let period = months[0].v;
+      function drawHistory() {
+        const [y, mo] = period.split('-').map(Number);
+        const inPeriod = req.agent.filter(r => { const d = parseTs(r.at); return d && d.getFullYear() === y && d.getMonth() + 1 === mo; });
+        const humanIn = req.human.filter(r => { const d = parseTs(r.at); return d && d.getFullYear() === y && d.getMonth() + 1 === mo; });
+        const label = (months.find(m => m.v === period) || months[0]).label;
+        const daysIn = new Date(y, mo, 0).getDate();
+        const perDay = Array.from({ length: daysIn }, (_, i) => inPeriod.filter(r => { const d = parseTs(r.at); return d && d.getDate() === i + 1; }).length);
+        const maxDay = Math.max(0, ...perDay);
+        const busiest = maxDay ? perDay.indexOf(maxDay) + 1 : null;
+        const custCount = new Set(inPeriod.map(r => r.convId)).size;
+        const stmtLines = inPeriod.length ? 1 : 0;
+        const custShort = (r) => {
+          const digits = String(r.phone || '').replace(/\D/g, '');
+          return digits.length >= 6 ? digits.slice(-6) : (r.who || '—');
+        };
+        box.innerHTML = `
+        <div class="card" style="border-left:4px solid var(--accent-dark)">
+          <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
+            <div><h3 style="margin:0">💰 AI credit — ৳0</h3>
+            <p class="muted small" style="margin:4px 0 0">Free plan · <span class="badge badge-green">Healthy</span> · Free local AI — prottek reply-r khoroch ৳0, kono credit lage na।</p></div>
+            <span class="btn-row" style="margin:0"><button class="btn btn-sm" id="blHistAdd">Add credit</button>
+            <button class="btn btn-outline btn-sm" id="blHistHow">How credit works</button></span>
+          </div>
+          <p class="small muted">Warn me at ৳10 · Updated just now · <a href="#" id="blHistWarn">Change</a></p>
+        </div>
+        <div class="card">
+          <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
+            <h3 style="margin:0">📊 What AI has been doing — ${esc(label)}</h3>
+            <select id="blHistPeriod" style="width:auto">${months.map(m => `<option value="${m.v}" ${m.v === period ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
+          </div>
+          <p class="muted small">SPENT — ৳0 · ${esc(label)}</p>
+          <div class="bar-chart">${perDay.map((n, i) => `<div class="bar-col"><span class="bar-val">${n || ''}</span><div class="bar" style="height:${maxDay ? Math.max(4, Math.round(n / maxDay * 120)) : 4}px"></div><span class="bar-label">${i + 1}</span></div>`).join('')}</div>
+          <p class="small muted">${busiest ? 'Busiest day: ' + y + '-' + String(mo).padStart(2, '0') + '-' + String(busiest).padStart(2, '0') + ' · ' + maxDay + ' replies' : 'Busiest day: — (ekhono kono khoroch nei)'}</p>
+          <p class="small"><strong>WHERE IT WENT:</strong> Customer reply — ৳0 ${inPeriod.length ? '· 100%' : ''}</p>
+          ${inPeriod.length ? '' : '<p class="muted small">No AI spending yet — every reply is free.</p>'}
+        </div>
+        <div class="card">
+          <h3>🧾 Your statement — ${stmtLines} line${stmtLines === 1 ? '' : 's'}</h3>
+          ${inPeriod.length ? `<details open>
+            <summary><strong>AI usage · ${inPeriod.length} answers to ${custCount} customer${custCount === 1 ? '' : 's'} · ${esc(label)}</strong> — ৳0</summary>
+            <dl class="kv" style="margin-top:10px">
+              <dt>Customers wrote</dt><dd>${custCount}</dd>
+              <dt>AI answered</dt><dd>${inPeriod.length}</dd>
+              <dt>Team answered</dt><dd>${humanIn.length}</dd>
+              <dt>About messages per customer</dt><dd>${custCount ? (inPeriod.length / custCount).toFixed(1) : '—'}</dd>
+              <dt>Spent</dt><dd>৳0 · ৳0 per customer AI answered</dd>
+            </dl>
+            <p class="small muted">Chats — ৳0 — answering messages, looking up products and your knowledge.</p>
+          </details>` : '<p class="muted">No statement lines yet — no AI usage this month.</p>'}
+        </div>
+        <div class="card">
+          <h3>📋 Every request, newest first — Showing ${Math.min(inPeriod.length, 10)}</h3>
+          ${inPeriod.length ? `<div class="table-wrap"><table><thead><tr><th>WHEN</th><th>WHAT IT WAS FOR</th><th>CUSTOMER</th><th>COST</th></tr></thead><tbody>
+            ${inPeriod.slice(0, 10).map(r => `<tr><td class="small">${fmtDate(r.at)}</td><td>Customer reply</td><td>${esc(custShort(r))}</td><td class="money">৳0</td></tr>`).join('')}
+          </tbody></table></div>
+          <p class="small muted">Prottek AI request-er khoroch ৳0 — free local AI.</p>` : '<p class="muted">Ekhono kono AI request nei.</p>'}
+        </div>`;
+        $('#blHistPeriod').addEventListener('change', (e) => { period = e.target.value; drawHistory(); });
+        $('#blHistAdd').addEventListener('click', () => {
+          tab = 'add';
+          $$('#blTabs .filter-chip').forEach(x => x.classList.toggle('active', x.dataset.t === 'add'));
+          drawBl();
+        });
+        $('#blHistHow').addEventListener('click', () => {
+          openModal('💡 How credit works', '<p class="muted">Ei build-e billing free — kono credit, top-up ba masik fee nei। AI holo free local rule-based engine; Save Reply-te reply ekdom free। User-ra apnake (Siam) pay korbe; system-er khoroch sudhu domain + hosting।</p><div class="btn-row"><button class="btn" id="blHowOk">ঠিক আছে</button></div>');
+          $('#blHowOk').addEventListener('click', closeModal);
+        });
+        $('#blHistWarn').addEventListener('click', (e) => {
+          e.preventDefault();
+          openModal('🔔 Low balance warning', '<p class="muted small">Balance kom hole age theke janano hobe — AI theme jaoar agei janben। Free plan-e balance kokhono sesh hoy na।</p><div class="btn-row"><button class="btn" id="blWarnOk2">ঠিক আছে</button></div>');
+          $('#blWarnOk2').addEventListener('click', closeModal);
+        });
+      }
+      drawHistory();
+      return;
+    }
+    box.innerHTML = `
+    <div class="card" style="border-left:4px solid var(--accent-dark)">
+      <h3>💰 Your AI credit</h3>
+      <p class="muted small">Your credit is what the AI spends. When it runs out, it pauses.</p>
+      <p><strong>No credit yet</strong></p>
+      <div class="stat-num" style="font-size:26px;font-weight:800">BALANCE ৳0</div>
+      <div class="btn-row"><button class="btn btn-sm" id="blAddCredit">Add credit</button>
+      <span class="small muted">Free plan — kono khoroch nei, kono top-up lage na.</span></div>
+    </div>
+    <div class="card"><h3>🔔 Low balance warning</h3>
+      <p class="muted small">Balance sesh howar age janano hobe — jate AI hothat theme na jay.</p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="blWarnChange">Change</button></div></div>
+    <div class="card"><h3>💸 Where your money went</h3>
+      <div class="pill-tabs" id="blPeriod">
+        ${['Today', 'Yesterday', '7 days', '30 days', 'This month', 'Last month', 'Pick dates'].map((p, i) => `<button class="filter-chip ${i === 4 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
+      </div>
+      <div id="blSpend"><p class="muted">Adding up your spending…</p></div>
+      <p class="small"><a href="#" id="blSeeAll">See every AI request — what, when, for which customer, and its price →</a></p>
+      <div id="blRequests"></div>
+    </div>
+    <div class="card"><h3>🛠️ Setup service</h3>
+      <p class="muted">Ask for the setup service — Would you rather have it done for you? Our team will set up your business, page and AI exactly as you want it — and test it.</p>
+      <div class="btn-row"><button class="btn btn-sm" id="blSetupSvc">Ask for the setup service</button>
+      <button class="btn btn-outline btn-sm" id="blSetupVideo">Video guide</button></div></div>`;
+    $('#blAddCredit').addEventListener('click', () => {
+      tab = 'add';
+      $$('#blTabs .filter-chip').forEach(x => x.classList.toggle('active', x.dataset.t === 'add'));
+      drawBl();
+    });
+    $('#blWarnChange').addEventListener('click', () => {
+      openModal('🔔 Low balance warning', `
+        <p class="muted small">Balance kom hole age theke janano hobe — AI theme jaoar agei janben.</p>
+        <form id="blWarnForm">
+          <div class="toggle-row"><span>Low balance warning chalu rakhun</span>
+          <span class="toggle"><input type="checkbox" id="blWarnOn" checked><span class="slider"></span></span></div>
+          <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
+        </form>`);
+      $('#blWarnForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await api('/api/settings', { method: 'PATCH', body: { low_balance_warn: $('#blWarnOn').checked ? '1' : '0' }, quiet: true });
+        closeModal(); toast('Low balance warning save hoyeche.', 'ok');
+      });
+    });
+    function drawSpend(period) {
+      const el = $('#blSpend');
+      if (!el) return;
+      el.innerHTML = '<p class="muted">Adding up your spending…</p>';
+      setTimeout(() => {
+        const el2 = $('#blSpend');
+        if (!el2) return;
+        el2.innerHTML = `<dl class="kv"><dt>Period</dt><dd>${esc(period)}</dd>
+          <dt>AI reply</dt><dd>${aiReplies} ta</dd>
+          <dt>Mot khoroch</dt><dd><strong>৳0 — Free</strong></dd></dl>`;
+      }, 400);
+    }
+    drawSpend('This month');
+    $$('#blPeriod .filter-chip').forEach(c => c.addEventListener('click', () => {
+      $$('#blPeriod .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+      if (c.dataset.p === 'Pick dates') { toast('Pick dates: demo-te date picker nei — This month-er hisab dekhano hocche.'); return; }
+      drawSpend(c.dataset.p);
+    }));
+    $('#blSeeAll').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const convs = await api('/api/conversations', { quiet: true });
+      const rows = [];
+      for (const cv of asList(convs).slice(0, 5)) {
+        const d = await api('/api/conversations/' + cv.id, { quiet: true });
+        asList(d && d.messages).filter(m => m.sender === 'agent').slice(0, 3).forEach(m => rows.push({ who: convName(cv), text: m.text, at: m.created_at }));
+      }
+      $('#blRequests').innerHTML = rows.length ? `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Customer</th><th>AI request</th><th>When</th><th>Price</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${esc(r.who)}</td><td>${esc((r.text || '').slice(0, 80))}</td><td class="small">${fmtDate(r.at)}</td><td class="money">৳0</td></tr>`).join('')}</tbody></table></div>
+        <p class="small muted">Prottek AI request-er khoroch ৳0 — free local AI.</p>` : '<p class="muted small">Ekhono kono AI request nei.</p>';
+    });
+    $('#blSetupSvc').addEventListener('click', () => {
+      openModal('🛠️ Setup service', '<p class="muted">Amader team apnar business, page ar AI — sob setup kore dibe, ar test kore dibe. Help page-e "নতুন প্রশ্ন" diye janale team jogajog korbe.</p><div class="btn-row"><button class="btn" id="blSvcOk">ঠিক আছে</button></div>');
+      $('#blSvcOk').addEventListener('click', closeModal);
+    });
+    $('#blSetupVideo').addEventListener('click', () => switchView('videoguide'));
+  }
+  drawBl();
+  $$('#blTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
+    tab = c.dataset.t;
+    $$('#blTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+    drawBl();
+  }));
+}
+
+/* ================= VIDEO GUIDE (69 videos — titles + durations, NO URLs) ================= */
+const VIDEO_GUIDE = [
+  { group: 'SETUP', videos: [
+    ['Sign up — account khulun', '1 min'], ['Facebook page connect korun', '1 min'], ['Business-er tottho din', '1 min'],
+    ['Prothom product jog korun', '1 min'], ['AI-ke shekhan', '1 min'], ['Live korun — ek click-e', '1 min'] ] },
+  { group: 'DELIVERY', videos: [ ['Courier setup — parcel booking', '1 min'] ] },
+  { group: 'OVERVIEW', videos: [
+    ['Agent ki ki pare, ki pare na', '9 min'], ['Your control room — dashboard tour', '1 min'] ] },
+  { group: 'INBOX', videos: [
+    ['Inbox — sob chat ek jaygay', '1 min'], ['Chat khulun — customer history', '1 min'], ['Reply box — Save Reply use', '1 min'],
+    ['Agent reply — seen, typing, reply', '1 min'], ['Dot takeover — "." likhe AI chup', '1 min'], ['Chat reminder', '1 min'],
+    ['AI off — ekjon customer-er jonno', '1 min'] ] },
+  { group: 'PRODUCTS', videos: [
+    ['Product jog korun', '1 min'], ['Catalogue search', '1 min'], ['Chobi diye product khujun', '1 min'],
+    ['Product card — "Eti nite chai"', '1 min'], ['Product page — Details + Buy Now', '1 min'], ['Size ar stock', '1 min'],
+    ['Daam bodlan', '1 min'], ['Excel theke product jog', '1 min'], ['Facebook post theke product', '1 min'] ] },
+  { group: 'ORDERS', videos: [
+    ['Order book — 7 ta status', '1 min'], ['Notun order toiri', '1 min'], ['Order detail + bill', '1 min'],
+    ['Order edit — Pending-e', '1 min'], ['One-click courier dispatch', '1 min'], ['Parcel tracking', '1 min'],
+    ['Review request — rating + review link', '1 min'] ] },
+  { group: 'COMMENTS', videos: [
+    ['Comment-e naam dhore uttor', '1 min'], ['Hide ar block', '1 min'] ] },
+  { group: 'SAVED REPLIES', videos: [
+    ['Saved replies — puro walkthrough', '19 min'], ['Build automatic replies', '1 min'] ] },
+  { group: 'AGENT DESK', videos: [
+    ['Agent Desk — business-er tottho', '1 min'], ['Nirdeshona likhun', '1 min'], ['Test chat — porikkha kore dekhun', '1 min'] ] },
+  { group: 'KNOWLEDGE', videos: [ ['Knowledge — fee, rule, delivery', '1 min'] ] },
+  { group: 'NOTIFICATIONS', videos: [ ['Notifications — sob ek jaygay', '1 min'] ] },
+  { group: 'LEADS', videos: [ ['Leads — agrohi customer dhore rakhun', '4 min'] ] },
+  { group: 'CALL DESK', videos: [
+    ['Call Desk — ke likheche, ke keneni', '23 min'], ['Call list — saradiner kaj', '20 min'] ] },
+  { group: 'PAGES', videos: [
+    ['Channels — page connect', '1 min'], ['Messenger settings', '1 min'], ['Instagram — page-er sathe', '1 min'],
+    ['WhatsApp — alada kore chalu', '1 min'], ['Website chat', '1 min'], ['Reply wait — 15 second', '1 min'] ] },
+  { group: 'BILLING', videos: [
+    ['Billing — khoroch kothay gelo', '1 min'], ['Add credit — top-up', '1 min'] ] },
+  { group: 'TEAM', videos: [
+    ['Teammate invite korun', '1 min'], ['Groups — ke ki korte parbe', '1 min'] ] },
+  { group: 'ACTIVITY', videos: [ ['Activity — ke ki korlo', '1 min'] ] },
+  { group: 'ANALYTICS', videos: [
+    ['Analytics — Results', '1 min'], ['Daily conversations — bar chart', '1 min'] ] },
+  { group: 'FOLLOWUPS', videos: [ ['Follow-up engine — ekbar, bhodro vabe', '1 min'] ] },
+  { group: 'BROADCASTS', videos: [ ['Broadcast — offer sobaike ekshathe', '1 min'] ] },
+  { group: 'POSTS', videos: [ ['Posts — comment ar carousel', '3 min'] ] },
+  { group: 'WEBSITE CHAT', videos: [ ['Website chat setup', '1 min'] ] },
+  { group: 'FEEDBACK', videos: [ ['Motamot din — feature chan?', '1 min'] ] },
+  { group: 'THIS DEVICE', videos: [ ['This device — notification ar sound', '1 min'] ] },
+  { group: 'BOOKINGS', videos: [ ['Bookings — appointment + reminder', '1 min'] ] },
+  { group: 'GROUPS', videos: [ ['Groups — team-er permission', '1 min'] ] },
+  { group: 'ME', videos: [
+    ['My numbers — ajker hisab', '1 min'], ['My numbers — masher hisab', '1 min'] ] },
+  { group: 'HELP', videos: [ ['Help — proshno korun', '1 min'] ] },
+  { group: 'ANNOUNCEMENTS', videos: [ ['Announcements — ekbar-e sobaike janaben', '1 min'] ] },
+];
+function renderVideoGuide() {
+  const view = $('#view');
+  const total = VIDEO_GUIDE.reduce((a, g) => a + g.videos.length, 0);
+  let watched = [];
+  try { watched = JSON.parse(localStorage.getItem('ib_watched_videos') || '[]'); } catch (e) { watched = []; }
+  view.innerHTML = `
+    <p class="eyebrow">LEARN EACH SCREEN</p>
+    <div class="page-head"><h1>Video Guide</h1>
+    <p>প্রতিটি স্ক্রিনের ছোট ভিডিও, সব এক জায়গায়। যেটা দরকার সেটায় চাপুন — ভিডিও কোণে চলবে, আপনি কাজ চালিয়ে যেতে পারবেন।</p></div>
+    <div class="toolbar">
+      <input type="text" id="vgSearch" class="search-box" placeholder="🔍 ভিডিও খুঁজুন — যেমন অর্ডার, ইনবক্স">
+      <span class="small muted" id="vgCount">${watched.length} / ${total} দেখা হয়েছে</span>
+    </div>
+    <div id="vgGroups"></div>`;
+  function drawVg() {
+    const q = ($('#vgSearch').value || '').trim().toLowerCase();
+    const box = $('#vgGroups');
+    box.innerHTML = VIDEO_GUIDE.map(g => {
+      const list = g.videos.map(([t, d], i) => ({ id: g.group + '-' + i, t, d }))
+        .filter(v => !q || v.t.toLowerCase().includes(q) || g.group.toLowerCase().includes(q));
+      if (!list.length) return '';
+      return `<div class="card"><h3>${esc(g.group)} <span class="muted small">(${list.length})</span></h3>
+        ${list.map(v => `<div class="list-row"><span style="font-size:20px">${watched.includes(v.id) ? '✅' : '▶️'}</span>
+          <div class="list-row-main"><strong>${esc(v.t)}</strong><p class="small muted">${esc(v.d)}${watched.includes(v.id) ? ' • দেখা হয়েছে' : ''}</p></div>
+          <button class="btn btn-outline btn-sm" data-vg="${esc(v.id)}" data-title="${esc(v.t)}" data-dur="${esc(v.d)}">দেখুন</button>
+        </div>`).join('')}</div>`;
+    }).join('') || emptyState('🎥', 'Kono video pelam na', 'Onno vabe khujun — jemon "order" ba "inbox".');
+    $$('[data-vg]', box).forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.vg;
+      if (!watched.includes(id)) {
+        watched.push(id);
+        localStorage.setItem('ib_watched_videos', JSON.stringify(watched));
+        $('#vgCount').textContent = watched.length + ' / ' + total + ' দেখা হয়েছে';
+        drawVg();
+      }
+      openModal('🎥 ' + b.dataset.title, `
+        <div class="video-placeholder"><span>▶️</span>${esc(b.dataset.title)} · ${esc(b.dataset.dur)}<br>
+        <span class="small" style="font-size:13px">Demo-te video file nei — ekhane video-ta cholbe jokhon asol video jog kora hobe.</span></div>
+        <p class="small muted" style="margin-top:10px">Video-ta dekha hoyeche hisebe mark kora hoyeche.</p>`);
+    }));
+  }
+  drawVg();
+  $('#vgSearch').addEventListener('input', drawVg);
+}
+
+/* ================= FEEDBACK ================= */
+async function renderFeedback() {
+  const view = $('#view');
+  const brandName = (state.brand && state.brand.brandName) || 'InboxBondhu';
+  const sent = asList(await api('/api/feedback', { quiet: true }));
+  view.innerHTML = `
+    ${pageHead('FEEDBACK', 'মতামত', 'আপনার মতামতই ' + brandName + '-কে এগিয়ে নেয়…')}
+    <div class="card">
+      <h3>✍️ Motamot din</h3>
+      <div class="pill-tabs" id="fbTypes">
+        <button class="filter-chip active" data-t="feature">নতুন ফিচার</button>
+        <button class="filter-chip" data-t="hard">ব্যবহার করা কঠিন</button>
+        <button class="filter-chip" data-t="bug">কিছু কাজ করছে না</button>
+      </div>
+      <label>Apnar motamot</label>
+      <textarea id="fbText" placeholder="এখানে লিখুন, অথবা মাইকে চেপে বলুন…"></textarea>
+      <div class="btn-row">
+        <button class="btn btn-outline btn-sm" id="fbMic">🎤 Speak to type</button>
+        <button class="btn btn-outline btn-sm" id="fbShot">📷 স্ক্রিনশট যোগ করুন <span class="small muted">(max 4 images)</span></button>
+        <button class="btn btn-outline btn-sm" id="fbVoice">🎤 ভয়েস মেসেজ</button>
+        <button class="btn btn-sm" id="fbSend" disabled>পাঠান</button>
+      </div>
+      <input type="file" id="fbFile" accept="image/*" multiple hidden>
+      <p class="small muted" id="fbShotNames"></p>
+    </div>
+    <div class="card"><h3>📨 আপনার ব্যবসার পাঠানো মতামত</h3>
+      ${sent.length ? sent.map(f => `<div class="list-row"><div class="list-row-main"><strong>${esc(f.type || '')}</strong>
+        <p>${esc(f.text || '')}</p><p class="small muted">${fmtDate(f.created_at)}</p></div></div>`).join('') : '<p class="muted small">এখনও কিছু পাঠানো হয়নি।</p>'}
+    </div>`;
+  let ftype = 'feature';
+  let shots = [];
+  $$('#fbTypes .filter-chip').forEach(c => c.addEventListener('click', () => {
+    ftype = c.dataset.t;
+    $$('#fbTypes .filter-chip').forEach(x => x.classList.toggle('active', x === c));
+  }));
+  const fbText = $('#fbText');
+  const fbSend = $('#fbSend');
+  fbText.addEventListener('input', () => { fbSend.disabled = !fbText.value.trim(); });
+  $('#fbMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
+  $('#fbVoice').addEventListener('click', () => toast('ভয়েস মেসেজ: ৩ মিনিট পর্যন্ত রেকর্ড করা যায় — demo-te record kora jay na, likhe pathan.'));
+  $('#fbShot').addEventListener('click', () => $('#fbFile').click());
+  $('#fbFile').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 4);
+    shots = files.map(f => f.name);
+    $('#fbShotNames').textContent = shots.length ? shots.length + ' ta screenshot jog hoyeche: ' + shots.join(', ') : '';
+  });
+  fbSend.addEventListener('click', async () => {
+    const text = fbText.value.trim();
+    if (!text) return;
+    const r = await api('/api/feedback', { method: 'POST', body: { type: ftype, text, screenshots: shots.join(', ') } });
+    if (r === null) return;
+    toast('Motamot pathano hoyeche — dhonnobad!', 'ok');
+    renderFeedback();
+  });
+}
+
+/* ================= THIS DEVICE ================= */
+async function renderDevice() {
+  const view = $('#view');
+  const sData = await api('/api/settings', { quiet: true });
+  const s = (sData && typeof sData === 'object' && !Array.isArray(sData)) ? (sData.settings || sData) : {};
+  const notify = String(s.device_notify) === '1';
+  const sound = String(s.device_sound) === '1';
+  const twoStep = String(s.device_two_step) === '1';
+  view.innerHTML = `
+    <p class="eyebrow">THIS DEVICE</p>
+    <div class="page-head"><h1>This device</h1>
+    <p>What this phone or computer does when a customer needs you. Change anything here, whatever you answered before — nothing on this page ever pops up by itself.</p></div>
+    <div class="card"><h3>🔔 Notifications — ${notify ? 'ON' : 'OFF'}</h3>
+      <p class="muted">${notify ? 'Ei device-e notification asbe — notun chat ele janano hobe.' : 'This device gets no notifications…'}</p>
+      <div class="btn-row"><button class="btn btn-sm" id="dvNotifyBtn">${notify ? 'Turn off' : 'Turn on'}</button></div></div>
+    <div class="card"><h3>🔊 Sound on the Inbox — ${sound ? 'ON' : 'OFF'}</h3>
+      <p class="muted">A short ping (and a buzz on a phone) when a new chat starts waiting, while the Inbox is open on this device.</p>
+      <div class="btn-row"><button class="btn btn-sm" id="dvSoundBtn">${sound ? 'Turn the sound off' : 'Turn the sound on'}</button></div></div>
+    <div class="card"><h3>📱 The app <span class="badge badge-grey">IN THE BROWSER</span></h3>
+      <p class="muted">Open your browser's menu and choose Install app (or Add to Home screen).</p></div>
+    <p class="small muted" style="margin-bottom:16px">These settings are remembered on this device only — your other phone or computer keeps its own.</p>
+    <div class="card"><h3>🔐 Two-step sign-in — ${twoStep ? 'ON' : 'OFF'}</h3>
+      <p class="muted">Password-er por authenticator app theke 6-digit code dite hobe.</p>
+      <div class="btn-row"><button class="btn btn-sm" id="dvTwoStepBtn">${twoStep ? 'Two-step off korun' : 'Set up two-step sign-in'}</button></div></div>
+    <div class="card" style="border-left:4px solid var(--red)"><h3>🚪 Sign out of every device</h3>
+      <p class="muted">Sob phone/computer theke ekbare logout hobe.</p>
+      <div class="btn-row"><button class="btn btn-danger btn-sm" id="dvSignOutAll">Sign out everywhere</button></div></div>`;
+  $('#dvNotifyBtn').addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { device_notify: notify ? '0' : '1' } });
+    if (r === null) return;
+    toast(notify ? 'Notification off hoyeche.' : 'Notification chalu hoyeche.', 'ok'); renderDevice();
+  });
+  $('#dvSoundBtn').addEventListener('click', async () => {
+    const r = await api('/api/settings', { method: 'PATCH', body: { device_sound: sound ? '0' : '1' } });
+    if (r === null) return;
+    toast(sound ? 'Sound off hoyeche.' : 'Sound chalu hoyeche.', 'ok'); renderDevice();
+  });
+  $('#dvTwoStepBtn').addEventListener('click', async () => {
+    if (twoStep) {
+      const r = await api('/api/settings', { method: 'PATCH', body: { device_two_step: '0' } });
+      if (r === null) return;
+      toast('Two-step sign-in off hoyeche.', 'ok'); renderDevice();
+      return;
+    }
+    openModal('🔐 Set up two-step sign-in', `
+      <p class="muted">Authenticator app (Google Authenticator / Authy) khule QR-ta scan korun, tarpor 6-digit code bosan.</p>
+      <div class="video-placeholder" style="padding:24px"><span>🔳</span>QR code ekhane asbe<br><span class="small" style="font-size:13px">Demo-te asol QR nei — setup-ta demo hisebe chalu kora jabe.</span></div>
+      <div class="btn-row"><button class="btn" id="dvTwoOn">Demo hisebe chalu korun</button>
+      <button class="btn btn-outline" id="dvTwoCancel">Cancel</button></div>`);
+    $('#dvTwoCancel').addEventListener('click', closeModal);
+    $('#dvTwoOn').addEventListener('click', async () => {
+      const r = await api('/api/settings', { method: 'PATCH', body: { device_two_step: '1' } });
+      if (r === null) return;
+      closeModal(); toast('Two-step sign-in chalu hoyeche (demo).', 'ok'); renderDevice();
+    });
+  });
+  $('#dvSignOutAll').addEventListener('click', () => {
+    if (!confirm('Sob device theke logout korben?')) return;
+    state.token = '';
+    localStorage.removeItem('ib_token');
+    state.user = null;
+    showLogin();
+    toast('Sob device theke logout hoyeche.');
+  });
+}
+
+/* ================= DELIVERY ================= */
+async function renderDelivery() {
+  const view = $('#view');
+  await loadProducts();
+  await loadOrders();
+  const inTransit = state.orders.filter(o => o.status === 'In Transit');
+  const delivered = state.orders.filter(o => o.status === 'Delivered');
+  const toShip = state.orders.filter(o => ['Approved', 'Processing', 'Ready to Ship'].includes(o.status));
+  view.innerHTML = `
+    ${pageHead('DELIVERY', 'Delivery', 'Courier booking, parcel tracking, ar delivery update — sob ek jaygay.')}
+    <div class="grid grid-3">
+      <div class="stat-card"><div class="stat-num">${inTransit.length}</div><div class="stat-label">In Transit</div></div>
+      <div class="stat-card"><div class="stat-num">${delivered.length}</div><div class="stat-label">Delivered</div></div>
+      <div class="stat-card"><div class="stat-num">${toShip.length}</div><div class="stat-label">Pathanor baki</div></div>
+    </div>
+    <div class="card"><h3>🚚 Courier</h3>
+      <p class="muted small">Steadfast, Pathao — order approve hole ek click-e courier-e jay, tracking link nije thekei customer-er inbox-e jay.</p>
+      <div class="btn-row"><button class="btn btn-sm" id="dvDispatchAll" ${toShip.length ? '' : 'disabled'}>Pathanor baki ${toShip.length} ta ekshathe dispatch korun</button></div></div>
+    <div class="card"><h3>📦 In Transit — tracking</h3>
+      ${inTransit.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Courier</th><th>Tracking</th><th></th></tr></thead><tbody>
+        ${inTransit.map(o => `<tr><td><strong>${esc(o.order_number || '')}</strong></td><td>${esc(o.customer_name || '')}</td>
+        <td>${esc(o.courier || 'Steadfast')}</td>
+        <td>${o.tracking_link ? `<a href="${esc(o.tracking_link)}" target="_blank" rel="noopener">Tracking ↗</a>` : '—'}</td>
+        <td><button class="btn btn-outline btn-sm" data-dv-order="${o.id}">Details</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted">Ekhon kono parcel In Transit-e nei.</p>'}
+    </div>
+    <div class="card"><h3>✅ Delivered</h3>
+      ${delivered.length ? delivered.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${fmtDate(o.created_at)} • ${esc(o.courier || '')}</p></div><button class="btn btn-outline btn-sm" data-dv-review="${o.id}">Review request</button></div>`).join('') : '<p class="muted">Ekhono kono delivery hoy ni.</p>'}
+    </div>`;
+  $$('[data-dv-order]', view).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.dvOrder))));
+  $$('[data-dv-review]', view).forEach(b => b.addEventListener('click', async () => {
+    const r = await api('/api/orders/' + b.dataset.dvReview + '/review-request', { method: 'POST', body: {} });
+    if (r === null) return;
+    toast('Review request pathano hoyeche.', 'ok');
+  }));
+  $('#dvDispatchAll').addEventListener('click', async () => {
+    const ids = toShip.map(o => o.id);
+    const data = await api('/api/orders/bulk/dispatch', { method: 'POST', body: { ids } });
+    if (data === null) return;
+    const ok = (data.results || []).filter(r => r.ok).length;
+    toast(ok + ' ta order dispatch hoyeche — ekhon In Transit-e.', 'ok');
+    await loadOrders(); renderDelivery();
+  });
+}
+
+/* ================= POSTS ================= */
+async function renderPosts() {
+  const view = $('#view');
+  const comments = asList(await api('/api/comments', { quiet: true }));
+  const byPost = {};
+  comments.forEach(c => {
+    if (!byPost[c.post]) byPost[c.post] = [];
+    byPost[c.post].push(c);
+  });
+  const posts = Object.entries(byPost);
+  view.innerHTML = `
+    ${pageHead('POSTS', 'Posts', 'Apnar Facebook post-gulo — comment, reply, ar carousel — sob ek jaygay.')}
+    <div class="toolbar">
+      <button class="btn btn-outline" id="psNew">+ Notun post</button>
+      <span class="small muted">${posts.length} ta post-e comment ache</span>
+    </div>
+    <div class="card">
+      ${posts.length ? posts.map(([post, list]) => `<div class="list-row">
+        <span style="font-size:26px">📰</span>
+        <div class="list-row-main"><strong>${esc(post)}</strong>
+          <p>${list.length} ta comment • Sesh: ${esc((list[list.length - 1].commenter || '') + ': ' + (list[list.length - 1].text || ''))}</p>
+          <p class="small muted">${list.filter(c => c.status === 'new').length} ta uttor baki</p></div>
+        <button class="btn btn-outline btn-sm" data-ps-comments>Comments dekhun</button>
+      </div>`).join('') : emptyState('📰', 'Kono post-e comment nei', 'Post-e comment ele ekhane dekhabe — naam dhore uttor, carousel, ar mone korano.')}
+    </div>
+    <div class="card"><h3>💡 Kivabe kaj kore</h3>
+      <p class="muted small">Post-e keu "price?" likhle agent comment-e naam dhore uttor dey, ar inbox-e product carousel pathay. Keu sara na dile, pore oi comment-ei arekbar mone koriye dey.</p>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="psGoComments">Comments khulun</button></div></div>`;
+  $$('[data-ps-comments]').forEach(b => b.addEventListener('click', () => switchView('comments')));
+  $('#psGoComments').addEventListener('click', () => switchView('comments'));
+  $('#psNew').addEventListener('click', () => {
+    openModal('📰 Notun post', '<p class="muted">Post Facebook page-e banate hoy — ekhane theke post banano jay na. Page-e post dile, comment ele ekhane dekhabe.</p><div class="btn-row"><button class="btn" id="psOk">ঠিক আছে</button></div>');
+    $('#psOk').addEventListener('click', closeModal);
+  });
 }

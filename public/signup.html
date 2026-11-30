@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>অ্যাকাউন্ট খুলুন — InboxBondhu</title>
+<link rel="stylesheet" href="site.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<div class="auth-split">
+  <!-- LEFT: black panel -->
+  <div class="auth-left">
+    <a class="logo" href="/"><span id="authWordmark"><span class="lime-part">Inbox</span>Bondhu</span></a>
+    <h1>আপনার ব্যবসার AI এজেন্ট, আজই শুরু করুন</h1>
+    <ul class="auth-bullets">
+      <li>৩০ মিনিটে সেটআপ</li>
+      <li>৳৫০ ফ্রি ক্রেডিট — কার্ড লাগে না</li>
+      <li>কোনো মাসিক ফি নেই</li>
+    </ul>
+    <div class="phone-wrap">
+      <div class="phone" style="width:280px">
+        <div class="phone-screen" style="height:420px">
+          <div class="phone-status"><span>5:24</span><span>📶 📡 🔋</span></div>
+          <div class="phone-notch"></div>
+          <div class="phone-head">
+            <span class="ph-avatar">CB</span>
+            <div><div class="ph-name">Clothing Brand</div><div class="ph-active">● Active now</div></div>
+            <div class="ph-icons"><span>📞</span><span>📹</span></div>
+          </div>
+          <div class="phone-body">
+            <div class="msg-bubble left">আমার কাছে সাইজ ৪২ হবে?</div>
+            <div class="mini-product">
+              <div class="mp-photo">👘</div>
+              <div class="mp-body">
+                <div class="mp-name">Ivory Embroidered Panjabi</div>
+                <div class="mp-meta">Code PJ2210 · Size 42</div>
+                <div class="mp-price">৳2,450</div>
+                <button class="mp-btn" type="button">Order Now</button>
+              </div>
+            </div>
+          </div>
+          <div class="phone-composer"><span>＋</span><span>📷</span><span>🖼️</span><span class="composer-field">Aa</span><span>😊</span><span>👍</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- RIGHT: cream panel -->
+  <div class="auth-right">
+    <div class="auth-card">
+      <!-- STEP 1 -->
+      <div id="step1">
+        <p class="auth-steps">ধাপ <b>১ / ৩</b></p>
+        <h2>অ্যাকাউন্ট খুলুন</h2>
+        <p class="auth-card-sub">৩০ মিনিটেই আপনার AI এজেন্ট চালু হবে</p>
+        <form id="signupForm1">
+          <label>আপনার নাম</label>
+          <input type="text" id="suName" required>
+          <label>ব্যবসার নাম</label>
+          <input type="text" id="suBusiness" required>
+          <label>ইমেইল</label>
+          <input type="email" id="suEmail" required>
+          <label>মোবাইল নম্বর</label>
+          <input type="tel" id="suMobile" required placeholder="01XXXXXXXXX">
+          <label>পাসওয়ার্ড</label>
+          <div class="pw-wrap">
+            <input type="password" id="suPass" required minlength="6">
+            <button type="button" class="pw-eye" data-eye="suPass" aria-label="Show password">👁️</button>
+          </div>
+          <label>পাসওয়ার্ড নিশ্চিত করুন</label>
+          <div class="pw-wrap">
+            <input type="password" id="suPass2" required minlength="6">
+            <button type="button" class="pw-eye" data-eye="suPass2" aria-label="Show password">👁️</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="suTerms" required> <span>আমি <a class="auth-link" href="/terms">শর্তাবলি</a> ও <a class="auth-link" href="/privacy">গোপনীয়তা নীতিতে</a> সম্মত</span></label>
+          <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit">অ্যাকাউন্ট খুলুন</button></div>
+          <p class="auth-error" id="suError1" hidden></p>
+        </form>
+        <p class="auth-foot">ইতিমধ্যে অ্যাকাউন্ট আছে? <a class="auth-link" href="/login">লগইন করুন →</a></p>
+      </div>
+      <!-- STEP 2 -->
+      <div id="step2" hidden>
+        <p class="auth-steps">ধাপ <b>২ / ৩</b></p>
+        <h2>Facebook পেজ যুক্ত করুন</h2>
+        <p class="auth-card-sub">আপনার Facebook পেজ যুক্ত করলেই AI সেখানকার মেসেজের উত্তর দেবে।</p>
+        <form id="signupForm2">
+          <label>Facebook পেজের নাম</label>
+          <input type="text" id="suPage" placeholder="jemon: Clothing Brand" required>
+          <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit" id="connectBtn">Facebook দিয়ে কানেক্ট করুন</button></div>
+          <p class="auth-ok" id="connectOk" hidden>✓ পেজ যুক্ত হয়েছে — <b id="connectedPageName"></b></p>
+          <p class="auth-error" id="suError2" hidden></p>
+        </form>
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn btn-outline" type="button" id="toStep3" style="border-color:#D8D4C9;color:#191820" disabled>পরের ধাপ →</button>
+          <button class="btn btn-outline" type="button" id="skipStep2" style="border-color:#D8D4C9;color:#191820">পরে করব</button>
+        </div>
+        <p class="auth-foot"><button type="button" id="backTo1" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer">← আগের ধাপ</button></p>
+      </div>
+      <!-- STEP 3 -->
+      <div id="step3" hidden>
+        <p class="auth-steps">ধাপ <b>৩ / ৩</b></p>
+        <h2>প্রোডাক্ট যোগ করুন, AI শেখান</h2>
+        <p class="auth-card-sub">একটা প্রোডাক্ট যোগ করুন আর AI-কে একটা নিয়ম শেখান — তারপর লাইভ!</p>
+        <form id="signupForm3">
+          <label>প্রোডাক্টের নাম</label>
+          <input type="text" id="suProduct" placeholder="jemon: Panjabi" required>
+          <label>দাম (৳)</label>
+          <input type="number" id="suPrice" min="0" placeholder="jemon: 2250" required>
+          <label>AI-কে একটা নিয়ম শেখান (নিজের ভাষায়)</label>
+          <input type="text" id="suRule" placeholder="jemon: শুক্রবার আমরা বন্ধ" required>
+          <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit" id="liveBtn">🚀 লাইভ করুন</button></div>
+          <p class="auth-error" id="suError3" hidden></p>
+          <p class="auth-ok" id="suOk3" hidden></p>
+        </form>
+        <p class="auth-foot"><button type="button" id="backTo2" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer">← আগের ধাপ</button></p>
+      </div>
+      <p class="auth-foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></p>
+    </div>
+  </div>
+</div>
+
+<button class="help-fab" id="helpFab" aria-label="সাহায্য ও যোগাযোগ">🎧</button>
+<div class="help-panel" id="helpPanel" hidden>
+  <div class="help-panel-head"><span>সাহায্য ও যোগাযোগ</span><button id="helpPanelClose" aria-label="Close">✕</button></div>
+  <div class="help-panel-body">
+    <p>প্রশ্ন থাকলে Help page-e ১৪৯টি প্রশ্নের উত্তর আছে, আর লাইভ চ্যাটে জিজ্ঞেস করলে আমাদের AI এজেন্ট সাধারণত এক মিনিটের মধ্যে উত্তর দেয়।</p>
+    <a class="btn" href="/help">Help page খুলুন</a>
+  </div>
+</div>
+
+<script src="site.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const data = { page: '', product: '', price: 0, rule: '' };
+  const show = (n) => { ['step1', 'step2', 'step3'].forEach(id => { document.getElementById(id).hidden = id !== 'step' + n; }); };
+  document.querySelectorAll('[data-eye]').forEach(btn => btn.addEventListener('click', () => {
+    const inp = document.getElementById(btn.dataset.eye);
+    if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+  }));
+  // Step 1 -> 2
+  document.getElementById('signupForm1').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const err = document.getElementById('suError1'); err.hidden = true;
+    const pass = document.getElementById('suPass').value;
+    const pass2 = document.getElementById('suPass2').value;
+    if (pass !== pass2) { err.textContent = 'দুইটা পাসওয়ার্ড মিলছে না।'; err.hidden = false; return; }
+    if (!/^01[3-9]\d{8}$/.test(document.getElementById('suMobile').value.trim())) {
+      err.textContent = 'মোবাইল নম্বর ১১ ডিজিটের হতে হবে (01XXXXXXXXX)।'; err.hidden = false; return;
+    }
+    show(2);
+  });
+  // Step 2 connect (demo simulation of Meta OAuth)
+  document.getElementById('signupForm2').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('connectBtn');
+    btn.disabled = true; btn.textContent = 'Connect hocche…';
+    setTimeout(() => {
+      data.page = document.getElementById('suPage').value.trim();
+      document.getElementById('connectedPageName').textContent = data.page;
+      document.getElementById('connectOk').hidden = false;
+      document.getElementById('toStep3').disabled = false;
+      btn.textContent = '✓ Connected';
+    }, 900);
+  });
+  document.getElementById('toStep3').addEventListener('click', () => show(3));
+  document.getElementById('skipStep2').addEventListener('click', () => show(3));
+  document.getElementById('backTo1').addEventListener('click', () => show(1));
+  document.getElementById('backTo2').addEventListener('click', () => show(2));
+  // Step 3 -> create account + go live
+  document.getElementById('signupForm3').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('suError3'), ok = document.getElementById('suOk3');
+    err.hidden = true; ok.hidden = true;
+    const btn = document.getElementById('liveBtn');
+    btn.disabled = true; btn.textContent = 'লাইভ হচ্ছে…';
+    data.product = document.getElementById('suProduct').value.trim();
+    data.price = Number(document.getElementById('suPrice').value) || 0;
+    data.rule = document.getElementById('suRule').value.trim();
+    let resp = null, rOk = false;
+    try {
+      const r = await fetch('/api/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('suName').value.trim(),
+          business: document.getElementById('suBusiness').value.trim(),
+          email: document.getElementById('suEmail').value.trim(),
+          mobile: document.getElementById('suMobile').value.trim(),
+          password: document.getElementById('suPass').value,
+          page: data.page, product: data.product, price: data.price, rule: data.rule,
+        }) });
+      rOk = r.ok;
+      resp = await r.json().catch(() => ({}));
+    } catch (e2) { /* offline */ }
+    if (!rOk || !resp || !resp.token) {
+      btn.disabled = false; btn.textContent = '🚀 লাইভ করুন';
+      err.textContent = (resp && resp.error) || 'অ্যাকাউন্ট খোলা যায়নি — backend চলছে কিনা দেখুন।';
+      err.hidden = false;
+      return;
+    }
+    localStorage.setItem('ib_token', resp.token);
+    ok.textContent = '✓ অ্যাকাউন্ট তৈরি হয়েছে — AI লাইভ! ড্যাশবোর্ডে যাচ্ছি…';
+    ok.hidden = false;
+    setTimeout(() => { location.href = '/app'; }, 900);
+  });
+});
+</script>
+</body>
+</html>

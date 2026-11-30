@@ -82,6 +82,43 @@ function unknownProductMention(db, text) {
     .filter(w => w.length >= 3 && !stop.has(w) && !trigWords.has(w) && !prodWords.has(w) && !/^\d+$/.test(w));
 }
 
+// --- Handover notification (rich row: reason + quote + AI action, Notifications
+// page-er populated layout-er jonno). Uttor na janle AI team-ke pathay. ---
+function handoverNotification(db, conversation, customer, name, text, reason, action) {
+  const cols = ['target', 'text', 'kind', 'customer_name', 'reason', 'quote', 'ai_action', 'conversation_id'];
+  db.prepare(`INSERT INTO notifications (${cols.join(',')}) VALUES (?,?,?,?,?,?,?,?)`).run(
+    'Team',
+    `${name}-er proshno-r uttor jana nei ("${text}") — team-ke janano hoyeche.`,
+    'handover', customer ? customer.name : name,
+    reason || `“${text}” — এই বিষয়ে জানতে চেয়েছেন`,
+    text,
+    action || 'Confirm the answer with the team and reply in this chat',
+    conversation.id);
+}
+// Proshno kina — '?' ba proshno-shobdo (কি/কেন/কবে/…/ki/keno/…/what/why/…) thakle.
+// Bangla script + Roman (Banglish) — customer jevabei likhuk.
+function isQuestionLike(text) {
+  const t = String(text || '');
+  if (t.includes('?')) return true;
+  const words = t.toLowerCase().split(/[\s,।!?]+/).filter(Boolean);
+  return ['কি', 'কী', 'কেন', 'কবে', 'কোথায়', 'কিভাবে', 'কেমন', 'কখন', 'কার', 'কত',
+    'ki', 'kee', 'keno', 'kobe', 'kothay', 'kivabe', 'kemon', 'kokhon', 'kar', 'koto',
+    'what', 'why', 'when', 'where', 'how', 'which'].some(w => words.includes(w));
+}
+// Clarify-then-defer (real inbox-er multi-turn behaviour): uttor na janle AI
+// age customer-er proshno-ta firiye jiggesh kore, tarpor team-er kache pathay —
+// kokhono uttor banay na. Dui bubble hisebe jay (reply + followUp).
+function clarifyAndDefer(db, conversation, customer, greet, text) {
+  const name = customer ? customer.name.split(' ')[0] : 'Customer';
+  const clean = String(text || '').trim().replace(/\s+/g, ' ');
+  handoverNotification(db, conversation, customer, name, clean);
+  return {
+    reply: `${greet}আপনি কি জানতে চাইছেন — “${clean}”?`,
+    followUp: 'এই বিষয়টি টিমের কাছে কনফার্ম করে আপনাকে এখানেই জানাচ্ছি।',
+    source: 'clarify-defer', steps: ['seen', 'typing'], cost: 0, notifyTeam: true,
+  };
+}
+
 // --- bKash digit check: 11 digits starting 01 ---
 function bkashCheck(text) {
   const m = String(text || '').match(/01[3-9]\d*/g) || [];
@@ -95,7 +132,11 @@ function bkashCheck(text) {
 function agentReply(db, conversation, text, opts = {}) {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(conversation.customer_id);
-  const honorific = customer && customer.gender === 'female' ? 'apu' : 'bhai';
+  // Sommodhon — Business Details "AI কীভাবে কথা বলবে" theke (default স্যার/ম্যাম)
+  const aiAddress = settings.ai_address || 'sir';
+  const honorific = aiAddress === 'bhai'
+    ? (customer && customer.gender === 'female' ? 'apu' : 'bhai')
+    : (customer && customer.gender === 'female' ? "Ma'am" : 'Sir');
   const name = customer ? customer.name.split(' ')[0] : 'Customer';
 
   // Practice mode: asol customer-er kache kichu jabe na (test conv chara)
@@ -122,8 +163,9 @@ function agentReply(db, conversation, text, opts = {}) {
     if ((priceAsked(seg) || stockAsked(seg)) && !findProducts(db, seg).length) {
       const unknown = unknownProductMention(db, seg);
       if (unknown.length) {
-        db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
-          `${name}-er proshno-r uttor jana nei ("${text}") — "jene janacchi" bola hoyeche. Team check koro.`);
+        handoverNotification(db, conversation, customer, name, text,
+          `“${unknown.join(' ')}”-er daam/stock amader list-e nei — team check korche`,
+          'Check the price/stock with the team and reply in this chat');
         return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
       }
     }
@@ -137,9 +179,10 @@ function agentReply(db, conversation, text, opts = {}) {
     return { reply: greet + reply, source: 'save-reply', steps: ['seen', 'typing'], cost: 0 };
   }
 
-  // 2) Greeting only
+  // 2) Greeting only — prothom message (Business Details "AI কীভাবে কথা বলবে")
   if (isGreetingOnly(text)) {
-    return { reply: `${greet}Kivabe sahajjo korte pari? Kon product lagbe bolun.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+    const firstMsg = settings.ai_first_message || 'Kivabe sahajjo korte pari? Kon product lagbe bolun.';
+    return { reply: `${greet}${firstMsg}`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
   }
 
   // 3) Product price / stock — ONLY from own product list (no-invention rule)
@@ -150,8 +193,9 @@ function agentReply(db, conversation, text, opts = {}) {
       return { reply: `${greet}${lines}\nOrder korte chaile bolun — COD available.`, source: 'product', steps: ['seen', 'typing'], cost: 0 };
     }
     // No product found -> never invent: "jene janacchi" + notify team
-    db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Team',
-      `${name}-er proshno-r uttor jana nei ("${text}") — "jene janacchi" bola hoyeche. Team check koro.`);
+    handoverNotification(db, conversation, customer, name, text,
+      `“${text}” — ei product-er daam/stock amader list-e nei`,
+      'Check the price/stock with the team and reply in this chat');
     return { reply: `${greet}Jene janacchi — ektu somoy din, amader team check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
   }
 
@@ -182,7 +226,11 @@ function agentReply(db, conversation, text, opts = {}) {
   }
 
   // 8) Multi-message batching: caller passes the whole burst; answer once.
-  // 9) Default persuasive template reply (never invents price/discount)
+  // 9) Unknown QUESTION — never invent: ask it back, then defer to the team
+  // (clarify-then-defer). A statement (not a question) gets the template.
+  if (isQuestionLike(text)) {
+    return clarifyAndDefer(db, conversation, customer, greet, text);
+  }
   return { reply: `${greet}Dhonnobad message korar jonno! Kon product lagbe bolun — amader Panjabi, Saree, Kurti, T-shirt soho 12 ta product ache. Daam ar stock janate parbo.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
 }
 

@@ -12,7 +12,8 @@ const db = initDb();
 const app = express();
 const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: '1mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+// index:false — '/' must reach the landing route below, not auto-serve index.html
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // ---------- helpers ----------
 const tokens = new Map(); // token -> user
@@ -45,7 +46,7 @@ function convWithCustomer(c) {
 function addMessage(convId, sender, type, text) {
   const r = db.prepare('INSERT INTO messages (conversation_id,sender,type,text,created_at) VALUES (?,?,?,?,?)')
     .run(convId, sender, type, text, nowLocal());
-  db.prepare('UPDATE conversations SET last_message=?, updated_at=? WHERE id=?').run(text, nowLocal(), convId);
+  db.prepare('UPDATE conversations SET last_message=?, last_sender=?, updated_at=? WHERE id=?').run(text, sender, nowLocal(), convId);
   return Number(r.lastInsertRowid);
 }
 
@@ -63,6 +64,36 @@ app.post('/api/login', (req, res) => {
   const token = crypto.randomBytes(16).toString('hex');
   tokens.set(token, { id: user.id, name: user.name, email: user.email, role: user.role });
   res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+});
+// Signup (public, 3-step flow): account + optional first product + first AI rule
+app.post('/api/signup', (req, res) => {
+  const { name, business, email, mobile, password, page, product, price, rule } = req.body || {};
+  if (!name || !business || !email || !password) return res.status(400).json({ error: 'Naam, business-er naam, email ar password dite hobe.' });
+  if (String(password).length < 6) return res.status(400).json({ error: 'Password kompokkhe 6 okkhor hote hobe.' });
+  if (mobile && !/^01[3-9]\d{8}$/.test(mobile)) return res.status(400).json({ error: 'Mobile number-ta 11 digit hote hobe (01XXXXXXXXX).' });
+  const exists = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (exists) return res.status(400).json({ error: 'Ei email-e agei account ache — login korun.' });
+  const r = db.prepare('INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)').run(name, email, password, 'owner');
+  const userId = Number(r.lastInsertRowid);
+  // Business info save (demo shop — single tenant)
+  const upsert = db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  upsert.run('shop_name', business);
+  if (mobile) upsert.run('shop_phone', mobile);
+  if (page) upsert.run('connect_messenger', '1');
+  // Prothom product (step 3)
+  if (product && price != null) {
+    db.prepare('INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(product, '', Number(price), '', 10, '🛍️', '', 'Signup theke jog kora', '', '2-3 din');
+  }
+  // Prothom AI rule (step 3)
+  if (rule) {
+    db.prepare('INSERT INTO ai_rules (rule_text,written_by,test_result,live,version) VALUES (?,?,?,0,1)')
+      .run(rule, 'owner', 'Test pending — owner confirm korle live hobe');
+  }
+  const token = crypto.randomBytes(16).toString('hex');
+  tokens.set(token, { id: userId, name, email, role: 'owner' });
+  res.json({ token, user: { id: userId, name, email, role: 'owner' },
+    message: 'Account toiri hoyeche — AI live!' });
 });
 
 app.use('/api', auth);
@@ -142,6 +173,9 @@ app.post('/api/conversations/:id/agent-reply', (req, res) => {
   const result = ai.agentReply(db, c, joined);
   if (result.reply) {
     addMessage(c.id, 'agent', 'text', result.reply);
+    // Clarify-then-defer: uttor na janle AI age proshno kore, tarpor team-er kache pathay
+    // (real inbox-er multi-turn behaviour) — dwitiyo bubble hisebe jay.
+    if (result.followUp) addMessage(c.id, 'agent', 'text', result.followUp);
     db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(c.id);
   }
   res.json({ ...result, display_steps: result.steps });
@@ -169,8 +203,26 @@ app.post('/api/conversations/:id/toggle-ai', (req, res) => {
 });
 app.post('/api/conversations/:id/remind', (req, res) => {
   const { time } = req.body || {};
-  db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Owner', `Reminder: conversation #${req.params.id} — ${time || 'pore'} abar dekhte hobe.`);
+  db.prepare('INSERT INTO notifications (target,text,kind,conversation_id) VALUES (?,?,?,?)').run('Owner',
+    `Reminder: conversation #${req.params.id} — ${time || 'pore'} abar dekhte hobe.`, 'followup', req.params.id);
   res.json({ ok: true, message: `Reminder set: ${time || 'pore'}` });
+});
+
+// New chat: number janle WhatsApp, na janle page theke (Inbox "New" menu)
+app.post('/api/conversations', (req, res) => {
+  const { name, phone, channel = 'Messenger', text = '' } = req.body || {};
+  if (!name || !phone) return res.status(400).json({ error: 'Naam ar phone dite hobe.' });
+  let cust = db.prepare('SELECT * FROM customers WHERE phone=?').get(phone);
+  if (!cust) {
+    const r = db.prepare('INSERT INTO customers (name,phone,channel,first_seen) VALUES (?,?,?,?)').run(name, phone, channel, nowLocal());
+    cust = db.prepare('SELECT * FROM customers WHERE id=?').get(Number(r.lastInsertRowid));
+  }
+  const r = db.prepare('INSERT INTO conversations (customer_id,channel,status,unread,last_message,updated_at) VALUES (?,?,?,0,?,?)')
+    .run(cust.id, channel, 'AI', text, nowLocal());
+  const convId = Number(r.lastInsertRowid);
+  if (text) addMessage(convId, 'customer', 'text', text);
+  logActivity('Owner', 'Dashboard', 'New chat', `${name} — ${channel}`);
+  res.json(convWithCustomer(db.prepare('SELECT * FROM conversations WHERE id=?').get(convId)));
 });
 
 // ---------- products ----------
@@ -272,6 +324,7 @@ app.post('/api/orders', (req, res) => {
   db.prepare('UPDATE products SET stock = stock - ? WHERE id=?').run(quantity, product_id);
   if (calc.coupon) db.prepare('UPDATE coupons SET used_count = used_count + 1 WHERE id=?').run(calc.coupon.id);
   const order = db.prepare('SELECT * FROM orders WHERE id=?').get(Number(r.lastInsertRowid));
+  logActivity('Owner', 'Dashboard', 'Order created', `Order ${num} — ${customer_name}, ৳${calc.total}`);
   // Bill chat-e pathano (bill image hisebe — text block akare)
   const conv = customer_id ? db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(customer_id) : null;
   if (conv) addMessage(conv.id, 'agent', 'bill',
@@ -401,9 +454,20 @@ app.get('/api/leads', (req, res) => {
   res.json(db.prepare(`SELECT l.*, c.name AS customer_name, c.phone FROM leads l LEFT JOIN customers c ON c.id=l.customer_id ORDER BY l.id DESC`).all());
 });
 app.post('/api/leads', (req, res) => {
-  const { customer_id, want, followup_date, status = 'new' } = req.body || {};
-  if (!customer_id || !want) return res.status(400).json({ error: 'Customer ar ki chay — dite hobe.' });
-  const r = db.prepare('INSERT INTO leads (customer_id,want,followup_date,status) VALUES (?,?,?,?)').run(customer_id, want, followup_date || '', status);
+  const { customer_id, name, phone, want, followup_date, status = 'new' } = req.body || {};
+  if (!want) return res.status(400).json({ error: 'Ki chay — dite hobe.' });
+  let cid = customer_id || null;
+  if (!cid && phone) {
+    const existing = db.prepare('SELECT * FROM customers WHERE phone=?').get(phone);
+    if (existing) cid = existing.id;
+    else if (name) {
+      const r = db.prepare('INSERT INTO customers (name,phone,channel,first_seen) VALUES (?,?,?,?)')
+        .run(name, phone, 'Messenger', nowLocal());
+      cid = Number(r.lastInsertRowid);
+    }
+  }
+  if (!cid && !name) return res.status(400).json({ error: 'Customer-er naam ba phone dite hobe.' });
+  const r = db.prepare('INSERT INTO leads (customer_id,want,followup_date,status) VALUES (?,?,?,?)').run(cid, want, followup_date || '', status);
   res.json(db.prepare('SELECT * FROM leads WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.patch('/api/leads/:id', (req, res) => {
@@ -444,6 +508,7 @@ app.post('/api/tickets', (req, res) => {
   if (!reason) return res.status(400).json({ error: 'Karon likhte hobe.' });
   const r = db.prepare("INSERT INTO tickets (customer_id,owner,reason,state,created_at) VALUES (?,?,?,'open',?)")
     .run(customer_id || null, owner, reason, nowLocal());
+  logActivity('Team', 'Dashboard', 'Ticket opened', reason);
   res.json(db.prepare('SELECT * FROM tickets WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.patch('/api/tickets/:id', (req, res) => {
@@ -455,12 +520,19 @@ app.patch('/api/tickets/:id', (req, res) => {
 });
 
 // ---------- team ----------
-app.get('/api/team', (req, res) => res.json(db.prepare('SELECT id,name,email,role,created_at FROM users ORDER BY id').all()));
+app.get('/api/team', (req, res) => res.json(db.prepare('SELECT id,name,email,role,assignment,created_at FROM users ORDER BY id').all()));
 app.post('/api/team', (req, res) => {
   const { name, email, password = 'demo1234', role = 'moderator' } = req.body || {};
   if (!name || !email) return res.status(400).json({ error: 'Naam ar email dite hobe.' });
   const r = db.prepare('INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)').run(name, email, password, role);
-  res.json(db.prepare('SELECT id,name,email,role FROM users WHERE id=?').get(Number(r.lastInsertRowid)));
+  res.json(db.prepare('SELECT id,name,email,role,assignment FROM users WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.patch('/api/team/:id', (req, res) => {
+  const fields = ['assignment', 'role'];
+  const sets = [], vals = [];
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  if (sets.length) db.prepare(`UPDATE users SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
+  res.json(db.prepare('SELECT id,name,email,role,assignment FROM users WHERE id=?').get(req.params.id));
 });
 
 // ---------- bookings ----------
@@ -468,9 +540,23 @@ app.get('/api/bookings', (req, res) => {
   res.json(db.prepare(`SELECT b.*, c.name AS customer_name, c.phone FROM bookings b LEFT JOIN customers c ON c.id=b.customer_id ORDER BY b.id DESC`).all());
 });
 app.post('/api/bookings', (req, res) => {
-  const { customer_id, item, when_text, status = 'booked' } = req.body || {};
-  if (!customer_id || !item) return res.status(400).json({ error: 'Customer ar ki booking — dite hobe.' });
-  const r = db.prepare('INSERT INTO bookings (customer_id,item,when_text,status) VALUES (?,?,?,?)').run(customer_id, item, when_text || '', status);
+  const { customer_id, name, phone, item, when_text, status = 'booked', price = 0, time_words = '', note = '' } = req.body || {};
+  if (!item) return res.status(400).json({ error: 'Ki booking — dite hobe.' });
+  let cid = customer_id || null;
+  // Naam + mobile dile customer khuje na pele notun customer banano hoy
+  if (!cid && phone) {
+    const existing = db.prepare('SELECT * FROM customers WHERE phone=?').get(phone);
+    if (existing) cid = existing.id;
+    else if (name) {
+      const r = db.prepare('INSERT INTO customers (name,phone,channel,first_seen) VALUES (?,?,?,?)')
+        .run(name, phone, 'Messenger', nowLocal());
+      cid = Number(r.lastInsertRowid);
+    }
+  }
+  if (!cid && !name) return res.status(400).json({ error: 'Customer-er naam ba phone dite hobe.' });
+  const r = db.prepare('INSERT INTO bookings (customer_id,customer_name,phone,item,when_text,status,price,time_words,note) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(cid, name || '', phone || '', item, when_text || '', status, Number(price) || 0, time_words, note);
+  logActivity('Owner', 'Dashboard', 'Booking created', `${name || ''} — ${item}`);
   res.json(db.prepare('SELECT * FROM bookings WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.patch('/api/bookings/:id', (req, res) => {
@@ -607,13 +693,162 @@ app.patch('/api/settings', (req, res) => {
   res.json(Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value])));
 });
 
+// ---------- comments (post-er comment — reply / hide / block) ----------
+app.get('/api/comments', (req, res) => res.json(db.prepare('SELECT * FROM comments ORDER BY id DESC').all()));
+app.post('/api/comments', (req, res) => {
+  const { post = '', commenter = 'Customer', text = '' } = req.body || {};
+  if (!text) return res.status(400).json({ error: 'Comment-ta likhte hobe.' });
+  const r = db.prepare('INSERT INTO comments (post,commenter,text,status) VALUES (?,?,?,?)').run(post, commenter, text, 'new');
+  res.json(db.prepare('SELECT * FROM comments WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.patch('/api/comments/:id', (req, res) => {
+  const c = db.prepare('SELECT * FROM comments WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Comment pawa jay ni.' });
+  const fields = ['status', 'text'];
+  const sets = [], vals = [];
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  if (sets.length) db.prepare(`UPDATE comments SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
+  res.json(db.prepare('SELECT * FROM comments WHERE id=?').get(req.params.id));
+});
+
+// ---------- announcements ----------
+app.get('/api/announcements', (req, res) => res.json(db.prepare('SELECT * FROM announcements ORDER BY id DESC').all()));
+app.post('/api/announcements', (req, res) => {
+  const { title, body = '', kind = 'announcement', status = 'draft' } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'Title dite hobe.' });
+  const r = db.prepare('INSERT INTO announcements (title,body,kind,status) VALUES (?,?,?,?)').run(title, body, kind, status);
+  res.json(db.prepare('SELECT * FROM announcements WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.patch('/api/announcements/:id', (req, res) => {
+  const a = db.prepare('SELECT * FROM announcements WHERE id=?').get(req.params.id);
+  if (!a) return res.status(404).json({ error: 'Announcement pawa jay ni.' });
+  const fields = ['title', 'body', 'kind', 'status'];
+  const sets = [], vals = [];
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  if (sets.length) db.prepare(`UPDATE announcements SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
+  res.json(db.prepare('SELECT * FROM announcements WHERE id=?').get(req.params.id));
+});
+
+// ---------- knowledge (AI jekhan theke uttor ney) ----------
+app.get('/api/knowledge', (req, res) => res.json(db.prepare('SELECT * FROM knowledge ORDER BY id DESC').all()));
+app.post('/api/knowledge', (req, res) => {
+  const { title, body = '' } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'Title dite hobe.' });
+  const r = db.prepare('INSERT INTO knowledge (title,body) VALUES (?,?)').run(title, body);
+  res.json(db.prepare('SELECT * FROM knowledge WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.delete('/api/knowledge/:id', (req, res) => {
+  db.prepare('DELETE FROM knowledge WHERE id=?').run(req.params.id);
+  res.json({ ok: true });
+});
+// Test question — AI knowledge theke uttor khuje; na pele "jene janacchi" + team notify
+app.post('/api/knowledge/ask', (req, res) => {
+  const { question = '' } = req.body || {};
+  if (!question) return res.status(400).json({ error: 'Proshno likhte hobe.' });
+  const words = ai.normalize(question).split(' ').filter(w => w.length > 2);
+  const entries = db.prepare('SELECT * FROM knowledge').all();
+  const hit = entries.find(k => words.some(w => ai.normalize(k.title + ' ' + k.body).includes(w)));
+  if (hit) return res.json({ answer: hit.body, source: hit.title });
+  db.prepare(`INSERT INTO notifications (target,text,kind,reason,quote,ai_action) VALUES (?,?,?,?,?,?)`).run('Team',
+    `Knowledge-e uttor pelam na — proshno: "${question}". Team-ke janano holo.`,
+    'handover', `“${question}” — ei proshno-r uttor jana nei`, question,
+    'Confirm the answer with the team and reply in this chat');
+  res.json({ answer: 'Jene janacchi — ei proshno-r uttor knowledge-e nei, team-ke janano hoyeche.', source: 'not-found' });
+});
+
+// ---------- activity log ----------
+app.get('/api/activity', (req, res) => {
+  const { source, actor } = req.query;
+  let rows = db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 200').all();
+  if (source) rows = rows.filter(r => r.source === source);
+  if (actor) rows = rows.filter(r => r.actor === actor);
+  res.json(rows);
+});
+function logActivity(actor, source, action, detail) {
+  try { db.prepare('INSERT INTO activity (actor,source,action,detail) VALUES (?,?,?,?)').run(actor, source, action, detail); } catch (e) { /* log fail hole app thambe na */ }
+}
+
+// ---------- feedback ----------
+app.get('/api/feedback', (req, res) => res.json(db.prepare('SELECT * FROM feedback ORDER BY id DESC').all()));
+app.post('/api/feedback', (req, res) => {
+  const { type = 'feature', text = '', screenshots = '' } = req.body || {};
+  if (!text) return res.status(400).json({ error: 'Motamot-ta likhte hobe.' });
+  const r = db.prepare('INSERT INTO feedback (type,text,screenshots) VALUES (?,?,?)').run(type, text, screenshots);
+  res.json(db.prepare('SELECT * FROM feedback WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+
+// ---------- help questions (dashboard Help-er "notun proshno") ----------
+app.get('/api/help-questions', (req, res) => res.json(db.prepare('SELECT * FROM help_questions ORDER BY id DESC').all()));
+app.post('/api/help-questions', (req, res) => {
+  const { topic = 'অন্য কিছু', text = '' } = req.body || {};
+  if (!text) return res.status(400).json({ error: 'Proshno-ta likhte hobe.' });
+  const r = db.prepare("INSERT INTO help_questions (topic,text,status) VALUES (?,?,'open')").run(topic, text);
+  res.json(db.prepare('SELECT * FROM help_questions WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+
+// ---------- call desk list ----------
+app.get('/api/call-list', (req, res) => res.json(db.prepare('SELECT * FROM call_list ORDER BY id').all()));
+app.post('/api/call-list', (req, res) => {
+  const { customer_name, masked_phone, note = '', time_text = '' } = req.body || {};
+  if (!customer_name || !masked_phone) return res.status(400).json({ error: 'Naam ar phone dite hobe.' });
+  const r = db.prepare('INSERT INTO call_list (customer_name,masked_phone,status,duration,time_text,note) VALUES (?,?,?,?,?,?)')
+    .run(customer_name, masked_phone, 'pending', '—', time_text, note);
+  res.json(db.prepare('SELECT * FROM call_list WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.patch('/api/call-list/:id', (req, res) => {
+  const c = db.prepare('SELECT * FROM call_list WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Call pawa jay ni.' });
+  const fields = ['status', 'duration', 'note'];
+  const sets = [], vals = [];
+  fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
+  if (sets.length) db.prepare(`UPDATE call_list SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
+  res.json(db.prepare('SELECT * FROM call_list WHERE id=?').get(req.params.id));
+});
+
+// ---------- notifications: create ----------
+app.post('/api/notifications', (req, res) => {
+  const { target = 'Owner', text = '', title = '', body = '' } = req.body || {};
+  const finalText = text || (title ? (body ? title + ' — ' + body : title) : '');
+  if (!finalText) return res.status(400).json({ error: 'Notification-er lekha dite hobe.' });
+  const cols = ['target', 'text'];
+  const vals = [target, finalText];
+  for (const f of ['kind', 'customer_name', 'reason', 'quote', 'ai_action', 'conversation_id']) {
+    if (req.body && req.body[f] !== undefined) { cols.push(f); vals.push(req.body[f]); }
+  }
+  const r = db.prepare(`INSERT INTO notifications (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...vals);
+  res.json(db.prepare('SELECT * FROM notifications WHERE id=?').get(Number(r.lastInsertRowid)));
+});
+app.post('/api/notifications/read-all', (req, res) => {
+  db.prepare('UPDATE notifications SET read=1').run();
+  res.json({ ok: true });
+});
+
+// ---------- analytics (7 din-er bar chart-er jonno) ----------
+app.get('/api/analytics', (req, res) => {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+    const convs = db.prepare("SELECT COUNT(*) c FROM conversations WHERE date(updated_at)=?").get(key).c;
+    const msgs = db.prepare("SELECT COUNT(*) c FROM messages WHERE date(created_at)=?").get(key).c;
+    const aiMsgs = db.prepare("SELECT COUNT(*) c FROM messages WHERE date(created_at)=? AND sender='agent'").get(key).c;
+    days.push({ date: key, label, conversations: convs, messages: msgs, ai: aiMsgs });
+  }
+  const totalMsgs = db.prepare("SELECT COUNT(*) c FROM messages").get().c;
+  const aiMsgs = db.prepare("SELECT COUNT(*) c FROM messages WHERE sender='agent'").get().c;
+  res.json({ days, totals: { conversations: db.prepare('SELECT COUNT(*) c FROM conversations').get().c,
+    messages: totalMsgs, aiMessages: aiMsgs,
+    handledByAi: totalMsgs ? Math.round(aiMsgs / totalMsgs * 100) : 0 } });
+});
+
 // ---------- public order-status page (live order page link) ----------
 app.get('/order/:number', (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE order_number=?').get(req.params.number);
   if (!o) return res.status(404).send('Order pawa jay ni.');
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(o.product_id);
   res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Order ${o.order_number}</title><style>body{font-family:sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#222}h1{font-size:22px}.pill{display:inline-block;background:#e8f5e9;color:#2e7d32;padding:4px 12px;border-radius:20px;font-weight:700}.card{border:1px solid #ddd;border-radius:12px;padding:16px;margin-top:16px}</style></head><body>
+  <title>Order ${o.order_number}</title><style>body{font-family:'Hind Siliguri',sans-serif;max-width:520px;margin:40px auto;padding:0 16px;background:#08090A;color:#F3F6F2}h1{font-size:22px}.pill{display:inline-block;background:#C3F53C;color:#0B0C0A;padding:4px 12px;border-radius:20px;font-weight:700}.card{border:1px solid #232527;background:#0E0F10;border-radius:12px;padding:16px;margin-top:16px}a{color:#C3F53C}</style></head><body>
   <h1>Order ${o.order_number} — <span class="pill">${o.status}</span></h1>
   <div class="card"><p><b>Product:</b> ${p ? p.photo + ' ' + p.name : '-'} x${o.quantity}</p>
   <p><b>Mot:</b> ৳${o.total}</p><p><b>Naam:</b> ${o.customer_name}</p><p><b>Phone:</b> ${o.phone}</p>
@@ -622,7 +857,13 @@ app.get('/order/:number', (req, res) => {
   <p>Order ekhon kon dhap-e ache, ekhane sob somoy update thake.</p></body></html>`);
 });
 
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'landing.html')));
+app.get('/app', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/login', (req, res) => res.sendFile(path.join(__dirname, 'public', 'login.html')));
+app.get('/signup', (req, res) => res.sendFile(path.join(__dirname, 'public', 'signup.html')));
+// Info pages (one shell, content from site.js PAGES router)
+['/about', '/help', '/careers', '/partners', '/partners/terms', '/privacy', '/security', '/terms', '/refund-policy', '/data-deletion', '/partner']
+  .forEach(p => app.get(p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'pages.html'))));
 
 app.listen(PORT, () => console.log(`InboxBondhu cholche: http://localhost:${PORT}`));
 
@@ -657,7 +898,20 @@ app.patch('/api/conversations/:id', (req, res) => {
   if (req.body && req.body.unread !== undefined) {
     db.prepare('UPDATE conversations SET unread=? WHERE id=?').run(req.body.unread ? 1 : 0, c.id);
   }
+  if (req.body && req.body.done !== undefined) {
+    db.prepare('UPDATE conversations SET done=? WHERE id=?').run(req.body.done ? 1 : 0, c.id);
+  }
+  if (req.body && req.body.assignee !== undefined) {
+    db.prepare('UPDATE conversations SET assignee=? WHERE id=?').run(String(req.body.assignee), c.id);
+  }
   res.json(db.prepare('SELECT * FROM conversations WHERE id=?').get(req.params.id));
+});
+// Mark chat read (Inbox open korle unread clear hoy)
+app.post('/api/conversations/:id/read', (req, res) => {
+  const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Chat pawa jay ni.' });
+  db.prepare('UPDATE conversations SET unread=0 WHERE id=?').run(req.params.id);
+  res.json({ ok: true });
 });
 
 // Customers: get + patch (note / hidden team note / ai_off)
@@ -669,7 +923,7 @@ app.get('/api/customers/:id', (req, res) => {
 app.patch('/api/customers/:id', (req, res) => {
   const c = db.prepare('SELECT * FROM customers WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Customer pawa jay ni.' });
-  const fields = ['name', 'phone', 'gender', 'channel', 'note', 'hidden_note', 'ai_off', 'do_not_contact'];
+  const fields = ['name', 'phone', 'gender', 'channel', 'note', 'hidden_note', 'ai_off', 'do_not_contact', 'labels'];
   const sets = [], vals = [];
   fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(req.body[f]); } });
   if (sets.length) db.prepare(`UPDATE customers SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
@@ -720,4 +974,37 @@ app.post('/api/orders/:id/review-request', (req, res) => {
   const text = 'Order confirm hoyeche! Kemon laglo — 1 theke 5 star-e rating din ⭐ (ek tap-e). Delivery-r 1 din por review link pathano hobe.';
   if (conv) addMessage(conv.id, 'agent', 'text', text);
   res.json({ ok: true, kind: 'rating', message: text });
+});
+
+// ---------- comments: reply (naam dhore uttor + inbox-e product) ----------
+app.post('/api/comments/:id/reply', (req, res) => {
+  const c = db.prepare('SELECT * FROM comments WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Comment pawa jay ni.' });
+  const { reply = '' } = req.body || {};
+  if (!reply) return res.status(400).json({ error: 'Uttor-ta likhte hobe.' });
+  db.prepare("UPDATE comments SET reply=?, status='replied' WHERE id=?").run(reply, c.id);
+  db.prepare('INSERT INTO notifications (target,text) VALUES (?,?)').run('Owner',
+    `Comment-e uttor deoa hoyeche (${c.commenter}) — naam dhore, carousel soho inbox-e pathano hoyeche.`);
+  res.json(db.prepare('SELECT * FROM comments WHERE id=?').get(c.id));
+});
+
+// ---------- orders: bulk dispatch (Approved/Processing/Ready to Ship -> In Transit) ----------
+app.post('/api/orders/bulk/dispatch', (req, res) => {
+  const { ids = [] } = req.body || {};
+  const results = [];
+  (Array.isArray(ids) ? ids : []).forEach(id => {
+    const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+    if (!o) { results.push({ id, ok: false, error: 'Order pawa jay ni.' }); return; }
+    if (!['Approved', 'Processing', 'Ready to Ship'].includes(o.status)) {
+      results.push({ id, ok: false, error: 'Ei status-er order dispatch kora jay na (' + o.status + ').' });
+      return;
+    }
+    const courier = o.courier || 'Steadfast';
+    const tracking = o.tracking_link || ('https://track.example/' + o.order_number);
+    db.prepare("UPDATE orders SET status='In Transit', courier=?, tracking_link=? WHERE id=?").run(courier, tracking, o.id);
+    const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
+    if (conv) addMessage(conv.id, 'agent', 'text', `Apnar parcel pathano hoyeche! 🚚 Courier: ${courier}. Tracking: ${tracking}`);
+    results.push({ id, ok: true, status: 'In Transit', courier, tracking_link: tracking });
+  });
+  res.json({ results });
 });

@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>InboxBondhu — Sob inbox ek jaygay</title>
+<link rel="stylesheet" href="site.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- ============ HEADER ============ -->
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="/"><span id="siteWordmark"><span class="lime-part">Inbox</span>Bondhu</span></a>
+    <nav class="site-nav" id="siteNav">
+      <a href="#how-it-works" data-i18n="navHow">কীভাবে কাজ করে</a>
+      <a href="#features" data-i18n="navFeatures">ফিচার</a>
+      <a href="#pricing" data-i18n="navPricing">খরচ</a>
+      <a href="#faq" data-i18n="navFaq">প্রশ্ন-উত্তর</a>
+    </nav>
+    <div class="lang-toggle" id="langToggle">
+      <button data-lang="bn" class="active">বাংলা</button>
+      <button data-lang="en">EN</button>
+    </div>
+    <div class="header-cta">
+      <a class="btn btn-outline" href="/login" data-i18n="navLogin">লগইন</a>
+      <a class="btn" href="/signup" data-i18n="navStart">ফ্রি শুরু করুন</a>
+    </div>
+    <button class="hamburger" id="hamburger" aria-label="Menu">☰</button>
+  </div>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow" data-i18n="heroEyebrow">AI AGENT FOR FACEBOOK, INSTAGRAM &amp; WHATSAPP</p>
+      <h1 data-i18n="heroH1">ব্যবসা চালান আপনি,<br>ঝামেলা সামলাবে <span class="lime">AI</span></h1>
+      <p class="sub" data-i18n="heroSub">Facebook Messenger, Instagram, আপনার ওয়েবসাইট আর WhatsApp-এ আপনার হয়ে কথা বলে, অর্ডার নেয়, আর কুরিয়ার পর্যন্ত সাজিয়ে দেয়।</p>
+      <div class="btn-row" style="margin-top:26px">
+        <a class="btn" href="/signup" data-i18n="heroBtn1">ফ্রি শুরু করুন</a>
+        <a class="btn btn-outline" href="/help" data-i18n="heroBtn2">লাইভ চ্যাটে প্রশ্ন করুন</a>
+      </div>
+      <p class="fineprint" data-i18n="heroFine">কোনো মাসিক ফি নেই · কার্ড লাগে না · <b>৳৫০ ফ্রি ক্রেডিট</b></p>
+    </div>
+    <div class="phone-wrap">
+      <div class="phone-float f1"><span class="dot"></span><span data-i18n="chip1">98% উত্তর ৫ সেকেন্ডের মধ্যে</span></div>
+      <div class="phone-float f2"><span class="dot"></span><span data-i18n="chip2">24/7, সকাল ৩টাতেও</span></div>
+      <div class="phone-float f3"><span class="dot"></span><span data-i18n="chip3">অর্ডার সিঙ্ক ০ ভুল</span></div>
+      <div class="phone">
+        <div class="phone-screen">
+          <div class="phone-status"><span>5:24</span><span>📶 📡 🔋</span></div>
+          <div class="phone-notch"></div>
+          <div class="phone-head">
+            <span class="ph-avatar">CB</span>
+            <div><div class="ph-name">Clothing Brand</div><div class="ph-active">● Active now</div></div>
+            <div class="ph-icons"><span>📞</span><span>📹</span></div>
+          </div>
+          <div class="phone-body">
+            <div class="msg-bubble left">আমার কাছে সাইজ ৪২ হবে?</div>
+            <div class="msg-bubble left">জি, সাইজ ৪২ আছে। দাম ৳2,450।<span class="ai-badge">AI</span></div>
+            <div class="mini-product">
+              <div class="mp-photo">👘</div>
+              <div class="mp-body">
+                <div class="mp-name">Ivory Embroidered Panjabi</div>
+                <div class="mp-meta">Code PJ2210 · Size 42</div>
+                <div class="mp-price">৳2,450</div>
+                <button class="mp-btn" type="button">Order Now</button>
+              </div>
+            </div>
+            <div class="msg-bubble right">Eti nite chai</div>
+            <div class="msg-bubble left">Thik ache! Order confirm korchi — thikana-ta din. 🙏</div>
+          </div>
+          <div class="phone-composer"><span>＋</span><span>📷</span><span>🖼️</span><span class="composer-field">Aa</span><span>😊</span><span>👍</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STATS ============ -->
+<section class="stats-band">
+  <div class="wrap stats-grid">
+    <div class="stat"><b data-i18n="stat1v">২৪/৭</b><span data-i18n="stat1l">AI সবসময় অনলাইন</span></div>
+    <div class="stat"><b data-i18n="stat2v">২ সেকেন্ড</b><span data-i18n="stat2l">গ্রাহকের অপেক্ষা</span></div>
+    <div class="stat"><b data-i18n="stat3v">৪০–৬০%</b><span data-i18n="stat3l">অর্ডার বাতিল কমে</span></div>
+    <div class="stat"><b data-i18n="stat4v">২x</b><span data-i18n="stat4l">মাসের রিভিউ ২ সেকেন্ডে তৈরি</span></div>
+  </div>
+</section>
+
+<!-- ============ CHANNELS ============ -->
+<section class="section">
+  <div class="wrap">
+    <p class="eyebrow" data-i18n="chEyebrow">CHANNELS · ONE AI</p>
+    <h2 data-i18n="chTitle">সব জায়গায় একই AI</h2>
+    <div class="grid grid-4" style="margin-top:28px">
+      <div class="channel-card"><h3>💬 Messenger</h3><p data-i18n="ch1">মেসেজ, কমেন্ট, ছবি, ভয়েস নোট — সব বোঝে</p></div>
+      <div class="channel-card"><h3>📸 Instagram</h3><p data-i18n="ch2">DM আর কমেন্টে উত্তর, প্রোডাক্ট ট্যাগ করে দেখায়</p></div>
+      <div class="channel-card"><h3>🌐 Website chat</h3><p data-i18n="ch3">আপনার সাইটে চ্যাট বসান, অর্ডারও নেয়</p></div>
+      <div class="channel-card"><h3>🟢 WhatsApp</h3><p data-i18n="ch4">অর্ডার, রিমাইন্ডার আর অফার পাঠায়</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ORDER JOURNEY ============ -->
+<section class="section" id="how-it-works" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">HOW IT WORKS · 7 STEPS</p>
+    <h2 data-i18n="jTitle">একটা অর্ডার যেভাবে যায়</h2>
+    <div style="margin-top:20px">
+      <div class="step"><div class="step-no">01</div><div><h3 data-i18n="j1t">গ্রাহক প্রোডাক্ট পাঠাল</h3><p data-i18n="j1d">দাম জানতে চাইল, AI দাম বলল — লিখে, ছবি দিয়ে, বা ভয়েস নোটে।</p><span class="tag">ছবি · ভয়েস · লেখা</span></div></div>
+      <div class="step"><div class="step-no">02</div><div><h3 data-i18n="j2t">AI অর্ডার নিল</h3><p data-i18n="j2d">আগে অর্ডার করেছিলেন? AI মনে রাখে। কনফার্ম করে, আর আপনার অনুমোদনের জন্য অপেক্ষা করে।</p><span class="tag">অনুমোদন পেন্ডিং</span></div></div>
+      <div class="step"><div class="step-no">03</div><div><h3 data-i18n="j3t">আপনি অনুমোদন দিলেন</h3><p data-i18n="j3d">এক ক্লিকেই অনুমোদন। না চাইলে থামিয়ে দিন — AI আর এগোবে না।</p><span class="tag">অনুমোদন — ১ ক্লিক</span></div></div>
+      <div class="step"><div class="step-no">04</div><div><h3 data-i18n="j4t">কুরিয়ারে পাঠানো</h3><p data-i18n="j4d">বুকিং নম্বর, ট্র্যাকিং লিংক, ডেলিভারি চার্জ, ফেরতের নীতিসহ সব তথ্য এক জায়গায়। আপনার টিমকে শুধু প্যাক করতে হয়।</p><span class="tag">কুরিয়ার + ট্র্যাকিং + হিসাব</span></div></div>
+      <div class="step"><div class="step-no">05</div><div><h3 data-i18n="j5t">ভয়েস নোট থেকে অর্ডার কনফার্ম</h3><p data-i18n="j5d">টাইপ না করে, গ্রাহক ভয়েস নোটে নাম, নম্বর, ঠিকানা বললেন — AI বুঝে নিল, অর্ডার কনফার্ম করল, আর আপনার ক্যাটালগের দাম অনুযায়ী রসিদ পাঠাল। ইংরেজি অক্ষরে লেখা বাংলাও বোঝে, আর বাংলায় উত্তর দেয়।</p><span class="tag">Voice → text → order #22987</span></div></div>
+      <div class="step"><div class="step-no">06</div><div><h3 data-i18n="j6t">ডেলিভারি আপডেট নিজে থেকেই</h3><p data-i18n="j6d">আর ফোন করে জানতে হবে না — 'পার্সেল কোথায়?' জিজ্ঞেস করলেই AI বলে দেয়।</p><span class="tag">ডেলিভারি আপডেট — ০ কল</span></div></div>
+      <div class="step"><div class="step-no">07</div><div><h3 data-i18n="j7t">কাজ শেষ? আবার অর্ডার</h3><p data-i18n="j7d">রিভিউ চায়, রিমাইন্ডার পাঠায়, আবার অর্ডার করে — ৪০–৬০% অর্ডার বাতিল কমে।</p><span class="tag">রিভিউ + রিমাইন্ডার</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DASHBOARD TIMELINE ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">DASHBOARD · INSIDE THE CHAT</p>
+    <h2 data-i18n="dbTitle">আপনার ড্যাশবোর্ড, চ্যাটের ভেতরেই</h2>
+    <div class="dash-mock" style="margin-top:28px">
+      <div class="dash-mock-bar"><i></i><i></i><i></i></div>
+      <div class="dash-mock-grid">
+        <div class="dash-mock-col">
+          <h5>Inbox</h5>
+          <div class="dm-chat active"><span class="dm-av">R</span><div><div class="dm-name">Rahim Uddin</div><div class="dm-prev">Panjabi-ta ki stock-e ache?</div></div></div>
+          <div class="dm-chat"><span class="dm-av">F</span><div><div class="dm-name">Farzana Rahman</div><div class="dm-prev">Voice note pathalam…</div></div></div>
+          <div class="dm-chat"><span class="dm-av">K</span><div><div class="dm-name">Karim Hossain</div><div class="dm-prev">Daam koto?</div></div></div>
+          <div class="dm-chat"><span class="dm-av">N</span><div><div class="dm-name">Nusrat Jahan</div><div class="dm-prev">Saree-r aro chobi din to</div></div></div>
+          <div class="dm-chat"><span class="dm-av">T</span><div><div class="dm-name">Tania Akter</div><div class="dm-prev">Eita ache?</div></div></div>
+        </div>
+        <div class="dash-mock-col">
+          <h5>Rahim Uddin · Messenger</h5>
+          <div class="dm-msg left">Assalamu Alaikum, Panjabi-ta ki stock-e ache?</div>
+          <div class="dm-msg right">Wa Alaikum Assalam Rahim bhai! Ji, stock-e ache. Size M, L, XL — daam ৳2,250.</div>
+          <div class="dm-msg left">L size lagbe. Delivery charge koto?</div>
+          <div class="dm-msg right">Dhaka-r vitore ৳70, baire ৳120. COD available.</div>
+          <div class="dm-msg left" style="background:#1B1E12;border:1px solid rgba(195,245,60,.35)">🧾 Bill — Panjabi (L) ৳2,250 + Delivery ৳70 = <b style="color:var(--lime)">৳2,320</b></div>
+        </div>
+        <div class="dash-mock-col">
+          <h5>Order · Customer</h5>
+          <div class="dm-kv">Order <b>IB-1001</b></div>
+          <div class="dm-kv">Status <b>Delivered</b></div>
+          <div class="dm-kv">Mot <b>৳2,320</b></div>
+          <div class="dm-kv">Courier <b>Steadfast</b></div>
+          <div class="dm-kv">Ager order <b>২টি</b></div>
+          <div class="dm-kv">Return risk <b style="color:#7CFC9A">নেই</b></div>
+          <div class="dm-kv">AI সহকারী <b>পাশে আছে</b></div>
+        </div>
+      </div>
+    </div>
+    <p class="eyebrow" style="margin-top:44px" data-i18n="dbMore">কথা বলা ছাড়া আর কী কী করতে পারে</p>
+    <div class="grid grid-2" style="margin-top:8px">
+      <div class="card"><span class="num">01</span><h3 data-i18n="db1t">আপনার ক্যাটালগ</h3><p class="muted" data-i18n="db1d">প্রোডাক্টের ছবি, দাম, সাইজ, স্টক AI জানে — ভুল দাম বলে না</p></div>
+      <div class="card"><span class="num">02</span><h3 data-i18n="db2t">অর্ডার খাতা</h3><p class="muted" data-i18n="db2d">সব অর্ডার এক জায়গায় — অনুমোদন, কুরিয়ার, পেমেন্ট, ডেলিভারি</p></div>
+      <div class="card"><span class="num">03</span><h3 data-i18n="db3t">AI সহকারী</h3><p class="muted" data-i18n="db3d">চ্যাটের পাশে বসে আপনার টিমকে সাহায্য করে</p></div>
+      <div class="card"><span class="num">04</span><h3 data-i18n="db4t">রিপোর্ট</h3><p class="muted" data-i18n="db4d">আজ কত মেসেজ, কত অর্ডার, কী বিক্রি হলো — মাসের রিভিউ ২ সেকেন্ডে</p></div>
+      <div class="card"><span class="num">05</span><h3 data-i18n="db5t">Lead, আপনার পছন্দের মতো</h3><p class="muted" data-i18n="db5d">নতুন গ্রাহককে আলাদা করে দেখুন, অফার পাঠান</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="section" id="features" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">FEATURES · EVERYTHING IT DOES</p>
+    <h2 data-i18n="ftTitle">যা যা করতে পারে</h2>
+    <div class="grid grid-3" style="margin-top:28px">
+      <div class="feature-card"><div class="f-icon">💬</div><h3 data-i18n="f1t">সব চ্যানেলে উত্তর দেয়</h3><p data-i18n="f1d">Messenger, Instagram, WhatsApp, Website — একটাই AI</p></div>
+      <div class="feature-card"><div class="f-icon">🖼️</div><h3 data-i18n="f2t">প্রোডাক্টের ছবি দেখে চেনে</h3><p data-i18n="f2d">ছবি, লাইভ স্ক্রিনশট, ভিডিও — ক্যাটালগ থেকে মিলিয়ে দেয়</p></div>
+      <div class="feature-card"><div class="f-icon">📦</div><h3 data-i18n="f3t">অর্ডার নেয়</h3><p data-i18n="f3d">নাম, ফোন, ঠিকানা নিয়ে অর্ডার কনফার্ম করে, বিল পাঠায়</p></div>
+      <div class="feature-card"><div class="f-icon">🎤</div><h3 data-i18n="f4t">ভয়েস নোট বোঝে</h3><p data-i18n="f4d">ভয়েস নোট থেকে নাম, ফোন, ঠিকানা বুঝে অর্ডার নেয়</p></div>
+      <div class="feature-card"><div class="f-icon">🌏</div><h3 data-i18n="f5t">বাংলা, ইংরেজি, বাংলিশ</h3><p data-i18n="f5d">তিন ভাষাতেই কথা বলে, বাংলায় উত্তর দেয়</p></div>
+      <div class="feature-card"><div class="f-icon">🤝</div><h3 data-i18n="f6t">মানুষের হাতে দেয়</h3><p data-i18n="f6d">দরকার হলে এক ক্লিকে চ্যাট টিমের হাতে চলে যায়</p></div>
+      <div class="feature-card"><div class="f-icon">🔔</div><h3 data-i18n="f7t">রিমাইন্ডার পাঠায়</h3><p data-i18n="f7d">ভদ্রভাবে, একবারই — যাদের বলা উচিত নয়, তাদের নয়</p></div>
+      <div class="feature-card"><div class="f-icon">📞</div><h3 data-i18n="f8t">Call Desk (ফোনের টিম)</h3><p data-i18n="f8d">কল তালিকা, কল রেকর্ড — ফোনের টিমও এক জায়গায়</p></div>
+      <div class="feature-card"><div class="f-icon">📜</div><h3 data-i18n="f9t">আপনার নিয়ম শেখে</h3><p data-i18n="f9d">নিজের ভাষায় নিয়ম লিখুন — AI শিখে নেয়</p></div>
+      <div class="feature-card"><div class="f-icon">👥</div><h3 data-i18n="f10t">আপনার টিমের সাথে</h3><p data-i18n="f10d">সীমাহীন টিমমেট, অ্যাসাইন, নোট, টিকিট</p></div>
+      <div class="feature-card"><div class="f-icon">🔒</div><h3 data-i18n="f11t">আপনার ডেটা আপনারই</h3><p data-i18n="f11d">গ্রাহকের তথ্য বিক্রি হয় না, ডিলিট করলে মুছে যায়</p></div>
+      <div class="feature-card"><div class="f-icon">💰</div><h3 data-i18n="f12t">কোনো মাসিক ফি নেই</h3><p data-i18n="f12d">প্রতি গ্রাহকের সাথে কথা বলার খরচ ৳১–২</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ AGENT DESK ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">AGENT DESK · YOUR AI TEAM</p>
+    <h2 data-i18n="adTitle">এজেন্ট ডেস্ক — আপনার AI টিম</h2>
+    <p class="lead" data-i18n="adSub">আপনার টিম আর AI একসাথে কাজ করে।</p>
+    <div class="grid grid-2" style="margin-top:28px">
+      <div class="card">
+        <h3>🤖 <span data-i18n="ad1t">আপনার এজেন্ট কীভাবে কাজ করে — দেখুন</span></h3>
+        <p class="muted" data-i18n="ad1d">ভুল উত্তরে thumbs-down দিলে AI নিজে ভুলের জায়গা খুঁজে শুধু ওই জায়গা ঠিক করে। ভালো উত্তরে thumbs-up দিলে সেটা শিখে নেয়। নিয়ম নিজের ভাষায় লিখুন — এজেন্ট লিখে, নিজে টেস্ট করে, আপনি হ্যাঁ বললে তবেই লাইভ হয়।</p>
+        <div style="margin-top:14px">
+          <div class="dm-msg left" style="max-width:100%">👎 ভুল reply: "Delivery charge ৳50"</div>
+          <div class="dm-msg right" style="max-width:100%">✅ ঠিক হলো: "Delivery charge Dhaka-r vitore ৳70, baire ৳120"</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>📞 <span data-i18n="ad2t">Call Desk — আপনার ফোনের টিম</span></h3>
+        <p class="muted" data-i18n="ad2d">কল তালিকা, কলারের নম্বর দেখে না, সারাদিনের কাজ, কল রেকর্ড — সব এক জায়গায়।</p>
+        <table class="cmp-table" style="margin-top:14px">
+          <thead><tr><th>Caller</th><th>Customer</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td>0171•••••••</td><td>Rahim Uddin</td><td class="ai-col">✓ Done</td></tr>
+            <tr><td>0172•••••••</td><td>Farzana Rahman</td><td class="ai-col">✓ Done</td></tr>
+            <tr><td>0173•••••••</td><td>Karim Hossain</td><td>Pending</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SERVICES ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">SERVICES · NOT JUST SHOPS</p>
+    <h2 data-i18n="svTitle">শুধু শপ নয়, সার্ভিস ব্যবসাও</h2>
+    <div class="grid grid-3" style="margin-top:28px">
+      <div class="feature-card"><div class="f-icon">📅</div><h3 data-i18n="sv1t">অ্যাপয়েন্টমেন্ট বুকিং</h3><p data-i18n="sv1d">গ্রাহক নিজেই সময় বুক করে — AI কনফার্ম করে দেয়</p></div>
+      <div class="feature-card"><div class="f-icon">⏰</div><h3 data-i18n="sv2t">আগে থেকে জানিয়ে দেওয়া</h3><p data-i18n="sv2d">বুকিংয়ের আগে রিমাইন্ডার পাঠায়, কেউ ভুলে যায় না</p></div>
+      <div class="feature-card"><div class="f-icon">🏥</div><h3 data-i18n="sv3t">কোচিং, ক্লিনিক, সেলুন, ট্রাভেল এজেন্সি, আইনজীবী</h3><p data-i18n="sv3d">যেকোনো সার্ভিস ব্যবসার জন্যই কাজ করে</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ COMPARISON ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">MODERATOR VS AI</p>
+    <h2 data-i18n="cpTitle">মডারেটর নাকি AI?</h2>
+    <table class="cmp-table" style="margin-top:28px">
+      <thead><tr><th></th><th data-i18n="cpMod">মডারেটর</th><th>AI</th></tr></thead>
+      <tbody>
+        <tr><td data-i18n="cp1">খরচ</td><td>৳১৫,০০০/মাস</td><td class="ai-col">৳১–২/গ্রাহক</td></tr>
+        <tr><td data-i18n="cp2">রাতের মেসেজ</td><td>ঘুমায়</td><td class="ai-col">২৪/৭</td></tr>
+        <tr><td data-i18n="cp3">একসাথে কতজন</td><td>১ জন</td><td class="ai-col">একসাথে শত শত</td></tr>
+        <tr><td data-i18n="cp4">ভুল দাম</td><td>মাঝে মাঝে</td><td class="ai-col">ক্যাটালগ থেকে</td></tr>
+        <tr><td data-i18n="cp5">ছুটির দিন</td><td>ছুটি নেয়</td><td class="ai-col">ছুটি নেই</td></tr>
+      </tbody>
+    </table>
+    <p class="verdict" data-i18n="cpVerdict">AI মডারেটরের বদলি নয় — <span class="lime">মডারেটরকে শক্তিশালী করে।</span></p>
+  </div>
+</section>
+
+<!-- ============ PRICING ============ -->
+<section class="section" id="pricing" style="padding-top:20px">
+  <div class="wrap center">
+    <p class="eyebrow">PRICING · NO MONTHLY FEE</p>
+    <h2 data-i18n="prTitle">খরচ কত? সোজা হিসাব।</h2>
+    <p class="lead" data-i18n="prSub">মডারেটরের চেয়ে সস্তা, আর ১০ গুণ বেশি কাজ করে।</p>
+    <div class="price-card" style="margin-top:28px">
+      <p class="eyebrow" data-i18n="prOne">একটাই হিসাব</p>
+      <div class="big"><span data-i18n="prBig">প্রতি গ্রাহকের সাথে<br>কথা বলার খরচ</span> <span class="lime">৳১–২</span></div>
+      <p class="muted" style="margin-top:12px" data-i18n="prNote">মাসিক ফি নেই, চুক্তি নেই, লুকানো চার্জ নেই।</p>
+      <div class="recharge-chips">
+        <span class="chip">৳৫০০</span><span class="chip sel">৳১,০০০</span><span class="chip">৳২,০০০</span><span class="chip">৳৫,০০০</span>
+      </div>
+      <p class="included" data-i18n="prInc">যা যা আছে: <b>সীমাহীন প্রোডাক্ট · সীমাহীন টিমমেট · সব চ্যানেল · সব ফিচার</b></p>
+      <p class="muted small" style="margin-top:14px" data-i18n="prTop">৳৫০ ফ্রি ক্রেডিট (সাইন আপে), প্রথম রিচার্জ ৳১,০০০ থেকে শুরু, পরের রিচার্জ ৳২,০০০।</p>
+      <div class="btn-row" style="justify-content:center;margin-top:18px">
+        <a class="btn" href="/signup" data-i18n="prCta">আজই শুরু করুন — ৳৫০ ফ্রি ক্রেডিট, কার্ড ছাড়া</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ZERO RISK + DATA ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap">
+    <div class="grid grid-2">
+      <div class="card">
+        <p class="eyebrow">ZERO RISK</p>
+        <h3 data-i18n="zrTitle">শূন্য ঝুঁকি</h3>
+        <p class="muted">✓ <span data-i18n="zr1">ভুল দাম বলে না — ক্যাটালগ থেকে দাম নেয়</span><br>
+        ✓ <span data-i18n="zr2">আপনার অনুমোদন ছাড়া অর্ডার পাঠায় না</span><br>
+        ✓ <span data-i18n="zr3">মানুষ চাইলে এক ক্লিকে হাতে নেয়</span><br>
+        ✓ <span data-i18n="zr4">আপনার ডেটা আপনারই, বিক্রি হয় না</span></p>
+      </div>
+      <div class="card">
+        <p class="eyebrow">YOUR DATA</p>
+        <h3 data-i18n="dtTitle">আপনার ডেটা, আপনার নিয়মে</h3>
+        <p class="muted">✓ <span data-i18n="dt1">আপনার গ্রাহকের তথ্য আপনারই</span><br>
+        ✓ <span data-i18n="dt2">Meta-র সাথে শেয়ার হয় না</span><br>
+        ✓ <span data-i18n="dt3">ডিলিট করলে মুছে যায়</span><br>
+        ✓ <span data-i18n="dt4">সার্ভার এনক্রিপ্টেড — নিরাপদে থাকে</span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SETUP TIMELINE ============ -->
+<section class="section" style="padding-top:20px">
+  <div class="wrap center">
+    <p class="eyebrow">SETUP · 30 MINUTES</p>
+    <h2 data-i18n="stTitle">শুরু করতে কতক্ষণ? ৩০ মিনিট</h2>
+    <div class="timeline" style="margin-top:36px">
+      <div class="t-step"><div class="t-num">১</div><h3 style="font-size:17px" data-i18n="st1t">সাইন আপ করুন</h3><div class="t-time">৫ মিনিট</div></div>
+      <div class="t-step"><div class="t-num">২</div><h3 style="font-size:17px" data-i18n="st2t">Facebook পেজ যুক্ত করুন</h3><div class="t-time">১০ মিনিট</div></div>
+      <div class="t-step"><div class="t-num">৩</div><h3 style="font-size:17px" data-i18n="st3t">প্রোডাক্ট যোগ করুন</h3><div class="t-time">১০ মিনিট</div></div>
+      <div class="t-step"><div class="t-num">৪</div><h3 style="font-size:17px" data-i18n="st4t">AI শেখান</h3><div class="t-time">৫ মিনিট</div></div>
+      <div class="t-step"><div class="t-num">৫</div><h3 style="font-size:17px" data-i18n="st5t">লাইভ (চালু করুন)</h3><div class="t-time">✓</div></div>
+    </div>
+    <p class="muted" style="margin-top:28px" data-i18n="stNote">সেটআপে সাহায্য লাগলে আমাদের টিম করে দেবে — ফ্রি।</p>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="section" id="faq" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow">FAQ · 10 QUESTIONS</p>
+    <h2 data-i18n="fqTitle">আরও জানতে চান?</h2>
+    <div style="margin-top:28px" id="faqList"></div>
+  </div>
+</section>
+
+<!-- ============ FINAL CTA ============ -->
+<section class="final-cta">
+  <div class="wrap">
+    <h2 data-i18n="ctaTitle">আজই শুরু করুন — <span class="lime">৳৫০ ফ্রি ক্রেডিট</span>, কার্ড লাগে না।</h2>
+    <p data-i18n="ctaSub">৩০ মিনিটেই আপনার AI এজেন্ট চালু হবে।</p>
+    <div class="btn-row" style="justify-content:center;margin-top:22px">
+      <a class="btn" href="/signup" data-i18n="ctaBtn1">ফ্রি শুরু করুন</a>
+      <a class="btn btn-outline" href="/help" data-i18n="ctaBtn2">লাইভ চ্যাটে প্রশ্ন করুন</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="logo" href="/"><span id="footerWordmark"><span class="lime-part">Inbox</span>Bondhu</span></a>
+        <p class="footer-note" data-i18n="footNote">Sob inbox ek jaygay — আপনার ব্যবসার AI এজেন্ট।</p>
+        <div class="pay-chips"><span>Visa</span><span>Mastercard</span><span>Amex</span><span>bKash</span><span>Nagad</span><span>Rocket</span><span>Upay</span><span>Internet Banking</span></div>
+      </div>
+      <div>
+        <h4 data-i18n="footProduct">Product</h4>
+        <ul>
+          <li><a href="#features" data-i18n="navFeatures">ফিচার</a></li>
+          <li><a href="#pricing" data-i18n="navPricing">খরচ</a></li>
+          <li><a href="/help">Help</a></li>
+          <li><a href="/partners">Partners</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footCompany">Company</h4>
+        <ul>
+          <li><a href="/about">About us</a></li>
+          <li><a href="/careers">Careers</a></li>
+          <li><a href="/partners">Partners</a></li>
+          <li><a href="/help">Contact — [bracket]</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footLegal">Legal</h4>
+        <ul>
+          <li><a href="/privacy">Privacy</a></li>
+          <li><a href="/terms">Terms</a></li>
+          <li><a href="/security">Security</a></li>
+          <li><a href="/refund-policy">Refunds</a></li>
+          <li><a href="/data-deletion">Data deletion</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>©2026 <span class="foot-brand">InboxBondhu</span></span>
+      <span data-i18n="footContact">যোগাযোগ: [bracket]</span>
+    </div>
+  </div>
+</footer>
+
+<!-- ============ HELP FAB ============ -->
+<button class="help-fab" id="helpFab" aria-label="সাহায্য ও যোগাযোগ">🎧</button>
+<div class="help-panel" id="helpPanel" hidden>
+  <div class="help-panel-head"><span data-i18n="hpTitle">সাহায্য ও যোগাযোগ</span><button id="helpPanelClose" aria-label="Close">✕</button></div>
+  <div class="help-panel-body">
+    <p data-i18n="hpBody">প্রশ্ন থাকলে Help page-e ১৪৯টি প্রশ্নের উত্তর আছে, আর লাইভ চ্যাটে জিজ্ঞেস করলে আমাদের AI এজেন্ট সাধারণত এক মিনিটের মধ্যে উত্তর দেয়।</p>
+    <a class="btn" href="/help" data-i18n="hpBtn">Help page খুলুন</a>
+  </div>
+</div>
+
+<script src="site.js"></script>
+</body>
+</html>

@@ -77,9 +77,59 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS broadcasts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, offer TEXT, audience TEXT, hours INTEGER DEFAULT 12,
     sent_count INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, post TEXT, commenter TEXT, text TEXT,
+    status TEXT DEFAULT 'new', created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, body TEXT, kind TEXT DEFAULT 'announcement',
+    status TEXT DEFAULT 'draft', created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS knowledge (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, body TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, source TEXT, action TEXT, detail TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, text TEXT, screenshots TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS help_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT, text TEXT, status TEXT DEFAULT 'open',
+    created_at TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS call_list (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_name TEXT, masked_phone TEXT,
+    status TEXT DEFAULT 'pending', duration TEXT DEFAULT '—', time_text TEXT DEFAULT '',
+    note TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY, value TEXT);
   `);
+  // Bookings: add-booking dialog-er extra field-gulo (purono DB-teo jeno thake)
+  const bookingCols = [
+    ['customer_name', "TEXT DEFAULT ''"], ['phone', "TEXT DEFAULT ''"],
+    ['price', 'INTEGER DEFAULT 0'], ['time_words', "TEXT DEFAULT ''"],
+    ['note', "TEXT DEFAULT ''"],
+  ];
+  bookingCols.forEach(([col, def]) => {
+    try { db.exec(`ALTER TABLE bookings ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
+  // Comments: reply column (post-er comment-e uttor deoar jonno)
+  try { db.exec(`ALTER TABLE comments ADD COLUMN reply TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Inbox (real screenshot): conversations — done / assignee / last_sender;
+  // customers — labels (Add a label); notifications — rich handover fields.
+  const convCols = [
+    ['done', 'INTEGER DEFAULT 0'], ['assignee', "TEXT DEFAULT ''"], ['last_sender', "TEXT DEFAULT ''"],
+  ];
+  convCols.forEach(([col, def]) => {
+    try { db.exec(`ALTER TABLE conversations ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
+  try { db.exec(`ALTER TABLE customers ADD COLUMN labels TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  const notifCols = [
+    ['kind', "TEXT DEFAULT 'ai-alert'"], ['customer_name', "TEXT DEFAULT ''"],
+    ['reason', "TEXT DEFAULT ''"], ['quote', "TEXT DEFAULT ''"],
+    ['ai_action', "TEXT DEFAULT ''"], ['conversation_id', 'INTEGER'],
+  ];
+  notifCols.forEach(([col, def]) => {
+    try { db.exec(`ALTER TABLE notifications ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
+  });
   // Seed sudhu tokhon-i jokhon users table khali — file ache kintu khali thakleo
   // (Render restart/redeploy-e file wipe holeo) demo data abar toiri hobe.
   const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
@@ -253,9 +303,46 @@ function seed(db) {
   at.run('Delivery charge ৳50','Vul daam boleche — asol charge Dhaka ৳70','Delivery charge Dhaka-r vitore ৳70, baire ৳120.','down');
   at.run('Ji, stock-e ache.','Customer khushi hoyeche','Ji, stock-e ache!','up');
   // --- notifications ---
-  const n = db.prepare('INSERT INTO notifications (target,text,read) VALUES (?,?,?)');
-  n.run('Team','Ragi customer Mizanur Rahman-er chat team-e pathano hoyeche — ticket khula ache.','2026-11-30 02:12:00');
-  n.run('Owner','Notun order IB-1007 — Tania Akter, Kurti ৳1,450.','2026-11-30 11:56:00');
+  const n = db.prepare(`INSERT INTO notifications
+    (target,text,read,created_at,kind,customer_name,reason,quote,ai_action,conversation_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  // done=1 (read) rows = Done tab; done=0 row = Needs attention (populated layout).
+  n.run('Team','Ragi customer Mizanur Rahman-er chat team-e pathano hoyeche — ticket khula ache.',
+    1,'2026-11-30 02:12:00','handover','Mizanur Rahman','রাগী কাস্টমার — রাত ২টায় পার্সেল না পেয়ে রেগে গেছেন',
+    'Apnara ki manush naki robot? Baje service!','Reply calmly, do not argue — hand to the team',7);
+  n.run('Owner','Notun order IB-1007 — Tania Akter, Kurti ৳1,450.',
+    1,'2026-11-30 11:56:00','order','Tania Akter','নতুন অর্ডার IB-1007 — Kurti ৳1,450',
+    'Eita ache?','Confirm the order and share the bill',8);
+  n.run('Owner','Unanswered chat: Karim Hossain — daam shune chup hoye geche, follow-up baki.',
+    0,'2026-11-29 06:45:00','followup','Karim Hossain','দাম শুনে চুপ হয়ে গেছেন — ফলো-আপ দরকার',
+    'Daam koto?','Follow up once, politely — one reminder only',3);
+  // --- comments (post-er comment) ---
+  const cm = db.prepare('INSERT INTO comments (post,commenter,text,created_at) VALUES (?,?,?,?)');
+  cm.run('Panjabi — Eid collection post','Rahim Uddin','Price?','2026-11-30 11:18:00');
+  cm.run('Saree — Handloom post','Nusrat Jahan','Aro chobi din to, please','2026-11-30 09:14:00');
+  cm.run('Kurti — Daily wear post','Tania Akter','Eita ache?','2026-11-30 11:55:00');
+  // --- announcements (1 ta live top-line) ---
+  const an = db.prepare('INSERT INTO announcements (title,body,kind,status) VALUES (?,?,?,?)');
+  an.run('নতুন: Call Desk — যাঁরা লিখেছেন কিন্তু কেনেননি, তাঁদের কল লিস্ট নিজে থেকেই তৈরি হয়','Call Desk-e jara likheche kintu keneni, tader call list nije thekei toiri hoy.','top-line','live');
+  // --- knowledge (AI jekhan theke uttor ney) ---
+  const kn = db.prepare('INSERT INTO knowledge (title,body) VALUES (?,?)');
+  kn.run('Delivery charge','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳120. COD available.');
+  kn.run('Return policy','7 din-er vitore product ferot/exchange kora jabe, jodi product-e kono somossa thake.');
+  kn.run('bKash payment','bKash number: 01700000000 (Send Money). Taka pathanor por screenshot-ta diben. 11 digit thik ache kina check koro.');
+  // --- activity log ---
+  const ac = db.prepare('INSERT INTO activity (actor,source,action,detail,created_at) VALUES (?,?,?,?,?)');
+  ac.run('AI','AI','Answered chat','Rahim Uddin-ke Panjabi-r daam janano hoyeche','2026-11-30 11:20:00');
+  ac.run('Owner','Dashboard','Approved order','Order IB-1005 approve kora hoyeche','2026-11-30 11:50:00');
+  ac.run('AI','Auto-Revert','Follow-up sent','Karim Hossain-ke follow-up pathano hoyeche','2026-11-30 06:00:00');
+  ac.run('Team','Dashboard','Ticket opened','Mizanur Rahman-er jonno ticket khula hoyeche','2026-11-30 02:12:00');
+  ac.run('AI','AI','Answered chat','Farzana Rahman-er voice note theke order neoa hoyeche','2026-11-30 10:06:00');
+  // --- call list (Call Desk — caller-er asol number gopon) ---
+  const cl = db.prepare('INSERT INTO call_list (customer_name,masked_phone,status,duration,time_text,note) VALUES (?,?,?,?,?,?)');
+  cl.run('Rahim Uddin','0171•••••••','done','4:32','11:20 AM','Panjabi (L) order confirm — delivery ৳70, COD.');
+  cl.run('Farzana Rahman','0172•••••••','done','6:05','10:05 AM','Voice note theke order — Kurti, thikana Dhanmondi.');
+  cl.run('Karim Hossain','0173•••••••','pending','—','09:40 AM','Daam shune chup — call-back dite hobe.');
+  cl.run('Mizanur Rahman','0177•••••••','ticket','8:14','02:12 AM','Ragi customer — parcel na peye rege geche, ticket khula.');
+  cl.run('Tania Akter','0178•••••••','done','2:47','11:55 AM','"Eita ache?" — Kurti dekhano hoyeche.');
 }
 
 module.exports = { initDb };

@@ -6,7 +6,12 @@
 // jekono notun vashay uttor dey; brain na thakle (key nei / down / rate
 // limit) niche rule branches-i fallback — kichu vangbe na.
 const brain = require('./ai-brain');
-const SALAM_WORDS = ['assalamu alaikum','assalamualaikum','assalamu','alaikum','salam','hello','hi','hey','adaab'];
+// Asol salam shudhu egulo — 'hi'/'hello'/'hey' salam NOY, sadharon greeting.
+// SALAM_WORDS (union) normalize/isGreetingOnly-er jonno thakbe — 'hi' ekhono
+// greeting-only hisebe gonno hobe, kintu salam reply debe na.
+const TRUE_SALAM_WORDS = ['assalamu alaikum','assalamualaikum','assalamu','alaikum','salam','adaab','আসসালামু আলাইকুম','আসসালামু','আলাইকুম','সালাম'];
+const GREETING_WORDS = ['hello','hi','hey'];
+const SALAM_WORDS = [...TRUE_SALAM_WORDS, ...GREETING_WORDS];
 const FILLER_WORDS = ['please','plz','bhai','bhaiya','apu','sir','maam','madam','ta','ti','na','ki','ekta','ektu'];
 
 function stripEmojis(s) {
@@ -20,9 +25,20 @@ function normalize(s) {
   const words = t.split(' ').filter(w => w && !SALAM_WORDS.includes(w) && !FILLER_WORDS.includes(w));
   return words.join(' ');
 }
+// Shobdo-sima (word boundary) diye milao — substring NOY: 'hi' jeno
+// 'shirt'/'this'/'which'-er vitore na mele, 'salam' jeno 'salamander'-e na mele.
+function wordPadded(s) {
+  let t = stripEmojis(String(s || '')).toLowerCase();
+  t = t.replace(/[?!।.,;:()"']/g, ' ').replace(/\s+/g, ' ').trim();
+  return ' ' + t + ' ';
+}
 function hasSalam(s) {
-  const t = stripEmojis(String(s || '')).toLowerCase();
-  return SALAM_WORDS.some(w => t.includes(w));
+  const t = wordPadded(s);
+  return TRUE_SALAM_WORDS.some(w => t.includes(' ' + w + ' '));
+}
+function hasPlainGreeting(s) {
+  const t = wordPadded(s);
+  return GREETING_WORDS.some(w => t.includes(' ' + w + ' '));
 }
 function isGreetingOnly(s) {
   return normalize(s) === '';
@@ -371,8 +387,12 @@ async function agentReply(db, conversation, text, opts = {}) {
     return { reply: null, source: 'human', steps: [], cost: 0, blocked: 'Chat human-er hate — agent chup.' };
   }
 
-  const salam = hasSalam(text) ? (customer && customer.gender === 'female' ? 'Wa Alaikum Assalam' : 'Wa Alaikum Assalam') : '';
-  const greet = salam ? `${salam} ${name} ${honorific}! ` : '';
+  // Sommodhon: naam AR sommodhon ekshathe noy — hoy naam, noy sommodhon.
+  // Salam pele: bhai-style-e "Siam bhai", sir-style-e sudhu "Sir".
+  // Sadharon greeting (hi/hello/hey): salam noy, sudhu "Hi!".
+  const address = aiAddress === 'bhai' ? `${name} ${honorific}` : honorific;
+  const greet = hasSalam(text) ? `Wa Alaikum Assalam, ${address}! `
+    : (hasPlainGreeting(text) ? 'Hi! ' : '');
 
   // 0a) Postback "এটি নিতে চাই — CODE · name · category" (product card-er button):
   // card abar pathao + naam/phone/thikana chao. Draft kholo.
@@ -783,4 +803,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };
+module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords };

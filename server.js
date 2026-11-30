@@ -875,6 +875,72 @@ app.post('/api/products/match', (req, res) => {
 // Product-er chobi upload: file input theke data URL hisebe ase (JSON-e),
 // public/uploads/-e save hoy, products.photo-te path thake. Image URL dileo
 // cholbe (fallback). Uploads kokhono git-e jay na (.gitignore).
+
+// CSV parse (catalog feed): quoted field-e comma thakte pare — sadharon split noy.
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cur = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
+      else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cur); cur = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+// Page catalog sync: Facebook catalog feed (Google Sheets CSV — id/title/
+// description/availability/price/link/image_link) theke page-er asol product
+// (asol chobi + daam soho) products table-e ano. Demo product thakbe;
+// page-er product source='catalog' hobe — AI seguloke age dekhbe, ar
+// Messenger card-e asol chobi (image_url) jabe. Sync mane replace: ager
+// catalog product muche notun set asbe.
+app.post('/api/products/sync-catalog', async (req, res) => {
+  const feedUrl = String((req.body && req.body.feedUrl) || '').trim();
+  if (!/^https?:\/\//i.test(feedUrl)) return res.status(400).json({ error: 'Catalog feed-er CSV URL dite hobe.' });
+  try {
+    const r = await fetch(feedUrl, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return res.status(400).json({ error: 'Feed khola jay ni (HTTP ' + r.status + ').' });
+    const rows = parseCsv(await r.text());
+    if (!rows.length) return res.status(400).json({ error: 'Feed-e kono product pelam na.' });
+    const header = rows[0].map(h => String(h || '').trim().toLowerCase());
+    const idx = (name) => header.indexOf(name);
+    const iId = idx('id'), iTitle = idx('title'), iDesc = idx('description'),
+      iAvail = idx('availability'), iPrice = idx('price'), iImg = idx('image_link');
+    if (iId < 0 || iTitle < 0 || iPrice < 0) return res.status(400).json({ error: 'Feed-er column milche na (id/title/price lagbe).' });
+    const catOf = (title) => /t-?shirt/i.test(title) ? 'Men' : /panjabi/i.test(title) ? 'Men'
+      : /saree|sharee/i.test(title) ? 'Women' : /kurti/i.test(title) ? 'Women' : 'General';
+    const removed = db.prepare("DELETE FROM products WHERE source='catalog'").run();
+    const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
+      VALUES (?,?,?,?,?,?,?,?,?,'2-3 din',?,'catalog')`);
+    let inserted = 0;
+    for (const row of rows.slice(1)) {
+      const code = String(row[iId] || '').trim();
+      const title = String(row[iTitle] || '').trim();
+      const priceNum = parseFloat(String(row[iPrice] || '').replace(/[^0-9.]/g, ''));
+      if (!code || !title || !priceNum) continue;
+      const inStock = String(row[iAvail] || '').toLowerCase().includes('in stock');
+      // Stock: feed-e sudhu "in stock" thake, songkha thake na — test-er jonno
+      // 10 dhora holo; asol stock seller Products page-e bodle nibe.
+      ins.run(title, '', Math.round(priceNum), '', inStock ? 10 : 0,
+        String(row[iImg] || '').trim(), catOf(title),
+        String(row[iDesc] || '').trim().slice(0, 500), '', code);
+      inserted++;
+    }
+    logActivity('Owner', 'Products', 'Catalog sync', `${inserted} ta page product sync holo`);
+    res.json({ ok: true, synced: inserted, removed: removed.changes || 0 });
+  } catch (e) {
+    res.status(500).json({ error: 'Sync hoy ni: ' + String(e && e.message || e).slice(0, 150) });
+  }
+});
 const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 function parseDataImage(dataUrl) {

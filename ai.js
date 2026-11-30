@@ -66,14 +66,27 @@ function canonicalize(s) {
 }
 
 // --- Product lookup from the seller's own list (never invented). ---
+// Score kore sajano: message-er shobdo joto beshi product-er naam-e mile,
+// toto upore (\"Red Panjabi\" -> Red Panjabi-i pabe, sob Panjabi noy); soman
+// score-e page catalog-er product age (page-er asol product-i asol), tarpor id.
 function findProducts(db, text) {
   const norm = canonicalize(normalize(text));
+  const words = norm.split(' ').filter(w => w.length > 2);
   const rows = db.prepare('SELECT * FROM products').all();
   return rows.filter(p => {
     const hay = canonicalize(normalize(p.name + ' ' + p.name_bn + ' ' + p.category + ' ' + (p.code || '')));
-    return norm.split(' ').some(w => w.length > 2 && hay.includes(w)) ||
+    return words.some(w => hay.includes(w)) ||
       hay.split(' ').some(w => w.length > 2 && norm.includes(w));
-  });
+  }).map(p => {
+    const hay = canonicalize(normalize(p.name + ' ' + p.name_bn + ' ' + p.category + ' ' + (p.code || '')));
+    // Score: puro shobdo milte hobe — substring noy ("red" diye "embroidered"
+    // milto, tai Dark Brown-o Red Panjabi-r sathe tie korto).
+    const hayWords = hay.split(' ').filter(Boolean);
+    p._score = words.filter(w => hayWords.includes(w)).length;
+    return p;
+  }).sort((a, b) => (b._score - a._score)
+    || (((a.source || 'demo') === 'catalog' ? 0 : 1) - ((b.source || 'demo') === 'catalog' ? 0 : 1))
+    || (a.id - b.id));
 }
 function findProductByCode(db, code) {
   if (!code) return null;
@@ -447,13 +460,25 @@ function agentReply(db, conversation, text, opts = {}) {
   // 0d) Daam/stock proshno — context dhore: message-e product-er naam thakle
   // sei product, na thakle ei chat-e sesh je product niye kotha hoyeche seta.
   // Card soho uttor jabe. Save Reply-er generic daam-list (5 product) jeno
-  // age jite na jay — tai Save Reply-er agei.
+  // age jite na jay — tai Save Reply-er agei. Ekoi score-e koyta product
+  // mille (jemon prothom bar "Panjabi ache?") option gulo dekhiye dao.
   if (priceAsked(text) || stockAsked(text)) {
     const named = findProducts(db, text);
     const p = named.length ? named[0] : lastProductInConversation(db, conversation.id);
     if (p) {
-      const line = `${p.name} (${p.name_bn}) — ৳${p.price}, size ${p.size}, stock ${p.stock > 0 ? p.stock + ' ta ache' : 'sesh'}`;
-      return { card: p, reply: `${greet}${line}\nOrder korte chaile bolun — COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+      if (named.length > 1 && named[0]._score === named[1]._score) {
+        const tied = named.filter(x => x._score === named[0]._score);
+        // Page catalog-er product thakle sudhu seguloi dekhabe (demo product
+        // list-e dhukbe na) — page-er asol product-i asol.
+        const show = tied.some(x => (x.source || 'demo') === 'catalog')
+          ? tied.filter(x => (x.source || 'demo') === 'catalog') : tied;
+        const lines = show.map(x => `${x.name} — ৳${x.price}`).join('\n');
+        return { card: p, reply: `${greet}${lines}\nKonta lagbe bolun — naam-ta bollei hobe, order korte chaile COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
+      }
+      const bn = p.name_bn ? ` (${p.name_bn})` : '';
+      const sizePart = p.size ? `, size ${p.size}` : '';
+      const stockPart = p.stock > 0 ? `, stock ${p.stock} ta ache` : ', stock sesh';
+      return { card: p, reply: `${greet}${p.name}${bn} — ৳${p.price}${sizePart}${stockPart}\nOrder korte chaile bolun — COD available.`, source: 'product-context', steps: ['seen', 'typing'], cost: 0 };
     }
   }
 

@@ -32,7 +32,7 @@ function initDb() {
   CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_bn TEXT, price INTEGER, size TEXT,
     stock INTEGER, photo TEXT, category TEXT, description TEXT, video_link TEXT DEFAULT '',
-    delivery_days TEXT DEFAULT '2-3 din', code TEXT DEFAULT '',
+    delivery_days TEXT DEFAULT '2-3 din', code TEXT DEFAULT '', source TEXT DEFAULT 'demo',
     created_at TEXT DEFAULT (datetime('now','localtime')));
   -- Chat order drafts: postback "এটি নিতে চাই" theke order confirm porjonto
   -- customer-er naam/thikana/phone jomano hoy (live flow: name+address -> phone).
@@ -149,6 +149,8 @@ function initDb() {
   });
   // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").
   try { db.exec(`ALTER TABLE products ADD COLUMN code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Products: source — 'demo' (seed/website) na 'catalog' (Facebook page catalog sync).
+  try { db.exec(`ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'demo'`); } catch (e) { /* already exists */ }
   // Messages: product_id (product-card message kon product-er, render-er jonno).
   try { db.exec(`ALTER TABLE messages ADD COLUMN product_id INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
   // Reviews: is_page_review flag (purono DB-teo jeno thake).

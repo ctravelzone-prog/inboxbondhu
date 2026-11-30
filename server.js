@@ -363,14 +363,19 @@ async function sendItemToMessenger(recipientId, pageToken, item, req) {
     // hoye amader kacheo ashe — ek kaje 2 kaj. business_privacy: amader
     // /privacy page. Template pathate na parle (Meta error) purono
     // "Rate us" button + star quick reply fallback.
+    // Meta error 100 subcode 2018309 (live, 30 Nov 8:41 PM): "Title length
+    // exceeded the max limit" — ager title 'আমাদের সাথে অভিজ্ঞতা কেমন
+    // ছিল?' 33 অক্ষর হলেও UTF-8-e ~98 byte, Meta-r 80 limit par hoye
+    // jeto, tai native sheet khuleni. Ekhon title choto (19 অক্ষর, ~55
+    // byte) — template title + proshner title duitai ekoi choto proshno.
     const orderNumber = (item.order && item.order.order_number) || '';
     const fbRes = await graphFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, message: { attachment: { type: 'template',
         payload: { template_type: 'customer_feedback',
-          title: 'আমাদের সাথে অভিজ্ঞতা কেমন ছিল?',
+          title: 'অভিজ্ঞতা কেমন ছিল?',
           subtitle: `Order ${orderNumber} — apnar rating-ta janale khushi hobo.`,
           button_title: 'Rate us',
-          feedback_screens: [{ questions: [{ id: 'Q1', type: 'csat', title: 'আমাদের সাথে অভিজ্ঞতা কেমন ছিল?',
+          feedback_screens: [{ questions: [{ id: 'Q1', type: 'csat', title: 'অভিজ্ঞতা কেমন ছিল?',
             score_option: 'five_stars',
             follow_up: { type: 'free_form', placeholder: 'কিছু বলতে চান?' } }] }],
           business_privacy: { url: `${host}/privacy` },

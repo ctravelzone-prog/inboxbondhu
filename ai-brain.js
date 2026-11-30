@@ -78,28 +78,31 @@ Reply ONLY as JSON, no other text:
 
 // --- Gemini generateContent call (text / vision / audio — eki endpoint) ---
 // Model-er naam Google ghono ghono retire kore (2.5 Flash, tarpor 3.0 Flash
-// — duitai notun key-te 404). Tai 404 hole brain ListModels-e Google-er
-// kachhe jante chay kon model kaj kore, sekhan theke Flash beche niye
-// ekbar abar chesta kore, ar mone rakhe — porer call-e sarasari setai.
+// — duitai notun key-te 404), ar free-tier model majhe majhe overload-o
+// hoy (503). Tai 404/503/timeout hole brain ListModels-e Google-er kachhe
+// jante chay kon model kaj kore, sekhan theke Flash model-gulo ek-ek kore
+// chesta kore jotokkhon na ekta uttor dey, ar jetay kaj holo setai mone
+// rakhe — porer call-e sarasari setai.
 let ACTIVE_MODEL = MODEL;
-async function discoverModel() {
+async function discoverModels() {
   try {
     const r = await fetch(`${API_BASE}/v1beta/models?key=${encodeURIComponent(API_KEY)}&pageSize=100`, { signal: AbortSignal.timeout(10000) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !Array.isArray(j.models)) return null;
+    if (!r.ok || !Array.isArray(j.models)) return [];
     const usable = j.models
       .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map(m => String(m.name || '').replace(/^models\//, ''))
       .filter(n => /flash/i.test(n) && !/image|tts|audio|video|embed|preview/i.test(n));
     // Versioned stable flash (gemini-3.8-flash) age — version boro-ta age.
-    const versioned = usable.filter(n => /^gemini-\d+\.\d+-flash$/.test(n))
-      .sort((a, b) => {
-        const pa = a.match(/(\d+)\.(\d+)/), pb = b.match(/(\d+)\.(\d+)/);
-        return (+pb[1] - +pa[1]) || (+pb[2] - +pa[2]);
-      });
-    const lite = usable.filter(n => /^gemini-\d+\.\d+-flash-lite$/.test(n));
-    return versioned[0] || lite[0] || (usable.includes('gemini-flash-latest') ? 'gemini-flash-latest' : usable[0] || null);
-  } catch (_) { return null; }
+    const byVersion = (a, b) => {
+      const pa = a.match(/(\d+)\.(\d+)/), pb = b.match(/(\d+)\.(\d+)/);
+      return (+pb[1] - +pa[1]) || (+pb[2] - +pa[2]);
+    };
+    const versioned = usable.filter(n => /^gemini-\d+\.\d+-flash$/.test(n)).sort(byVersion);
+    const lite = usable.filter(n => /^gemini-\d+\.\d+-flash-lite$/.test(n)).sort(byVersion);
+    const rest = usable.filter(n => !versioned.includes(n) && !lite.includes(n));
+    return [...new Set([...versioned, ...lite, ...rest])];
+  } catch (_) { return []; }
 }
 async function callGeminiOnce(systemPrompt, parts, model) {
   const url = `${API_BASE}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(API_KEY)}`;
@@ -137,15 +140,20 @@ async function callGemini(systemPrompt, parts) {
   const first = await callGeminiOnce(systemPrompt, parts, ACTIVE_MODEL);
   if (first.ok) return first;
   // 404 = model-er naam nei; 503 = model overload; 0 = network/timeout
-  // (Google 20s-e uttor dey ni) — tin khetrei onno ekta kaj-kora model-e
-  // bodle ekbar abar chesta koro; 429 (rate limit) hole chup — bar bar
-  // call korle aro kharap hobe.
+  // (Google 20s-e uttor dey ni) — tin khetrei onno kaj-kora model khujo,
+  // ek-ek kore sorbochcho 3-ta chesta koro; 429 (rate limit) hole chup —
+  // bar bar call korle aro kharap hobe.
   if (first.status !== 404 && first.status !== 503 && first.status !== 0) return first;
-  const alt = await discoverModel();
-  if (!alt || alt === ACTIVE_MODEL) return first;
-  console.log('[brain] model', first.status, '— switching to discovered model:', alt);
-  ACTIVE_MODEL = alt;
-  return callGeminiOnce(systemPrompt, parts, alt);
+  const candidates = (await discoverModels()).filter(m => m !== ACTIVE_MODEL).slice(0, 3);
+  for (const cand of candidates) {
+    console.log('[brain] model', first.status, '— switching to discovered model:', cand);
+    ACTIVE_MODEL = cand;
+    const out = await callGeminiOnce(systemPrompt, parts, cand);
+    if (out.ok) return out;
+    if (out.status !== 404 && out.status !== 503 && out.status !== 0) return out;
+    // Na hole porer candidate chesta koro.
+  }
+  return first;
 }
 
 // LLM-er uttor theke JSON ber koro (code fence thakleo). Parse na hole

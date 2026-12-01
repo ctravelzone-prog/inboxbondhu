@@ -41,11 +41,11 @@ const CASES = [
   ['are you a human or robot?', 'who_are_you'],
   ['how are you doing today?', 'how_are_you'],
   ['sorir ta valo lagche na', 'health_ask'],
-  ['exam ta kobe hobe?', 'study_ask'],
+  ['exam ta kobe hobe?', 'exam_ask'],
   ['chakri ta kemon cholche?', 'job_ask'],
   ['taka jomate chai', 'money_ask'],
   ['ghurte jete mon chacche', 'travel_ask'],
-  ['ajke cricket khela ache?', 'sports_ask'],
+  ['ajke cricket khela ache?', 'cricket_ask'],
   ['deshe ki khobor cholche?', 'news_ask'],
   ['amar phone ta hang korche', 'tech_ask'],
   ['biye korar plan ache', 'relation_ask'],
@@ -63,15 +63,15 @@ const CASES = [
   ['kom dame diben?', 'discount_ask'],
   ['offer ki ache ekhon?', 'discount_ask'],
   ['coupon code ache?', 'discount_ask'],
-  ['bkash e taka pathano jabe?', 'payment_ask'],
+  ['bkash e taka pathano jabe?', 'payment_bkash'],
   ['payment kivabe korbo bolen', 'payment_ask'],
   ['advance koto dite hobe?', 'payment_ask'],
   ['product original hobe to?', 'trust_ask'],
   ['quality valo to?', 'trust_ask'],
   ['asol to eita?', 'trust_ask'],
   ['na pochondo hole ferot deya jabe?', 'return_ask'],
-  ['exchange kora jabe to?', 'return_ask'],
-  ['dhakar baire pathan?', 'delivery_ask'],
+  ['exchange kora jabe to?', 'exchange_ask'],
+  ['dhakar baire pathan?', 'delivery_outside'],
   ['koydin e pabo?', 'delivery_ask'],
   ['cod te ki hobe?', 'delivery_ask'],
   ['amar parcel ta kothay ache?', 'tracking_ask'],
@@ -108,7 +108,6 @@ const CASES = [
   ['ajke brishti hobe?', 'weather_ask'],
   ['ekta joke bolo to', 'joke_ask'],
   ['tumi onek valo', 'compliment'],
-  ['tumi ki kheyecho?', 'food_ask'],
   ['tumi bangla paro?', 'language_ask'],
   ['tumi ki ki korte paro?', 'help_ask'],
   ['ajke ki bar?', 'time_ask'],
@@ -124,13 +123,13 @@ const CASES = [
   ['parcel pete koydin lagbe?', 'delivery_ask'],
   ['amar parcel ta ekhono hat e pai nai', 'tracking_ask'],
   ['discount ki pabo ami?', 'discount_ask'],
-  ['medium size ta ache?', 'size_ask'],
+  ['medium size ta ache?', 'size_m'],
   ['color gulo ki ki?', 'color_ask'],
   ['product er chobi gulo den', 'photo_ask'],
   ['taka ta kivabe dibo?', 'payment_ask'],
-  ['review gulo kemon apnader?', 'trust_ask'],
-  ['ferot dewar niyom ki?', 'return_ask'],
-  ['kotokhon khola thaken?', 'shop_info'],
+  ['review gulo kemon apnader?', 'review_ask'],
+  ['ferot dewar niyom ki?', 'return_policy'],
+  ['kotokhon khola thaken?', 'shop_hours'],
   ['onek onek thanks', 'thanks'],
   ['pore dekha hobe', 'goodbye'],
   ['service ta valo laglo na amar', 'complaint'],
@@ -150,6 +149,53 @@ const CASES = [
   ['net ta slow hoye geche', 'tech_ask'],
   ['biye korbo ami eibar', 'relation_ask'],
   ['allah ke dua korlam', 'religion_ask'],
+  // ROUND8 CASES: notun base intent-gulo (held-out phrasing — training-er
+  // verbatim noy; hygiene script-e verify kora hoy).
+  ['eitar code ta koto bolben?', 'code_ask'],
+  ['bkash number ta ki apnader?', 'payment_bkash'],
+  ['nagad e payment korte parbo?', 'payment_nagad'],
+  ['cash on delivery ki ache apnader?', 'payment_cod'],
+  ['dhakar moddhe delivery charge koto?', 'delivery_dhaka'],
+  ['dhakar baire delivery charge koto hobe?', 'delivery_outside'],
+  ['delivery pete kotodin lagbe?', 'delivery_time'],
+  ['ferot er policy ta ki bolben?', 'return_policy'],
+  ['exchange korar niyom ta ki?', 'exchange_ask'],
+  ['amar taka ta ki ferot pabo?', 'refund_ask'],
+  ['amar order ta ekhon ki obosthay ache?', 'order_status'],
+  ['parcel ta ekhono aslo na keno?', 'complaint_late'],
+  ['parcel khule dekhlam product ta vanga', 'complaint_damaged'],
+  ['vul jinish pathiyechen', 'complaint_wrong'],
+  ['ami ekta review likhte chai', 'review_give'],
+  ['notun ki ki asche?', 'new_arrival'],
+  ['sobcheye beshi bikri hoy konta?', 'bestseller_ask'],
+  ['dokan kokhon khole?', 'shop_hours'],
+  ['apnader dokan ta kothay ache bolen?', 'shop_location'],
+  ['apnader sathe kivabe jogajog korbo?', 'shop_contact'],
+  ['apnara ki ki bikri koren?', 'shop_about'],
+  ['eta ki pure cotton er?', 'fabric_cotton'],
+  ['eta kivabe dhute hoy?', 'wash_care'],
+  ['large size ta ache?', 'size_l'],
+  ['xl size ta ki ache?', 'size_xl'],
+  ['lal rong er ta ache?', 'color_lal'],
+  ['kalo rong er ta hobe?', 'color_kalo'],
+  ['paikari daam koto hobe?', 'wholesale_ask'],
+  ['reseller hote chai ami', 'reseller_ask'],
+  ['gift wrap ki kore diben?', 'gift_wrap'],
+  ['welcome coupon ta ki?', 'coupon_welcome'],
+  ['flat 100 coupon ta kivabe pabo?', 'coupon_flat'],
+  ['porikkha ta kobe hobe bolen?', 'exam_ask'],
+  ['ghum asche na amar', 'sleep_ask'],
+  ['kon movie ta valo hobe?', 'movie_ask'],
+  ['ekta gan gao to', 'song_ask'],
+  ['cricket khela kemon cholche?', 'cricket_ask'],
+  ['football khela dekhcho?', 'football_ask'],
+  ['desher rajneeti kemon?', 'politics_ask'],
+  ['itihas er kotha bolo to', 'history_ask'],
+  ['biggan er notun khobor ki?', 'science_ask'],
+  ['english e kotha bolte parbe?', 'english_ask'],
+  ['amar bondhu ta kemon ache?', 'friend_ask'],
+  ['eid er jonno ki ki ache?', 'eid_ask'],
+  ['roja kobe theke suru?', 'ramadan_ask'],
 ];
 
 (async () => {
@@ -178,7 +224,9 @@ const CASES = [
 
   const local = require('../brain-local');
   for (const [phrase, want] of CASES) {
-    const got = local.classify(phrase);
+    // resolveIntent = live path (classify + micro->base + override);
+    // shudhu classify noy — production-e ja chole tai mapo.
+    const got = local.resolveIntent(phrase, db);
     check(`'${phrase}' -> ${want}`, got.intent === want && got.score >= 0.08, JSON.stringify(got));
   }
   // Behavior checks (handler-level): greeting kokhono 'list-e nei' noy,
@@ -214,8 +262,12 @@ const CASES = [
   // Guard-covered cases (classifier vul kore, kintu askLocal-er guard thik kore):
   out = await local.askLocal(db, conv, 'ami eta niye khushi na', ctx);
   check('behavior: complaint guard -> team notified', out && out.needs_team === true, JSON.stringify(out));
+  // 'tumi ki kheyecho?' — food guard-e askLocal thik kore (classify-e
+  // who_are_you jete pare); tai CASES theke soriye behavior check-e neya.
   out = await local.askLocal(db, conv, 'tumi vat kheyecho?', ctx);
   check('behavior: food guard -> food reply, not who-are-you', out && /khabar khai na/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  out = await local.askLocal(db, conv, 'tumi ki kheyecho?', ctx);
+  check('behavior: food guard 2 -> food reply, not who-are-you', out && /khabar khai na/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
   out = await local.askLocal(db, conv, '2+2 koto?', ctx);
   check('behavior: math guard -> 4 (not price)', out && /2 \+ 2 = 4/.test(out.reply || ''), String(out && out.reply).slice(0, 80));
   out = await local.askLocal(db, conv, 'what do you have?', ctx);
@@ -299,6 +351,35 @@ const CASES = [
   // tane (max-pooled centroid), kintu askLocal-er override how_are_you-te pathay.
   out = await local.askLocal(db, conv, 'apni valo to?', ctx);
   check('behavior: apni valo to? -> how-are-you reply, not who-are-you', out && /ভালো আছি|কেমন আছেন|doing well/i.test(out.reply || '') && !/AI সহকারী|assistant of/i.test(out.reply || ''), String(out && out.reply).slice(0, 140));
+
+  // ROUND 8 behavior: borkha + sob dress type (ache/nei), code lookup.
+  // 'borkha ache?' — catalog-e nei: sototar sathe nei + 5 card.
+  out = await local.askLocal(db, conv, 'borkha ache?', ctx);
+  check('behavior: borkha ache? -> honest nei + 5 cards', out && /borkha.*stock-e nei|stock-e nei.*borkha/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 200));
+  // Variant spelling: 'burkha lagbe' — eki nei.
+  out = await local.askLocal(db, conv, 'burkha lagbe', ctx);
+  check('behavior: burkha lagbe -> honest nei + cards', out && /borkha amader kache nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 200));
+  // Bangla script: 'বোরকা আছে?' — eki nei (stripMarks matching).
+  out = await local.askLocal(db, conv, 'বোরকা আছে?', ctx);
+  check('behavior: বোরকা আছে? (Bangla) -> honest nei + cards', out && /stock-e nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 200));
+  // Hijab / abaya — eki nei path.
+  out = await local.askLocal(db, conv, 'hijab ache?', ctx);
+  check('behavior: hijab ache? -> honest nei + cards', out && /hijab.*stock-e nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 200));
+  out = await local.askLocal(db, conv, 'abaya kinte chai', ctx);
+  check('behavior: abaya kinte chai -> honest nei + cards', out && /abaya amader kache nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 200));
+  // Positive control: 'panjabi ache?' — stock-e ache, nei noy.
+  out = await local.askLocal(db, conv, 'panjabi ache?', ctx);
+  check('behavior: panjabi ache? -> stock-e ache, no nei', out && /stock-e ache/i.test(out.reply || '') && !/stock-e nei/i.test(out.reply || ''), String(out && out.reply).slice(0, 160));
+  // Code lookup (askLocal code check): bare code -> card + price.
+  out = await local.askLocal(db, conv, '15R270360056', ctx);
+  check('behavior: bare code 15R270360056 -> card + 1873', out && (out.card_code === '15R270360056' || (out.product_codes || []).includes('15R270360056')) && /1873/.test(out.reply || ''), String(out && out.reply).slice(0, 160));
+  out = await local.askLocal(db, conv, '21072600002 dam koto', ctx);
+  check('behavior: code + dam koto -> Light Olive 1459', out && /1459/.test(out.reply || '') && (out.card_code === '21072600002' || (out.product_codes || []).includes('21072600002')), String(out && out.reply).slice(0, 160));
+  out = await local.askLocal(db, conv, '15r270360056 er dam koto', ctx);
+  check('behavior: lowercase code -> 1873', out && /1873/.test(out.reply || ''), String(out && out.reply).slice(0, 160));
+  // Phone alone kokhono code noy — kono card noy.
+  out = await local.askLocal(db, conv, '01740707570', ctx);
+  check('behavior: phone alone -> no product card', !out || !(out.product_codes || []).length, String(out && out.reply).slice(0, 120));
 
   try { db.close(); } catch (_) {}
   if (fs.existsSync(BAK)) fs.copyFileSync(BAK, DB_FILE);

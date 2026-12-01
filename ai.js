@@ -845,8 +845,11 @@ async function agentReply(db, conversation, text, opts = {}) {
     return clarifyAndDefer(db, conversation, customer, greet, text);
   }
 
-  // 0c) Code diye khonja ("IB-SAR-0002") — code mille oi product-er card
+  // 0c) Code diye khonja (demo code "IB-SAR-0002" + asol catalog code
+  // "15R270360056" / "21072600002") — code mille oi product-er card
   // pathao; code pattern thakleo list-e na thakle kokhono banabe na.
+  // IB- code nischito product code (na mille 'pelam na' bolo); catalog
+  // code-er moto dekhte token (TrxID ityadi) na mille brain-e chere dao.
   const codeM = String(text || '').match(/IB-[A-Za-z]+-\d+/i);
   if (codeM) {
     const byCode = findProductByCode(db, codeM[0]);
@@ -857,6 +860,18 @@ async function agentReply(db, conversation, text, opts = {}) {
         source: 'product-card', steps: ['seen', 'typing'], cost: 0 };
     }
     return { reply: `${greet}Dukkhito — \"${codeM[0]}\" code-er kono product amader list-e pelam na. Code-ta abar check kore din, ba product-er naam-ta bolun.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0 };
+  }
+  const catCodeM = String(text || '').match(/\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{6,}\b/i)
+    || String(text || '').match(/\b(?!01\d{9}\b)\d{8,}\b/);
+  if (catCodeM) {
+    const byCode = findProductByCode(db, catCodeM[0]);
+    if (byCode) {
+      const desc = byCode.description || `${byCode.name_bn || byCode.name} — ${byCode.category || ''}`.trim();
+      return { card: byCode,
+        reply: `${desc} 💰 দাম: ৳${byCode.price} 🚚 কনফার্ম করলে আজকেই শিপ করার চেষ্টা করছি। শিপিংয়ের সময়টাও নিশ্চিত করে জানাচ্ছি। অর্ডার কনফার্ম করতে ফোন নম্বর আর সম্পূর্ণ ঠিকানাটা দিন।`,
+        source: 'product-card', steps: ['seen', 'typing'], cost: 0 };
+    }
+    // Na mille brain-e chere dao (phone/TrxID-er moto jinish hotey pare).
   }
 
   // 0s) Greeting / chhoto kotha ("ki obostha kemon achen?") — BRAIN FIRST.

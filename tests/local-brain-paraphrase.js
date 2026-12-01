@@ -70,6 +70,8 @@ const CASES = [
   ['tumi ke go?', 'who_are_you'],
   ['boro size hobe eitar?', 'size_ask'],
   ['stock e ache to eita?', 'stock_ask'],
+  // Live bug (conv 8, 1 Dec): 'Eita ache?' trust-e jeto ('eita'->'ekta').
+  ['Eita ache?', 'stock_ask'],
   // LIFE (held-out): training-er example theke alada vasha.
   ['tomar boyos koto?', 'age_ask'],
   ['tumi kothay thako?', 'where_ask'],

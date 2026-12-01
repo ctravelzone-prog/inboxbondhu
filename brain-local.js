@@ -56,6 +56,9 @@ const SYNONYMS = {
   kemon: 'kemon', 'কেমন': 'kemon', achen: 'achen', 'আছেন': 'achen',
   valo: 'valo', 'ভালো': 'valo', dhonnobad: 'thanks', thanks: 'thanks', 'ধন্যবাদ': 'thanks',
   bye: 'bye', 'বিদায়': 'bye',
+  // 'eita' (this) fuzzy-te 'ekta' (one) hoye jeto — 'Eita ache?' trust-e
+  // chole jeto (live bug, conv 8). Deterministic: eita -> eta.
+  eita: 'eta', eitar: 'eta', eitai: 'eta', 'এইটা': 'eta', 'এইটার': 'eta',
 };
 
 function normalizeText(s) {

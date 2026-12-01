@@ -191,6 +191,9 @@ function initDb() {
   try { db.exec(`ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'demo'`); } catch (e) { /* already exists */ }
   // Messages: product_id (product-card message kon product-er, render-er jonno).
   try { db.exec(`ALTER TABLE messages ADD COLUMN product_id INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
+  // Conversations: nudged_at (proactive nudge — customer 30 min chup thakle
+  // brain nije theke ekbar msg kore; customer abar bolle reset hoy).
+  try { db.exec(`ALTER TABLE conversations ADD COLUMN nudged_at TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Reviews: is_page_review flag (purono DB-teo jeno thake).
   try { db.exec(`ALTER TABLE reviews ADD COLUMN is_page_review INTEGER DEFAULT 1`); } catch (e) { /* already exists */ }
   // Order drafts: coupon_code (chat-e coupon bolle draft-e boshe, confirm-e apply hoy).

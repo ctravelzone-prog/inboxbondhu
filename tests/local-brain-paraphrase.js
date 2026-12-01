@@ -21,6 +21,35 @@ const CASES = [
   ['assalamualaikum bhaijan', 'greeting'],
   ['good morning bhai', 'greeting'],
   ['amar ekta panjabi dorkar', 'suggest'],
+  // ROUND 6 (held-out): sales, English, life — training-e exact nei.
+  ['daam ta onek beshi hoye gelo', 'objection_price'],
+  ['price ta beshi lagche amar', 'objection_price'],
+  ['too costly for me', 'objection_price'],
+  ['ami vabchi kinbo kina', 'thinking'],
+  ['ektu vebe janabo', 'thinking'],
+  ['accha thik ache', 'acknowledge'],
+  ['show me your best products', 'suggest'],
+  ['what is the price of this?', 'price_ask'],
+  ['is this item in stock?', 'stock_ask'],
+  ['i want to buy this panjabi', 'order_want'],
+  ['delivery charge koto porbe?', 'delivery_ask'],
+  ['amar order ta kothay?', 'tracking_ask'],
+  ['thank you so much bhai', 'thanks'],
+  ['goodbye, see you', 'goodbye'],
+  ['any offer running now?', 'discount_ask'],
+  ['can i talk to a real person?', 'human_request'],
+  ['are you a human or robot?', 'who_are_you'],
+  ['how are you doing today?', 'how_are_you'],
+  ['sorir ta valo lagche na', 'health_ask'],
+  ['exam ta kobe hobe?', 'study_ask'],
+  ['chakri ta kemon cholche?', 'job_ask'],
+  ['taka jomate chai', 'money_ask'],
+  ['ghurte jete mon chacche', 'travel_ask'],
+  ['ajke cricket khela ache?', 'sports_ask'],
+  ['deshe ki khobor cholche?', 'news_ask'],
+  ['amar phone ta hang korche', 'tech_ask'],
+  ['biye korar plan ache', 'relation_ask'],
+  ['namaz porecho ajke?', 'religion_ask'],
   ['panjabi kinte chai ekta', 'suggest'],
   ['valo ekta dress dekhan to', 'suggest'],
   ['saree kinbo', 'suggest'],
@@ -65,7 +94,6 @@ const CASES = [
   ['eita amar pochondo hoy nai', 'dislike'],
   ['arekta dekhan eita valo na', 'dislike'],
   ['onek onek dhonnobad', 'thanks'],
-  ['thik ache pore asbo', 'goodbye'],
   ['allah hafez bhai', 'goodbye'],
   ['tumi ke go?', 'who_are_you'],
   ['boro size hobe eitar?', 'size_ask'],
@@ -127,6 +155,16 @@ const CASES = [
   check('behavior: complaint -> team notified', out && out.needs_team === true, JSON.stringify(out));
   out = await local.askLocal(db, conv, 'ki colour pawa jabe?', ctx);
   check('behavior: color -> lists catalog colors', out && /লাল|সাদা/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  // Live bug (conv 6, 1 Dec): 'Gift-er jonno panjabi lagbe'-te nei-prefix
+  // 'panjabi amader kache nei' bolechilo — category-te panjabi chilo na.
+  out = await local.askLocal(db, conv, 'Gift-er jonno panjabi lagbe', ctx);
+  check('behavior: gift panjabi -> NO nei prefix (panjabi IS in catalog)', out && !/panjabi amader kache nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 120));
+  // Live bug (conv 8, 1 Dec): bare 'Eita ache?' (fresh conv, kono shown
+  // product nei) 'এই product list-e nei' bolechilo — ekhon kon product jigges korbe.
+  const r2 = db.prepare(`INSERT INTO conversations (customer_id,channel,status,unread,last_message,is_test) VALUES (?,'Messenger','AI',0,'',1)`).run(custId);
+  const convFresh = db.prepare('SELECT * FROM conversations WHERE id=?').get(Number(r2.lastInsertRowid));
+  out = await local.askLocal(db, convFresh, 'Eita ache?', ctx);
+  check('behavior: bare Eita ache? (fresh) -> asks which product, never nei', out && /Kon product-ta/.test(out.reply || '') && !/list-e nei/i.test(out.reply || ''), String(out && out.reply).slice(0, 120));
   // LIFE behavior: time asol Dhaka somoy, math asol hishab, weather sototar sathe 'nei'.
   out = await local.askLocal(db, conv, 'ekhon koyta baje?', ctx);
   check('behavior: time -> real Dhaka time (AM/PM + date)', out && /AM|PM/i.test(out.reply || '') && /2026/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
@@ -147,6 +185,59 @@ const CASES = [
   check('behavior: what do you have -> product cards', out && (out.product_codes || []).length >= 3, JSON.stringify(out && out.product_codes));
   out = await local.askLocal(db, conv, 'o bhai keu achen?', ctx);
   check('behavior: greeting guard o bhai keu achen -> welcome', out && /Assalamu Alaikum/.test(out.reply || '') && !/list-e nei/i.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  // Guard-covered: 'thik ache pore asbo' — classifier acknowledge dey,
+  // kintu askLocal-er 'pore asbo' override goodbye-te pathay.
+  out = await local.askLocal(db, conv, 'thik ache pore asbo', ctx);
+  check('behavior: thik ache pore asbo -> goodbye reply', out && /Valo thakben|abar asben/i.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+
+  // ROUND 6 behavior: variety, English, sales, fact, knowledge, comment, nudge.
+  // Variety: eki greeting, ekta message pore — alada variant ashte hobe.
+  const ctx2 = { ...ctx, isFirst: false };
+  const g1 = await local.askLocal(db, conv, 'hello', ctx2);
+  db.prepare("INSERT INTO messages (conversation_id,sender,type,text,created_at) VALUES (?,'customer','text','hi','2026-12-01 18:00:00')").run(conv.id);
+  const g2 = await local.askLocal(db, conv, 'hello', ctx2);
+  check('behavior: variety — same greeting twice, different reply', g1 && g2 && g1.reply !== g2.reply, `${String(g1 && g1.reply).slice(0, 60)} || ${String(g2 && g2.reply).slice(0, 60)}`);
+  check('behavior: English greeting -> English reply', g1 && /How can I help you|Welcome back|Hello, Sir/.test(g1.reply || ''), String(g1 && g1.reply).slice(0, 120));
+  out = await local.askLocal(db, conv, 'daam beshi', ctx);
+  check('behavior: objection_price -> cheaper options + team notified', out && out.needs_team === true && (out.product_codes || []).length >= 1 && /sostar|Coupon|Team/i.test(out.reply || ''), JSON.stringify(out && out.reply).slice(0, 160));
+  out = await local.askLocal(db, conv, 'vabchi', ctx);
+  check('behavior: thinking -> no pressure, warm', out && /tara nei/i.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  out = await local.askLocal(db, conv, 'Bangladesh-er rajdhani ki?', ctx);
+  check('behavior: fact -> Dhaka (no invention)', out && /Dhaka/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  // Knowledge (site-e upload kora tottho): owner-er entry theke uttor.
+  db.prepare("INSERT INTO knowledge (title,body) VALUES ('Test delivery info','Test shohore delivery 2 din lage.')").run();
+  out = await local.askLocal(db, conv, 'test shohore delivery koto din lage?', ctx);
+  check('behavior: knowledge -> owner-uploaded answer', out && /2 din/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  // Comment brain (own brain): post-er product chine asol daam + inbox invite.
+  const cm = await local.askCommentLocal(db, { commenterName: 'Rahim', text: 'eitar dam koto?', postText: 'Red Handloom Embroidered Cotton Panjabi — notun design!' });
+  check('behavior: comment -> real price 1873 + inbox invite, no phone ask', cm && /1873/.test(cm.reply || '') && /inbox/i.test(cm.reply || '') && !/phone|thikana/i.test(cm.reply || ''), String(cm && cm.reply).slice(0, 140));
+  const cmEn = await local.askCommentLocal(db, { commenterName: 'John', text: 'what is the price?', postText: 'Red Handloom Embroidered Cotton Panjabi — notun design!' });
+  check('behavior: comment English -> English reply + price', cmEn && /price ৳1873/i.test(cmEn.reply || ''), String(cmEn && cmEn.reply).slice(0, 140));
+  // Comment-context: age comment kore inbox-e asle sei product-er daam.
+  db.prepare("UPDATE customers SET external_id='TEST_PSID_1' WHERE id=?").run(custId);
+  db.prepare("INSERT INTO comment_replies (comment_id,post_id,commenter_id,commenter_name,text,reply_text) VALUES ('c1','p1','TEST_PSID_1','Test','Red Handloom panjabi ta valo','dhonnobad')").run();
+  const r3 = db.prepare(`INSERT INTO conversations (customer_id,channel,status,unread,last_message,is_test) VALUES (?,'Messenger','AI',0,'',1)`).run(custId);
+  const convCmt = db.prepare('SELECT * FROM conversations WHERE id=?').get(Number(r3.lastInsertRowid));
+  out = await local.askLocal(db, convCmt, 'daam koto?', ctx);
+  check('behavior: comment-context -> commented product price 1873', out && /1873/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
+  // Nudge (30 min chup): product dekha customer-ke nije theke msg.
+  const fmt = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const prodId = db.prepare("SELECT id FROM products WHERE code='15R270360056'").get().id;
+  const r4 = db.prepare(`INSERT INTO conversations (customer_id,channel,status,unread,last_message,is_test) VALUES (?,'Messenger','AI',0,'',1)`).run(custId);
+  const convNudge = db.prepare('SELECT * FROM conversations WHERE id=?').get(Number(r4.lastInsertRowid));
+  const tCust = new Date(Date.now() - 60 * 60 * 1000), tAgent = new Date(Date.now() - 55 * 60 * 1000);
+  db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'customer','text','Red Handloom-er daam koto?',0,?)").run(convNudge.id, fmt(tCust));
+  db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'agent','text','Red Handloom Embroidered Cotton Panjabi — দাম ৳1873।',?,?)").run(convNudge.id, prodId, fmt(tAgent));
+  const nudge = local.nudgeForConversation(db, convNudge);
+  check('behavior: nudge after 30min silence -> price-aware message', nudge && /daam/i.test(nudge), String(nudge || '').slice(0, 140));
+  db.prepare('UPDATE conversations SET nudged_at=? WHERE id=?').run(fmt(new Date()), convNudge.id);
+  const convNudge2 = db.prepare('SELECT * FROM conversations WHERE id=?').get(convNudge.id);
+  check('behavior: nudge once per round -> null after nudged', local.nudgeForConversation(db, convNudge2) === null, '');
+  const r5 = db.prepare(`INSERT INTO conversations (customer_id,channel,status,unread,last_message,is_test) VALUES (?,'Messenger','AI',0,'',1)`).run(custId);
+  const convGreet = db.prepare('SELECT * FROM conversations WHERE id=?').get(Number(r5.lastInsertRowid));
+  db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'customer','text','hello',0,?)").run(convGreet.id, fmt(tCust));
+  db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'agent','text','Assalamu Alaikum!',0,?)").run(convGreet.id, fmt(tAgent));
+  check('behavior: nudge skips greeting-only chat', local.nudgeForConversation(db, convGreet) === null, '');
 
   try { db.close(); } catch (_) {}
   if (fs.existsSync(BAK)) fs.copyFileSync(BAK, DB_FILE);

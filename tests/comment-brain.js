@@ -152,7 +152,8 @@ const mock = http.createServer((req, res) => {
       check('comment: price answer comes from the brain', r1.source === 'ai-brain-comment', 'source=' + r1.source);
       check('comment: brain linked the post product (card code)', r1.product && r1.product.code === '15R270360056', 'product=' + (r1.product && r1.product.code));
     } else {
-      check('comment (none): rule fallback still answers with the real price', r1.source === 'comment-rule' && /1873/.test(String(r1.reply || '')), 'source=' + r1.source);
+      // Own-brain era: kono key na thakleo local brain-i uttor dey (kokhono down noy).
+      check('comment (none): local brain answers with the real price, no key needed', r1.source === 'ai-brain-comment' && /1873/.test(String(r1.reply || '')), 'source=' + r1.source);
     }
 
     // --- 2. Color question ---
@@ -164,13 +165,10 @@ const mock = http.createServer((req, res) => {
     check('comment: "saree ache?" -> honest "nei", never demo price ৳2850', /nei/i.test(String(r3.reply || '')) && !/2850/.test(String(r3.reply || '')), r3.reply);
     check('comment: "saree ache?" never defers to Team in the reply', !/টিমের কাছে/.test(String(r3.reply || '')), r3.reply);
 
-    // --- 4. Brain actually consulted (gemini/groq modes) ---
-    if (MODE !== 'none') {
-      check('comment: mock brain was actually called', (MODE === 'gemini' ? geminiHits : groqHits) > 0, 'gemini=' + geminiHits + ' groq=' + groqHits);
-      check('comment: system prompt carries the catalog (no demo Saree/Kurti)', /Red Handloom/.test(lastSystemPrompt) && !/Saree|Kurti/.test(lastSystemPrompt), 'promptLen=' + lastSystemPrompt.length);
-    } else {
-      check('comment (none): no LLM called without a key', geminiHits === 0 && groqHits === 0, `gemini=${geminiHits} groq=${groqHits}`);
-    }
+    // --- 4. Own brain (1 Dec): kono external brain call noy — mock-e
+    // kono hit asha kora jabe na; nei-uttor-e asol catalog type thakbe ---
+    check('comment: own brain — no external brain call (gemini=0 groq=0)', geminiHits === 0 && groqHits === 0, `gemini=${geminiHits} groq=${groqHits}`);
+    check('comment: nei reply names real catalog types (Panjabi/T-Shirt)', /Panjabi|T-Shirt/.test(String(r3.reply || '')), r3.reply);
   } catch (e) {
     fail++;
     console.log('FAIL: test crashed', e && e.stack || e);

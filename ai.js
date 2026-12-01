@@ -1139,9 +1139,10 @@ async function commentReply(db, opts) {
   const commenterName = String((opts && opts.commenterName) || 'Customer');
   const text = String((opts && opts.text) || '');
   const pageName = (opts && opts.pageName) || '';
-  if (brain.brainConfigured()) {
-    const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
-    const out = await brain.askComment(db, { commenterName, commentText: text, postText: (opts && opts.postText) || '', pageName, settings });
+  // NIJER BRAIN (own brain — kono third-party noy): comment-er uttor
+  // local brain-ei — catalog-er asol daam + post context + inbox invite.
+  if (localBrain.localConfigured()) {
+    const out = await localBrain.askCommentLocal(db, { commenterName, text, postText: (opts && opts.postText) || '', pageName });
     if (out && out.reply) {
       let product = null;
       if (Array.isArray(out.product_codes) && out.product_codes.length) {

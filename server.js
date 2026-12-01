@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const config = require('./config');
 const { initDb, makeShortCode } = require('./db');
 const ai = require('./ai');
+const localBrain = require('./brain-local');
 const billImage = require('./billImage');
 const brain = require('./ai-brain');
 const photoHash = require('./photoHash');
@@ -3514,6 +3515,30 @@ async function runScheduledJobs() {
     }
     if (due.length) console.log('[scheduler] follow-ups due:', due.length);
   } catch (e) { console.log('[scheduler] followups fail:', String(e && e.message || e).slice(0, 120)); }
+  // Proactive nudge (Siam, 1 Dec): customer kotha bole 30 min chup thakle
+  // brain nije theke msg kore — 'Sir, kichu ki vabchen? Daam niye kono
+  // problem?' — ek round-e ekbar-i. Sudhu Messenger-e (route ache bolei);
+  // 7-din window-er baire noy; page na thakle nudged_at boshe na (pore
+  // abar chesta hobe, follow-up-er moto terminal mark noy).
+  try {
+    const convs = db.prepare("SELECT * FROM conversations WHERE status='AI' AND channel='Messenger' ORDER BY updated_at DESC LIMIT 50").all();
+    let nudged = 0;
+    for (const conv of convs) {
+      if (!windowOpenForConversation(conv.id, 24 * 7)) continue;
+      const text = localBrain.nudgeForConversation(db, conv);
+      if (!text) continue;
+      const out = await sendThreadMessage(conv, text, 'HUMAN_AGENT');
+      if (out.status === 'sent' || out.status === 'queued') {
+        addMessage(conv.id, 'agent', 'text', text);
+        db.prepare('UPDATE conversations SET nudged_at=? WHERE id=?').run(nowLocal(), conv.id);
+        nudged++;
+      } else {
+        console.log('[scheduler] nudge skipped —', out.reason || 'send hoy ni', 'conv:', conv.id);
+      }
+      await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
+    }
+    if (nudged) console.log('[scheduler] nudges sent:', nudged);
+  } catch (e) { console.log('[scheduler] nudge fail:', String(e && e.message || e).slice(0, 120)); }
   // Post-delivery review request (delivery-r 1 din por, ekbar-i)।
   try {
     const orders = db.prepare(`SELECT * FROM orders WHERE status='Delivered' AND (review_requested=0 OR review_requested IS NULL)

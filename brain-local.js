@@ -67,9 +67,12 @@ function normalizeText(s) {
   return t.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 function tokenize(s) {
-  // Hyphen jora dao ('t-shirt' -> 'tshirt'): 'tshirt lagbe' example-er
-  // sathe na mille 't-shirt lagbe' order-e chole jeto (round-7 bug).
-  return normalizeText(s).replace(/-/g, '').split(' ').filter(Boolean).map(w => SYNONYMS[w] || w);
+  // Hyphen: sudhu ek-okhhorer left part jora dao ('t-shirt' -> 'tshirt',
+  // 'T-Shirt' -> 'tshirt') — normalizeText-er AGE. 'Red-er'-ke 'reder'
+  // banano jabe na (Banglish possessive: 'red er' thakte hobe) — tai
+  // sob hyphen jora (round-8) vul chilo: 'Red-er daam koto?' 'reder'
+  // hoye 'list-e nei' bolto (local-brain fail, 1 Dec).
+  return normalizeText(String(s || '').replace(/\b([A-Za-z])-/g, '$1')).split(' ').filter(Boolean).map(w => SYNONYMS[w] || w);
 }
 // Choto edit-distance (vul banan: panjabee, suggesst, kichu → kisu).
 function editDistance(a, b) {
@@ -88,7 +91,7 @@ function editDistance(a, b) {
 }
 // Ochena token porichito concept-er kachakachi hole setai dhoro (distance ≤ 2,
 // lomba shobdo hole) — 'panjabee' → panjabi, 'suggesst' → suggest.
-const CONCEPT_WORDS = ['panjabi', 'saree', 'kurti', 'tshirt', 'shirt', 'dress', 'lal', 'sada', 'kalo', 'nil', 'sobuj', 'holud', 'olive', 'badami', 'beige', 'maroon', 'golapi', 'daam', 'delivery', 'order', 'suggest', 'kichu', 'onno', 'pochondo', 'valo', 'kemon', 'achen', 'hello', 'salam', 'thanks', 'bye', 'taka', 'budget', 'stock', 'size', 'color', 'cod', 'parcel', 'tracking', 'manush', 'team', 'koro', 'korbo', 'dorkar', 'koydin', 'offer', 'advance', 'kinbo', 'kinte', 'gift', 'dewar', 'koto', 'moto', 'code', 'karo', 'ektu', 'bolen', 'apni', 'apnar', 'apnara', 'nai', 'na', 'ni', 'product', 'chai', 'bhai', 'naki', 'ache', 'ase', 'asbe', 'ar', 'aro', 'kobe', 'moddhe', 'sathe', 'kotha', 'bolte', 'parbo', 'hobe', 'dekhan', 'dekhte', 'nite', 'nibo', 'dao', 'din', 'theke', 'kache', 'vitore', 'khobor', 'arekta', 'ekta'];
+const CONCEPT_WORDS = ['panjabi', 'saree', 'kurti', 'tshirt', 'shirt', 'dress', 'lal', 'sada', 'kalo', 'nil', 'sobuj', 'holud', 'olive', 'badami', 'beige', 'maroon', 'golapi', 'daam', 'delivery', 'order', 'suggest', 'kichu', 'onno', 'pochondo', 'valo', 'kemon', 'achen', 'hello', 'salam', 'thanks', 'bye', 'taka', 'budget', 'stock', 'size', 'color', 'cod', 'parcel', 'tracking', 'manush', 'team', 'koro', 'korbo', 'dorkar', 'koydin', 'offer', 'advance', 'kinbo', 'kinte', 'gift', 'dewar', 'koto', 'moto', 'code', 'karo', 'ektu', 'bolen', 'apni', 'apnar', 'apnara', 'nai', 'na', 'ni', 'product', 'chai', 'bhai', 'naki', 'ache', 'ase', 'asbe', 'ar', 'aro', 'kobe', 'moddhe', 'sathe', 'kotha', 'bolte', 'parbo', 'hobe', 'dekhan', 'dekhte', 'nite', 'nibo', 'dao', 'din', 'theke', 'kache', 'vitore', 'khobor', 'arekta', 'ekta', 'biye', 'chakri', 'cricket', 'namaz', 'allah', 'dua', 'sorir', 'porashona', 'exam', 'ghurte', 'tour', 'khela', 'wifi', 'prem', 'vabbo', 'vabchi', 'beshi', 'kom', 'accha', 'sick', 'expensive', 'think', 'money', 'save', 'travel', 'pray', 'marry', 'girlfriend', 'boyfriend', 'doctor', 'osustho', 'job', 'salary', 'office', 'party', 'birthday', 'wedding', 'eid'];
 
 // Stopwords — kono intent bohon kore na (genitive/particle/article):
 // 'er' (team er / panjabir) idf beshi hoye vul intent-e tan-to.
@@ -96,7 +99,7 @@ const STOPWORDS = new Set(['er', 'ta', 'ti', 'tar', 'eitar', 'etar', 'oitar', 'o
 // Asol catalog/English shobdo — egulo kokhono fuzzy-map kora jabe na.
 // (Bug chilo: 'dark' → 'daam' (distance 2), 'slim' → 'salam' hoye jacchilo,
 // tai 'iphone-er daam koto?' Dark Brown panjabi-r sathe mile jacchilo.)
-const KNOWN_WORDS = new Set([...CONCEPT_WORDS, 'dark', 'light', 'slim', 'fit', 'cotton', 'embroidered', 'printed', 'handloom', 'taaga', 'multicolour', 'multicolor', 'plain', 'checked', 'striped', 'floral', 'premium', 'classic', 'regular', 'casual', 'formal', 'full', 'half', 'long', 'short', 'men', 'women', 'boy', 'girl', 'kids', 'baby', 'red', 'white', 'black', 'blue', 'green', 'yellow', 'pink', 'purple', 'orange', 'grey', 'gray', 'cream', 'gold', 'silver', 'navy']);
+const KNOWN_WORDS = new Set([...CONCEPT_WORDS, 'dark', 'light', 'slim', 'fit', 'cotton', 'embroidered', 'printed', 'handloom', 'taaga', 'multicolour', 'multicolor', 'plain', 'checked', 'striped', 'floral', 'premium', 'classic', 'regular', 'casual', 'formal', 'full', 'half', 'long', 'short', 'men', 'women', 'boy', 'girl', 'kids', 'baby', 'red', 'white', 'black', 'blue', 'green', 'yellow', 'pink', 'purple', 'orange', 'grey', 'gray', 'cream', 'gold', 'silver', 'navy', 'nice']);
 function fuzzyToken(w) {
   if (CONCEPT_WORDS.includes(w) || KNOWN_WORDS.has(w)) return w;
   if (w.length < 4) return w;
@@ -228,7 +231,7 @@ const ROUND5 = {
   time_ask: ['ekhon koyta baje', 'ajke ki bar', 'ajke tarikh koto', 'এখন কয়টা বাজে', 'time koto', 'ekhon time koto', 'ajke koto tarikh'],
   weather_ask: ['ajke weather kemon', 'brishti hobe', 'ajke gorom kemon', 'আজকে ওয়েদার কেমন', 'ajke thanda kemon', 'brishti hobe ajke'],
   joke_ask: ['ekta joke bolo', 'hasao to', 'joke sunao', 'একটা জোক বলো', 'mojar kichu bolo', 'ekta moja bolo'],
-  compliment: ['tumi onek valo', 'tumi sundor', 'tumi khub valo', 'তুমি অনেক ভালো', 'tumi best', 'tumi khub sundor'],
+  compliment: ['tumi onek valo', 'tumi sundor', 'tumi khub valo', 'তুমি অনেক ভালো', 'tumi best', 'tumi khub sundor', 'nice', 'nice product', 'khub nice'],
   feeling_ask: ['tumi kemon feel korcho', 'tomar mon kharap', 'tumi ki klanto', 'তোমার মন খারাপ', 'tumi valo acho to'],
   food_ask: ['tumi ki kheyecho', 'ki khete valo lage', 'tumi vat kheyecho', 'তুমি কি খেয়েছো', 'tumi ki kheyecho ekhon', 'khawa hoyeche'],
   family_ask: ['tomar family kemon', 'tumar baba kemon', 'তোমার ফ্যামিলি কেমন', 'tomar maa kemon achen', 'tumar family te ke ke ache'],
@@ -241,6 +244,42 @@ const ROUND5 = {
   complaint: ['ami eta niye khushi na', 'eta niye khushi na', 'ami khushi noi'],
 };
 for (const [k, v] of Object.entries(ROUND5)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
+
+// ---------- ROUND 6 (1 Dec sondha — Siam: smart + sales + sob vasha + sob life proshno) ----------
+// Salesman training: daam-beshi objection, vabchi, ok/hmm — sob somoy vodro,
+// kokhono ultopalta kotha noy. Life: sorir, porashona, chakri, taka, ghurte,
+// khela, khobor, phone/wifi, biye/prem, dhormo. English: sob main intent-e
+// English example — Bangla, Banglish, English — tin vashatei fluent.
+const ROUND6 = {
+  objection_price: ['daam beshi', 'onek daam', 'daam kom hobe na', 'etar daam beshi hoye gelo', 'kom dam e diben', 'budget er baire', 'daam ta beshi', 'price is too high', 'too expensive', 'can you reduce the price', 'dam ta koman', 'একটু কম রাখেন', 'দাম বেশি', 'আরেকটু কম হবে না', 'daam beshi lagche', 'its too costly'],
+  thinking: ['vabbo', 'vabchi', 'pore janabo', 'chinta kore janabo', 'ektu vebe dekhi', 'pore bolbo', 'let me think', 'i will think about it', 'pore janacchi', 'ভাববো', 'পরে জানাবো', 'চিন্তা করে জানাবো', 'ektu somoy dao', 'ami vabchi', 'need some time to think'],
+  acknowledge: ['hmm', 'ok', 'okay', 'accha', 'thik ache', 'bujhlam', 'bujhchi', 'ha', 'hmm ok', 'thik', 'আচ্ছা', 'ঠিক আছে', 'বুঝলাম', 'oh', 'ohh', 'nice', 'good', 'acha', 'hmm accha'],
+  health_ask: ['sorir kemon', 'sorir kharap', 'matha betha', 'doctor dekhate hobe', 'osustho', 'i am sick', 'i feel sick', 'my head hurts', 'শরীর খারাপ', 'অসুস্থ', 'sorir valo na', 'jokhon kharap lage'],
+  study_ask: ['porashona kemon', 'exam kobe', 'porashona', 'class kobe', 'homework', 'study', 'how is your study', 'পড়াশোনা', 'পরীক্ষা কবে', 'porashona kemon cholche'],
+  job_ask: ['chakri', 'job ache', 'job koro', 'chakri koro', 'office kemon', 'salary koto', 'চাকরি', 'জব', 'chakri kemon', 'office-e kaj kemon'],
+  money_ask: ['taka jomabo kivabe', 'taka bachabo kivabe', 'business korbo', 'taka nei', 'i have no money', 'how to save money', 'টাকা জমাবো কিভাবে', 'ব্যবসা করবো', 'taka jomano jay kivabe', 'taka jomate hobe', 'taka bachate chai'],
+  travel_ask: ['ghurte jabo', 'kothay ghurte jabo', 'tour plan', 'dhaka theke kothay jabo', 'i want to travel', 'where should i travel', 'ঘুরতে যাবো', 'ট্যুর', 'ghurte jete chai'],
+  sports_ask: ['cricket khela', 'football', 'khela dekhso', 'bangladesh jitbe', 'who won the match', 'cricket', 'football match', 'খেলা', 'ক্রিকেট', 'ajke khela ache'],
+  news_ask: ['ajker khobor ki', 'news ki', 'ajke ki hoise', 'deshe ki hoise', 'what is the news today', 'what is happening today', 'আজকের খবর কি', 'নিউজ কি', 'ajke deshe ki khobor'],
+  tech_ask: ['phone nosto', 'wifi cholche na', 'internet slow', 'phone hang kore', 'my phone is not working', 'wifi problem', 'ফোন নষ্ট', 'ওয়াইফাই', 'internet cholche na'],
+  relation_ask: ['biye korbo', 'prem koro', 'girlfriend ache', 'boyfriend', 'biye kobe', 'i want to marry', 'do you have a girlfriend', 'বিয়ে করবো', 'প্রেম', 'biye korte chai'],
+  religion_ask: ['namaz porso', 'dua koro', 'allah', 'islam', 'quran', 'did you pray', 'নামাজ পড়েছো', 'দোয়া করো', 'namaz porecho'],
+  greeting: ['hello there', 'hi there', 'good morning', 'good afternoon', 'good evening', 'hey there', 'hello, how are you'],
+  suggest: ['show me some products', 'i want to see products', 'show me panjabis', 'i need a t-shirt', 'suggest something', 'recommend something', 'show me your collection', 'show me something nice'],
+  price_ask: ['what is the price', 'how much is this', 'how much does it cost', 'price please', 'what is the price of this panjabi', 'how much', 'whats the price'],
+  stock_ask: ['is it available', 'is this in stock', 'do you have it in stock', 'is it in stock', 'is this available'],
+  order_want: ['i want to order', 'i want to buy this', 'i want this one', 'please book one for me', 'i would like to order', 'i want to buy'],
+  delivery_ask: ['what is the delivery charge', 'how much is delivery', 'do you deliver outside dhaka', 'cash on delivery available', 'how long will delivery take', 'delivery time'],
+  tracking_ask: ['where is my order', 'where is my parcel', 'track my order', 'when will my order arrive', 'my order status', 'where is my package'],
+  thanks: ['thank you', 'thanks a lot', 'thank you so much', 'great, thanks', 'thanks'],
+  goodbye: ['bye', 'goodbye', 'see you later', 'take care', 'good night', 'bye bye'],
+  discount_ask: ['any discount', 'is there any offer', 'do you have a coupon', 'any promo code', 'any discount available'],
+  human_request: ['i want to talk to a human', 'connect me with a human', 'can i talk to someone', 'call me', 'i need a human'],
+  who_are_you: ['who are you', 'what are you', 'are you a robot', 'are you human', 'who is this'],
+  how_are_you: ['how are you', 'how are you doing', 'how is it going', 'how are you today'],
+  help_ask: ['can you help me', 'i need help', 'help me please', 'what can you do', 'can you help'],
+};
+for (const [k, v] of Object.entries(ROUND6)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
 
 function buildVocab() {
   const docs = [];
@@ -303,6 +342,14 @@ function shopProducts(db) {
   try { rows = db.prepare('SELECT * FROM products ORDER BY CASE WHEN source=\'catalog\' THEN 0 WHEN source=\'page\' THEN 1 WHEN source=\'facebook\' THEN 2 ELSE 3 END, id').all(); } catch (_) { return []; }
   const shop = rows.filter(p => SHOP_SOURCES.includes(p.source || 'demo'));
   return shop.length ? shop : rows;
+}
+function catalogTypes(db) {
+  const types = [];
+  for (const p of shopProducts(db)) {
+    const t = String(p.category || '').trim();
+    if (t && !types.includes(t)) types.push(t);
+  }
+  return types;
 }
 function findProductByCode(db, code) {
   if (!code) return null;
@@ -370,6 +417,70 @@ function priceLine(p) { return `দাম ৳${p.price} · কোড ${p.code ||
 // order dile tryBrainReply-er adapter draft/collect/order-confirm kore.
 function localConfigured() { return true; }
 
+// ---------- ROUND 6 helpers: vasha, variety, knowledge, comment-context ----------
+// Vasha chena: Bangla script thakle 'bn', English shobdo thakle 'en', na
+// hole Banglish. Customer je vashay likhbe, uttor sei vashay — fluent kotha.
+function detectLang(raw) {
+  const s = String(raw || '');
+  if (/[\u0980-\u09FF]/.test(s)) return 'bn';
+  const t = tokenize(s);
+  const enWords = ['hello', 'hi', 'hey', 'thank', 'thanks', 'please', 'want', 'need', 'show', 'price', 'much', 'cost', 'order', 'buy', 'have', 'what', 'where', 'when', 'how', 'is', 'are', 'you', 'your', 'this', 'that', 'good', 'morning', 'evening', 'bye', 'later', 'delivery', 'available', 'stock', 'discount', 'coupon', 'offer', 'think', 'expensive', 'sick', 'travel', 'news', 'today', 'can', 'could', 'would', 'help', 'me', 'i', 'am', 'do', 'does'];
+  const en = t.filter(w => enWords.includes(w)).length;
+  if (t.length && en / t.length >= 0.5) return 'en';
+  return 'banglish';
+}
+// Variety: ekoi kotha sobaike ekoi vabe noy — conversation-er message
+// songkha + ajker tarikh diye variant ghore (deterministic, test kora jay).
+function pickVariant(db, conversation, key, variants) {
+  let n = 0;
+  try { const r = db.prepare('SELECT COUNT(*) c FROM messages WHERE conversation_id=?').get(conversation.id); n = Number(r && r.c) || 0; } catch (_) {}
+  const day = new Date().getDate();
+  let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return variants[(n + day + h) % variants.length];
+}
+// Sadharon gyani tothyo — shudhu nischito jinis (capital, din-gona):
+// andaje kokhono bolbe na; na janle sototar sathe 'jani na' + dokan-e fero.
+const FACTS = [
+  { re: /capital.*bangladesh|bangladesh.*(capital|rajdhani)|বাংলাদেশের রাজধানী|rajdhani.*bangladesh/i, a: 'Bangladesh-er rajdhani Dhaka।' },
+  { re: /capital.*india|india.*(capital|rajdhani)|ভারতের রাজধানী|rajdhani.*india/i, a: 'India-r rajdhani New Delhi।' },
+  { re: /how many days.*week|days in a week|সপ্তাহে কয় দিন/i, a: 'Soptahe 7 din।' },
+  { re: /how many months.*year|months in a year|বছরে কয় মাস/i, a: 'Bochore 12 mash।' },
+  { re: /what.*day.*today|ajke ki bar|আজকে কি বার/i, a: null }, // time handler-e jay
+];
+// Site-e upload kora Knowledge (owner-er nijer tottho — delivery, return,
+// bKash, jekono proshno-uttor): token-overlap diye khujo; mile gele
+// owner-er kothai uttor. Na mille null (fallback-e jabe).
+function knowledgeLookup(db, raw, minScore) {
+  const threshold = typeof minScore === 'number' ? minScore : 0.5;
+  let entries = [];
+  try { entries = db.prepare('SELECT title, body FROM knowledge ORDER BY id').all(); } catch (_) { return null; }
+  if (!entries.length) return null;
+  const q = new Set(conceptTokens(raw).filter(t => t.length > 2));
+  if (!q.size) return null;
+  let best = null, bestScore = 0;
+  for (const e of entries) {
+    const et = new Set(conceptTokens(String(e.title || '') + ' ' + String(e.body || '')));
+    let hit = 0; for (const t of q) if (et.has(t)) hit++;
+    const score = hit / q.size;
+    if (score > bestScore) { bestScore = score; best = e; }
+  }
+  if (best && bestScore >= threshold) return String(best.body || '').trim();
+  return null;
+}
+// Comment-context: customer age kono post-e comment kore thakle (comment_replies)
+// sei comment-er product-ta-i inbox-er context — pore 'daam koto?' bolle
+// sei product-er-i daam bolte hobe (Siam-er comment -> inbox -> sell flow).
+function commentContext(db, conversation) {
+  try {
+    const cust = db.prepare('SELECT external_id FROM customers WHERE id=?').get(conversation.customer_id);
+    if (!cust || !cust.external_id) return null;
+    const row = db.prepare('SELECT text FROM comment_replies WHERE commenter_id=? ORDER BY replied_at DESC, rowid DESC LIMIT 1').get(String(cust.external_id));
+    if (!row || !row.text) return null;
+    const prods = matchProducts(db, row.text);
+    return prods.length ? { product: prods[0], commentText: row.text } : null;
+  } catch (_) { return null; }
+}
+
 async function askLocal(db, conversation, text, ctx) {
   const settings = ctx.settings || {};
   const pageName = ctx.pageName || settings.shop_name || 'AI Inbox Flow';
@@ -401,22 +512,37 @@ async function askLocal(db, conversation, text, ctx) {
   // stock-e jeto; 'onno kichu nei?' = aro dekhao — dislike-e jeto.
   if (/kache ki/i.test(raw)) intent = 'suggest';
   if (/onno kichu (nei|nai)|অন্য কিছু (নেই|নাই)|ar kichu (nei|nai)/i.test(raw)) intent = 'show_more';
+  // Rag/ulti kotha: customer rag korleo brain kokhono ultopalta bolbe na —
+  // shanto hoye sorry + somadhan (professional salesman-er moto).
+  // 'koyta baje' (somoy) kokhono rag noy — age check kore bad dao.
+  if (!/koyta baje|কয়টা বাজে|koyta bajlo/i.test(raw) && (/baje|faltu|thok|cheat|fraud|বাজে|ফালতু|ঠক|রাগ/i.test(raw) || /\brag\b/i.test(raw))) intent = 'complaint';
+  // 'pore asbo' = biday (goodbye) — 'thik ache' thakleo acknowledge noy.
+  if (/pore asbo|পরে আসবো/i.test(raw)) intent = 'goodbye';
   const products = shopProducts(db);
   const shown = shownProductIds(db, conversation.id);
   const unshown = products.filter(p => !shown.includes(p.id));
   const color = extractColor(raw);
   const budget = extractBudget(raw);
   const matched = matchProducts(db, raw);
-  const last = lastProduct(db, conversation.id);
+  let last = lastProduct(db, conversation.id);
+  // Comment-context: age post-e comment kore inbox-e asle sei product-i context.
+  if (!last) { const cc = commentContext(db, conversation); if (cc) last = cc.product; }
 
   const helpOffer = `${honorific}, আমি আপনাকে কিভাবে সাহায্য করতে পারি?`;
   // Salam-er vasha customer-er vashay: Latin likhle Latin-e, Bangla
   // script likhle Bangla script-e (Siam-er spec: prothom message-e
   // 'Assalamu Alaikum' thaktei hobe).
   const salamWord = /আসসালামু|সালাম/.test(raw) ? 'আসসালামু আলাইকুম' : 'Assalamu Alaikum';
+  const lang = detectLang(raw);
+  // Prothom greeting spec motoi thakbe (Assalamu Alaikum + page + welcome);
+  // porer greeting-e variety + English (customer English likhle English-e) —
+  // sobaike ekoi line noy (Siam: same ans sobaike na).
+  const greetVariants = lang === 'en'
+    ? [`${salamWord}, ${address}! How can I help you today?`, `${salamWord}, ${address}! Welcome back — what would you like to see?`, `Hello, ${address}! How can I help you?`]
+    : [`${salamWord}, ${address}! ${helpOffer}`, `${salamWord}, ${address}! Abar eshechen — kon product-ta dekhben?`, `${salamWord}, ${address}! Bolun, ki lagbe?`];
   const greetingText = (ctx.greet || '') + (isFirst
     ? `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${helpOffer}`
-    : `${salamWord}, ${address}! ${helpOffer}`);
+    : pickVariant(db, conversation, 'greet', greetVariants));
 
   // --- DETERMINISTIC GREETING GUARD (live bug 1 Dec 4:54 PM) ---
   // Salam / 'keu achen?' / hi-hello jekono rokom holei eta greeting —
@@ -430,25 +556,52 @@ async function askLocal(db, conversation, text, ctx) {
     return { reply: greetingText, product_codes: [], card_code: null, order: null, needs_team: false };
   }
 
+  // Sudhu emoji/sticker (kono lekha nei): atke jeo na — vodro welcome.
+  if (!/[A-Za-z\u0980-\u09FF0-9]/.test(raw)) {
+    return { reply: `Dhonnobad, ${address}! Kon product-ta dekhben bolun — daam, stock, order — jekono kichu jiggasa korte paren।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+
+  // Sadharon gyani tothyo (FACTS): deterministic regex — classifier-er
+  // agei, jate 'rajdhani' proshno vul intent-e na jay.
+  for (const f of FACTS) {
+    if (f.a && f.re.test(raw)) return { reply: `${f.a} ${lang === 'en' ? 'Anything else I can help with?' : 'Ar kichu janar thakle bolun।'}`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  // Site-er Knowledge (owner-er upload): proshno jodi kono entry-r sathe
+  // khub mil khay (0.8+) tobei ekhane uttor — na hole built-in handler
+  // (daam/delivery) jite jabe; halka mil (0.5+) fallback-e pore dekhbe.
+  const knEarly = knowledgeLookup(db, raw, 0.8);
+  if (knEarly) return { reply: knEarly, product_codes: [], card_code: null, order: null, needs_team: false };
+
   // --- Greeting / small-talk ---
   if (intent === 'greeting' && score >= 0.5) {
     return { reply: greetingText, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'how_are_you' && score >= 0.5) {
-    const warm = `আলহামদুলিল্লাহ, ভালো আছি, ${address}! আপনি কেমন আছেন? ${helpOffer}`;
+    const warm = lang === 'en'
+      ? `I'm doing well, thank you, ${address}! How are you doing?`
+      : `আলহামদুলিল্লাহ, ভালো আছি, ${address}! আপনি কেমন আছেন? ${helpOffer}`;
     // Prothom message hole full welcome (Siam-er spec: Assalamu Alaikum +
     // page naam + Sir/Ma'am + help offer) — tarpor warm uttor.
     const reply = isFirst ? `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${warm}` : `${ctx.greet || ''}${warm}`;
     return { reply, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'thanks' && score >= 0.5) {
-    return { reply: `আপনাকে স্বাগতম, ${address}! আর কিছু লাগলে জানাবেন।`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const v = lang === 'en'
+      ? [`You're welcome, ${address}! Let me know if you need anything else.`, `My pleasure, ${address}! Anything else I can help with?`]
+      : [`আপনাকে স্বাগতম, ${address}! আর কিছু লাগলে জানাবেন।`, `Dhonnobad, ${address}! Aro kichu lagle bolben — ami ekhanei achi।`];
+    return { reply: pickVariant(db, conversation, 'thanks', v), product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'goodbye' && score >= 0.5) {
-    return { reply: `ভালো থাকবেন, ${address}! আবার আসবেন।`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const v = lang === 'en'
+      ? [`Goodbye, ${address}! Take care — hope to see you again soon.`, `Have a great day, ${address}! Come back anytime.`]
+      : [`ভালো থাকবেন, ${address}! আবার আসবেন।`, `Dhonnobad, ${address}! Valo thakben — abar asben।`];
+    return { reply: pickVariant(db, conversation, 'bye', v), product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'who_are_you' && score >= 0.5) {
-    return { reply: `আমি ${pageName}-এর AI সহকারী, ${address}। পণ্য দেখা, দাম জানা, অর্ডার করা — সবকিছুতেই সাহায্য করতে পারি। ${helpOffer}`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const reply = lang === 'en'
+      ? `I'm the AI assistant of ${pageName}, ${address}. I can show you products, tell you prices, and take your order. How can I help you?`
+      : `আমি ${pageName}-এর AI সহকারী, ${address}। পণ্য দেখা, দাম জানা, অর্ডার করা — সবকিছুতেই সাহায্য করতে পারি। ${helpOffer}`;
+    return { reply, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   // Human/team chai — kintu 'er' (jemon 'Red-er') jeno vul kore na dhore:
   // manush/team/agent/call shobdo thaktei hobe.
@@ -483,19 +636,32 @@ async function askLocal(db, conversation, text, ctx) {
     if (!pool.length) pool = products;
     const picks = pool.slice(0, 5);
     // Honest 'nei' (round-6): customer je TYPE chailo (shirt/saree/kurti)
-    // seta catalog category-te na thakle sototar sathe 'nei' bolo, tarpor
+    // seta catalog-e na thakle sototar sathe 'nei' bolo, tarpor
     // kachakachi option dekhao — 'shirt' bolle T-shirt-ke shirt bole
-    // chalano jabe na. 't-shirt'/'tshirt' alada (category T-Shirt ache).
+    // chalano jabe na. 't-shirt'/'tshirt' alada (T-Shirt ache).
     let neiPrefix = '';
     const TYPE_WORDS = ['t-shirt', 'tshirt', 'panjabi', 'shirt', 'saree', 'kurti', 'dress', 'shoes', 'juta', 'bag', 'watch', 'pant'];
     const reqType = TYPE_WORDS.find(w => new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`, 'i').test(raw));
     if (reqType) {
-      const cats = new Set(products.map(p => (p.category || '').toLowerCase().replace(/[-\s]/g, '')));
-      if (!cats.has(reqType.replace(/[-\s]/g, '').toLowerCase())) neiPrefix = `${reqType} amader kache nei — tobe kachakachi egulo dekhun:`;
+      // TYPE set naam + category — duita thekei (sheet-er category-te
+      // 'panjabi' na thakleo naam-e ache; sudhu category diye check
+      // korle 'panjabi amader kache nei' bole felto — live bug, conv 6).
+      // tokenize() diye (hyphen jora: 'T-Shirt' -> 'tshirt') — conceptTokens
+      // 'T-Shirt'-ke 't'+'shirt' kore felto, tai 'shirt' vul kore available
+      // mone hoto (product-intent fail, 1 Dec).
+      const haveTypes = new Set();
+      for (const p of products) for (const t of tokenize((p.name || '') + ' ' + (p.category || ''))) haveTypes.add(t);
+      const base = reqType.replace(/[-\s]/g, '').toLowerCase();
+      const hasType = haveTypes.has(base) || (base.endsWith('s') && haveTypes.has(base.slice(0, -1)));
+      if (!hasType) neiPrefix = `${reqType} amader kache nei — tobe kachakachi egulo dekhun:`;
     }
     const follow = color ? 'আর কোনো color দেখতে চান?' : (budget ? '' : 'কি ধরনের লাগবে বলুন — লাল, সাদা, নাকি অন্য কোনো color? নামটা বললেই হবে, order করতে চাইলে COD available.');
+    // Occasion (biye/eid/party/office/birthday): sei upolokkhe manabe bole
+    // recommend — salesman-er moto, tobe asol product-i dekhano hobe.
+    const occ = /biye|wedding|বিয়ে/i.test(raw) ? 'Biyer' : /eid|ঈদ/i.test(raw) ? 'Eid-er' : /party|পার্টি/i.test(raw) ? 'Party-r' : /office|অফিস/i.test(raw) ? 'Office-er' : /birthday|জন্মদিন/i.test(raw) ? 'Birthday-r' : null;
+    const occPrefix = occ ? `${occ} jonno ei option-gulo khub manabe:` : '';
     return {
-      reply: `${neiPrefix ? neiPrefix + '\n\n' : ''}Ei option-gulo dekhun:${follow ? '\n\n' + follow : ''}`,
+      reply: `${neiPrefix ? neiPrefix + '\n\n' : ''}${occPrefix ? occPrefix + '\n\n' : ''}Ei option-gulo dekhun:${follow ? '\n\n' + follow : ''}`,
       product_codes: picks.map(p => p.code || String(p.id)),
       card_code: null, order: null, needs_team: false,
     };
@@ -539,19 +705,30 @@ async function askLocal(db, conversation, text, ctx) {
         ? (Number(target.stock) > 0 ? `${productDisplayName(target)} stock-e ache (${target.stock} ta). ${priceLine(target)}` : `${productDisplayName(target)} ekhon stock-e nei — onno kichu dekhben?`)
         : intent === 'size_ask'
           ? `${productDisplayName(target)}-এর size: ${target.size || 'Free size'}। ${priceLine(target)}`
-          : `${productDisplayName(target)} — ${priceLine(target)}।`;
+          : `${productDisplayName(target)} — ${priceLine(target)}।${Number(target.stock) > 0 ? ` Stock-e ache (${target.stock} ta).` : ' Ekhon stock-e nei.'}`;
       return { reply: line, product_codes: [], card_code: target.code || String(target.id), order: null, needs_team: false };
     }
-    // Naam-mela kono product nei + sesh product-o nei: sototar sathe 'nei'.
+    // Naam-mela kono product nei + sesh product-o nei: kon product seta
+    // na janle 'nei' bola jabe na (live bug, conv 8: bare 'Eita ache?'-te
+    // 'এই product list-e nei' bolechilo). Kono ochena naam thakle tobei
+    // 'nei'; na thakle kon product-ta jigges koro.
     const unknown = toks.filter(t => t.length >= 4 && !CONCEPT_WORDS.includes(t)).slice(0, 3).join(' ');
-    return { reply: `দুঃখিত, ${address} — "${unknown || 'এই product'}"-টি আমাদের list-e nei। আমাদের আসল product-gulo dekhun — কোনটা পছন্দ হলো বলুন।`, product_codes: products.slice(0, 5).map(p => p.code || String(p.id)), card_code: null, order: null, needs_team: true };
+    if (!unknown) {
+      return { reply: `Kon product-ta, ${address}? Naam ba code-ta bollei daam/stock janiye dicchi।`, product_codes: products.slice(0, 5).map(p => p.code || String(p.id)), card_code: null, order: null, needs_team: false };
+    }
+    return { reply: `দুঃখিত, ${address} — "${unknown}"-টি আমাদের list-e nei। আমাদের আসল product-gulo dekhun — কোনটা পছন্দ হলো বলুন।`, product_codes: products.slice(0, 5).map(p => p.code || String(p.id)), card_code: null, order: null, needs_team: true };
   }
 
   // --- Order want: product thakle draft-e jomao (adapter collect korbe) ---
   if (intent === 'order_want' && score >= 0.5) {
     const target = matched.length ? matched[0] : last;
     if (target) {
-      return { reply: `${productDisplayName(target)} — ${priceLine(target)}। Order-er jonno apnar naam, phone number ar thikana din।`, product_codes: [], card_code: target.code || String(target.id), order: { product_code: target.code || String(target.id) }, needs_team: false };
+      // Cross-sell (salesman): onno TYPE-er ekta asol product-o sujhao —
+      // jor kore noy, proshno hisebe.
+      const typeOf = p => conceptTokens((p.name || '') + ' ' + (p.category || '')).find(t => ['panjabi', 'saree', 'kurti', 'tshirt', 'shirt', 'dress'].includes(t));
+      const other = products.find(p => p.id !== target.id && typeOf(p) && typeOf(p) !== typeOf(target));
+      const cross = other ? `\n\nEitar sathe ${productDisplayName(other)} (৳${other.price})-o dekhte paren — bollei dekhiye dicchi।` : '';
+      return { reply: `${productDisplayName(target)} — ${priceLine(target)}। Order-er jonno apnar naam, phone number ar thikana din।${cross}`, product_codes: [], card_code: target.code || String(target.id), order: { product_code: target.code || String(target.id) }, needs_team: false };
     }
     return { reply: `অবশ্যই, ${address}! কোন product-ta nite chan bolun — naam ba code-ta dilei hobe।`, product_codes: [], card_code: null, order: null, needs_team: false };
   }
@@ -650,7 +827,10 @@ async function askLocal(db, conversation, text, ctx) {
 
   // --- Off-topic: bhodro redirect (echo noy, team defer noy) ---
   if (intent === 'off_topic' && score >= 0.5) {
-    return { reply: `Ami dokan-er bepare sahajjo korte pari, ${address} — product dekhte, daam jante ba order korte chaile bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const v = lang === 'en'
+      ? [`I can help with the shop, ${address} — products, prices, or orders. What would you like?`, `Happy to help with the shop, ${address}! Tell me what you're looking for.`]
+      : [`Ami dokan-er bepare sahajjo korte pari, ${address} — product dekhte, daam jante ba order korte chaile bolun।`, `Dokan-er bepare jekono proshno korte paren, ${address} — product, daam, order — ami ekhanei achi।`];
+    return { reply: pickVariant(db, conversation, 'offtopic', v), product_codes: [], card_code: null, order: null, needs_team: false };
   }
 
   // --- LIFE QUESTIONS (ROUND 5): customer jibon-er joto golpo/kotha ---
@@ -696,7 +876,10 @@ async function askLocal(db, conversation, text, ctx) {
     return { reply: `Ha, ${address} — Bangla ar English, duitai pari!`, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'help_ask' && score >= 0.5) {
-    return { reply: `Ami parbo, ${address}: product dekhate, daam bolte, order nite, delivery ar tracking janate। Bolun, ki lagbe?`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const reply = lang === 'en'
+      ? `I can help you, ${address}: show products, tell prices, take orders, and help with delivery and tracking. What do you need?`
+      : `Ami parbo, ${address}: product dekhate, daam bolte, order nite, delivery ar tracking janate। Bolun, ki lagbe?`;
+    return { reply, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'love_ask' && score >= 0.5) {
     return { reply: `Ami apnar dokan-er assistant, ${address} — valobasha-ta apnar pochonder product-er sathe hok! Kon-ta dekhben?`, product_codes: [], card_code: null, order: null, needs_team: false };
@@ -715,14 +898,176 @@ async function askLocal(db, conversation, text, ctx) {
     return { reply: `Hishab-ta ektu sohoj kore likhun, ${address} — jemon '2+2 koto?'`, product_codes: [], card_code: null, order: null, needs_team: false };
   }
 
+  // --- SALES TRAINING (ROUND 6): objection, thinking, acknowledge ---
+  // Daam beshi objection: sostar asol option + asol coupon dekhao, ar
+  // daam-er issue-ta TEAM-e pathao (needs_team: true — team handle korbe).
+  if (intent === 'objection_price' && score >= 0.5) {
+    const sorted = [...products].sort((a, b) => Number(a.price) - Number(b.price));
+    const cheap = budget ? sorted.filter(p => Number(p.price) <= budget) : sorted;
+    const picks = (cheap.length ? cheap : sorted).slice(0, 3);
+    let coupons = [];
+    try { coupons = db.prepare('SELECT code FROM coupons ORDER BY id LIMIT 2').all(); } catch (_) {}
+    const couponBit = coupons.length ? ` Coupon code ${coupons.map(c => c.code).join('/')} use korle aro kombe।` : '';
+    return { reply: `Bujhte parchi, ${address} — daam-ta apnar budget-er sathe miliye dekhchi। Ei sostar option-gulo dekhun, ar ${couponBit} Team-keo janiye dicchi — unara daam niye apnar sathe kotha bolben।`, product_codes: picks.map(p => p.code || String(p.id)), card_code: null, order: null, needs_team: true };
+  }
+  if (intent === 'thinking' && score >= 0.5) {
+    return { reply: `Kono tara nei, ${address} — aram kore vabun। Kono proshno thakle ba aro option dekhte chaile bolun, ami ekhanei achi।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'acknowledge' && score >= 0.5) {
+    const v = lang === 'en'
+      ? [`Sure, ${address}! Let me know if you need anything.`, `Alright, ${address}! What would you like to see next?`]
+      : [`Thik ache, ${address}! Ar kichu janar thakle bolun।`, `Bujhechi, ${address}! Kon product-ta dekhben, bolun?`];
+    return { reply: pickVariant(db, conversation, 'ack', v), product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+
+  // --- LIFE ROUND 6: sorir, porashona, chakri, taka, ghurte, khela, khobor, phone, biye, dhormo ---
+  // Sob somoy vodro + sototar sathe — na janle 'jani na', kokhono ultopalta noy.
+  if (intent === 'health_ask' && score >= 0.5) {
+    return { reply: `Sorir kharap hole age aram korun ar dorkar hole doctor dekhan, ${address} — ami asha kori taratari valo hoye jaben। Product-er bepare kichu lagle bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'study_ask' && score >= 0.5) {
+    return { reply: `Porashonay mon diye egiye jan, ${address} — exam-er jonno shuvo kamona! Porar fanke kono product dekhte chaile bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'job_ask' && score >= 0.5) {
+    return { reply: `Chakri/office niye kichu janar thakle bolte paren, ${address} — tobe ami dokan-er beparei besi help korte pari। Kon product dekhben?`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'money_ask' && score >= 0.5) {
+    return { reply: `Taka jomate chaile choto choto kore niyomito soriye rakha valo, ${address} — ar amader kache budget-er moddhe valo product-o ache। Kon-ta dekhben?`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'travel_ask' && score >= 0.5) {
+    return { reply: `Ghurte jaoar plan khub valo, ${address}! Kothay jaben thik hole janaben — ghurte jaoar age sundor ekta panjabi/T-shirt nite chaile bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'sports_ask' && score >= 0.5) {
+    return { reply: `Khela niye ami khub ekta update dite pari na, ${address} — tobe Bangladesh-er khela hole amio chai jeno amader dol jete! Product dekhte chaile bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'news_ask' && score >= 0.5) {
+    return { reply: `Live khobor amar kache nei, ${address} — ami tothyo baniye bolbo na। Product, daam ba order niye kichu janar thakle bolun, ami ekhoni janiye dicchi।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'tech_ask' && score >= 0.5) {
+    return { reply: `Phone/wifi-er somosya hole age phone-ta restart kore dekhun, ${address} — na hole dokaner lok dekhate hobe। Ami dokan-er bepare help korte pari — kon product dekhben?`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'relation_ask' && score >= 0.5) {
+    return { reply: `Biye/prem — sundor bepar, ${address}! Biyer jonno ba kauke gift dite chaile amader panjabi/T-shirt-gulo dekhte paren — bollei dekhiye dicchi।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+  if (intent === 'religion_ask' && score >= 0.5) {
+    return { reply: `Dhormer bepare ami shroddha rekhe bolchi, ${address} — ami ei bisoye beshi kichu bolte parbo na। Dokan-er bepare kono proshno thakle bolun।`, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
+
+  // --- Site-er Knowledge (owner-er upload kora tottho) ---
+  const kn = knowledgeLookup(db, raw);
+  if (kn) return { reply: kn, product_codes: [], card_code: null, order: null, needs_team: false };
+
   // --- Phone/address deoa hole collect path-e jete dao (null → rules) ---
   if (extractPhone(raw) && !toks.includes('daam') && !toks.includes('order')) return null;
 
   // --- Na bujhle: echo noy, team defer noy — options diye jiggasa ---
   if (score < 0.5 || !intent) {
-    return { reply: `আমি ঠিক বুঝতে পারছি না, ${address} — আপনি কি product dekhte chan, na daam jante chan, na order korte chan? Ekta bollei hobe।`, product_codes: [], card_code: null, order: null, needs_team: false };
+    const v = lang === 'en'
+      ? [`I didn't quite catch that, ${address} — would you like to see products, know a price, or place an order? Just tell me.`, `Sorry, ${address} — could you tell me a little more? I can show products, prices, delivery, or take your order.`]
+      : [`আমি ঠিক বুঝতে পারছি না, ${address} — আপনি কি product dekhte chan, na daam jante chan, na order korte chan? Ekta bollei hobe।`, `Bujhte ektu osubidha hocche, ${address} — product dekhte chan, na daam jante chan, na order korte chan? Bollei hobe।`];
+    return { reply: pickVariant(db, conversation, 'clarify', v), product_codes: [], card_code: null, order: null, needs_team: false };
   }
   return null;
 }
 
-module.exports = { localConfigured, askLocal, classify, conceptTokens, normalizeText, shopProducts, findProductByCode, matchProducts, extractColor, extractBudget, extractPhone };
+// ---------- Comment brain (own brain, NO third-party) ----------
+// Public Facebook comment-er uttor: choto (1-2 line), vodro, commenter-er
+// vashay, catalog-er asol daam, phone/thikana kokhono public-e noy —
+// inbox-e ashar invite. Post-er text theke 'ei product-ta' chine.
+async function askCommentLocal(db, opts) {
+  const commenterName = String((opts && opts.commenterName) || 'Customer').split(' ')[0];
+  const text = String((opts && (opts.text || opts.commentText)) || '');
+  const postText = String((opts && opts.postText) || '');
+  const lang = detectLang(text);
+  const product = matchProducts(db, postText).length ? matchProducts(db, postText)[0] : (matchProducts(db, text).length ? matchProducts(db, text)[0] : null);
+  const c = classify(text);
+  const invite = lang === 'en' ? 'Message us in the inbox for order details!' : 'Order details-er jonno inbox-e message korun!';
+  if (product && (c.intent === 'price_ask' || c.intent === 'stock_ask' || /dam|daam|দাম|koto|কত|price|stock|ache|আছে/i.test(text))) {
+    const stockBit = Number(product.stock) > 0 ? (lang === 'en' ? ' In stock.' : ' Stock-e ache.') : (lang === 'en' ? ' Currently out of stock.' : ' Ekhon stock-e nei.');
+    const reply = lang === 'en'
+      ? `${commenterName}, ${productDisplayName(product)} — price ৳${product.price}.${stockBit} ${invite}`
+      : `${commenterName}, ${productDisplayName(product)} — দাম ৳${product.price}।${stockBit} ${invite}`;
+    return { reply, product_codes: [product.code || String(product.id)], card_code: product.code || String(product.id), needs_team: false };
+  }
+  if (c.intent === 'greeting' || /salam|hello|hi|আসসালামু|সালাম/i.test(text)) {
+    const reply = lang === 'en'
+      ? `Hello ${commenterName}! Welcome — ${invite}`
+      : `Assalamu Alaikum, ${commenterName}! ${invite}`;
+    return { reply, product_codes: product ? [product.code || String(product.id)] : [], card_code: product ? (product.code || String(product.id)) : null, needs_team: false };
+  }
+  // Type (saree/kurti/shirt...) catalog-e na thakle sototar sathe 'nei' —
+  // 'saree' CONCEPT_WORDS-e thakay unknown-filter-e dhora pore na.
+  const TYPE_WORDS = ['t-shirt', 'tshirt', 'panjabi', 'shirt', 'saree', 'kurti', 'dress', 'shoes', 'juta', 'bag', 'watch', 'pant'];
+  const reqType = TYPE_WORDS.find(w => new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`, 'i').test(text));
+  if (reqType && !product) {
+    const haveTypes = new Set();
+    for (const p of shopProducts(db)) for (const t of tokenize((p.name || '') + ' ' + (p.category || ''))) haveTypes.add(t);
+    const base = reqType.replace(/[-\s]/g, '').toLowerCase();
+    const hasType = haveTypes.has(base) || (base.endsWith('s') && haveTypes.has(base.slice(0, -1)));
+    if (!hasType) {
+      const types = catalogTypes(db);
+      const reply = lang === 'en'
+        ? `Sorry ${commenterName}, we don't have ${reqType}${types.length ? ' — we have: ' + types.join(', ') : ''}. ${invite}`
+        : `Dukkhito ${commenterName}, ${reqType} amader kache nei${types.length ? ' — amader ache: ' + types.join(', ') : ''}। ${invite}`;
+      return { reply, product_codes: [], card_code: null, needs_team: false };
+    }
+  }
+  const unknown = conceptTokens(text).filter(t => t.length >= 4 && !CONCEPT_WORDS.includes(t));
+  if (unknown.length && !product) {
+    const types = catalogTypes(db);
+    const reply = lang === 'en'
+      ? `Sorry ${commenterName}, we don't have "${unknown.slice(0, 3).join(' ')}"${types.length ? ' — we have: ' + types.join(', ') : ''}. ${invite}`
+      : `Dukkhito ${commenterName}, "${unknown.slice(0, 3).join(' ')}" amader kache nei${types.length ? ' — amader ache: ' + types.join(', ') : ''}। ${invite}`;
+    return { reply, product_codes: [], card_code: null, needs_team: false };
+  }
+  if (product) {
+    const reply = lang === 'en'
+      ? `${commenterName}, ${productDisplayName(product)} — price ৳${product.price}. ${invite}`
+      : `${commenterName}, ${productDisplayName(product)} — দাম ৳${product.price}। ${invite}`;
+    return { reply, product_codes: [product.code || String(product.id)], card_code: product.code || String(product.id), needs_team: false };
+  }
+  const reply = lang === 'en'
+    ? `Thank you, ${commenterName}! ${invite}`
+    : `Dhonnobad, ${commenterName}! ${invite}`;
+  return { reply, product_codes: [], card_code: null, needs_team: false };
+}
+
+// ---------- Proactive nudge (customer chup hoye gele, nije theke msg) ----------
+// Siam (1 Dec): kotha bole reply na korle brain nijei msg korbe —
+// 'Sir, kichu ki vabchen? Daam niye kono problem?' — daam-er issue hole
+// team-e jabe. Scheduler proti 5 min-e etake deke; eligible hole text
+// ferot dey (na hole null). Ek round-e ekbar-i (customer abar bolle reset).
+function nudgeForConversation(db, conv) {
+  try {
+    if (!conv || conv.status !== 'AI') return null;
+    const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(conv.customer_id);
+    if (!cust || !cust.external_id || cust.do_not_contact) return null;
+    const lastCust = db.prepare("SELECT * FROM messages WHERE conversation_id=? AND sender='customer' ORDER BY id DESC LIMIT 1").get(conv.id);
+    const lastAgent = db.prepare("SELECT * FROM messages WHERE conversation_id=? AND sender='agent' ORDER BY id DESC LIMIT 1").get(conv.id);
+    if (!lastCust || !lastAgent) return null;
+    if (Number(lastAgent.id) < Number(lastCust.id)) return null; // customer-i sesh
+    const agentAt = new Date(String(lastAgent.created_at).replace(' ', 'T')).getTime();
+    if (!Number.isFinite(agentAt) || Date.now() - agentAt < 30 * 60 * 1000) return null; // 30 min chup
+    if (conv.nudged_at) {
+      const nAt = new Date(String(conv.nudged_at).replace(' ', 'T')).getTime();
+      const cAt = new Date(String(lastCust.created_at).replace(' ', 'T')).getTime();
+      if (Number.isFinite(nAt) && Number.isFinite(cAt) && nAt >= cAt) return null; // ei round-e geche
+    }
+    // Mid-shopping-i nudge: product dekhano hoyeche ba draft ache?
+    const hasProduct = lastProduct(db, conv.id);
+    let hasDraft = null;
+    try { hasDraft = db.prepare('SELECT id FROM order_drafts WHERE conversation_id=? LIMIT 1').get(conv.id); } catch (_) {}
+    if (!hasProduct && !hasDraft) return null;
+    const ct = classify(String(lastCust.text || ''));
+    const rawLast = String(lastCust.text || '');
+    if (ct.intent === 'objection_price' || ct.intent === 'price_ask' || /daam|dam|price|beshi|কম/i.test(rawLast)) {
+      return 'Sir, daam niye kono problem thakle bolun — kom daamer option-o ache, ar team-o apnake help korte parbe। Kono kichu jante chaile ekhanei bolun।';
+    }
+    if (ct.intent === 'thinking') {
+      return 'Sir, kichu ki vabchen? Kono proshno ba confusion thakle bolun — ami ekhanei achi, help korchi।';
+    }
+    return 'Sir, kon product-ta pochondo holo bolun? Aro kichu dekhte chaile ba kono proshno thakle bolun — ami help korchi।';
+  } catch (_) { return null; }
+}
+
+module.exports = { localConfigured, askLocal, askCommentLocal, nudgeForConversation, commentContext, classify, conceptTokens, normalizeText, shopProducts, findProductByCode, matchProducts, extractColor, extractBudget, extractPhone };

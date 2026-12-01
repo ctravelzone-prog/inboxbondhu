@@ -141,6 +141,7 @@ const CASES = [
   ['ha thik ache', 'acknowledge'],
   ['jhor jhor lagche', 'health_ask'],
   ['porashona te mon boste chai na', 'study_ask'],
+  ['porashona te mon boste chay na', 'study_ask'],
   ['chakri ta pabo kobe?', 'job_ask'],
   ['taka jomano shuru korbo kivabe?', 'money_ask'],
   ['tour e jete chai dhakar baire', 'travel_ask'],

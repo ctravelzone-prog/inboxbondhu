@@ -587,6 +587,31 @@ function enqueueOutboundItem(recipientId, pageId, item, host, conversationId) {
 }
 
 function publicHost(req) { return baseUrl(req); }
+// Human-like presence (1 Dec, Siam-er nirdesh — "seen → typing → text"):
+// customer msg dile hut-hat reply noy — age msg-ta seen hobe, tarpor
+// typing (3 dot) dekhabe, tarpor uttor asbe। Meta Sender Actions API:
+// mark_seen = customer-er msg seen; typing_on = typing indicator (20s
+// porjonto thake — amader delay 3s-er moddhe, tai typing_off lage na,
+// message pathalei nije theke off hoy)।
+// Best-effort: fail korle kichu hobe na — queue noy, cooldown-o set hoy
+// na; restriction cholakalin call-i kora hoy na (waste + risk komate)।
+async function sendSenderAction(pageToken, recipientId, action) {
+  if (!pageToken || !recipientId) return false;
+  if (isCoolingDown()) return false;
+  try {
+    const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: { id: recipientId }, sender_action: action }) });
+    return !!(r && r.ok);
+  } catch (_) { return false; }
+}
+// Manush-er moto typing delay: choto uttor ~1.2s, lomba uttor sorboccho 3s;
+// card/carousel-er age 1.5s। Test mode-e 50ms (suite slow hobe na)।
+function typingDelayMs(item) {
+  if (process.env.IB_TEST_MODE) return 50;
+  if (item && item.kind === 'text') return Math.min(1200 + String(item.text || '').length * 12, 3000);
+  return 1500;
+}
 async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {}) {
   const host = publicHost(req);
   const url = `https://graph.facebook.com/${FB_VERSION}/me/messages?access_token=${encodeURIComponent(pageToken)}`;
@@ -955,6 +980,22 @@ async function handleMessagingEvent(obj, event, req) {
     try { db.prepare('INSERT INTO processed_mids (mid,conversation_id) VALUES (?,?)').run(mid, conv.id); }
     catch (_) { /* race-e duplicate insert — ignore */ }
   }
+  // Presence (seen → typing): ek event-e ekbar-i — markSeenNow() msg
+  // aslei seen dekhay (burst wait-er age), typeBeforeSend() reply pathanor
+  // age typing + manusher moto delay dey। Human-status-e kichui noy —
+  // agent chup thakle seen-o dekhabe na।
+  let seenShown = false, typingShown = false;
+  const markSeenNow = async () => {
+    if (seenShown || conv.status !== 'AI') return;
+    seenShown = true;
+    await sendSenderAction(page.page_token, senderId, 'mark_seen');
+  };
+  const typeBeforeSend = async (firstItem) => {
+    if (typingShown || conv.status !== 'AI') return;
+    typingShown = true;
+    await sendSenderAction(page.page_token, senderId, 'typing_on');
+    await new Promise(r => setTimeout(r, typingDelayMs(firstItem)));
+  };
   // Ekta item-er send fail/throw korleo baki-gulo jabe — age ekta send-e
   // throw hole loop theme jeto (10:32 PM-e card-e atke gele text-o jeto na)।
   const sendAll = async (items) => {
@@ -966,6 +1007,7 @@ async function handleMessagingEvent(obj, event, req) {
     // mode-e gap choto (50ms), jate test slow na hoy।
     const gapMs = process.env.IB_TEST_MODE ? 50 : 1000;
     const mergedItems = coalesceItems(items);
+    if (mergedItems.length) await typeBeforeSend(mergedItems[0]);
     let first = true;
     for (const item of mergedItems) {
       if (!first) await new Promise(r => setTimeout(r, gapMs));
@@ -1001,6 +1043,7 @@ async function handleMessagingEvent(obj, event, req) {
   // Postback (button tap): payload theke text banao, tarpor eki AI path.
   if (event.postback && event.postback.payload) {
     const payload = String(event.postback.payload);
+    await markSeenNow();
     if (payload === 'GET_STARTED') {
       const { outbound } = await runAgentReply(conv, ['hi']);
       await sendAll(outbound);
@@ -1014,10 +1057,12 @@ async function handleMessagingEvent(obj, event, req) {
         db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, Number(rate[1]), '');
         const thanks = `Dhonnobad! ⭐${rate[1]} rating-ta page review hisebe save holo.`;
         addMessage(conv.id, 'agent', 'text', thanks);
+        await typeBeforeSend({ kind: 'text', text: thanks });
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req, { pageId: page.page_id, conversationId: conv.id });
       } else {
         const t2 = 'Dhonnobad! Rating-ta pelam.';
         addMessage(conv.id, 'agent', 'text', t2);
+        await typeBeforeSend({ kind: 'text', text: t2 });
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: t2 }, req, { pageId: page.page_id, conversationId: conv.id });
       }
       return;
@@ -1066,6 +1111,7 @@ async function handleMessagingEvent(obj, event, req) {
         else db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, stars, comment);
         const thanks = `Dhonnobad! ⭐${stars} rating-ta amader kache save holo — apnar motamot-er jonno dhonnobad।`;
         addMessage(conv.id, 'agent', 'text', thanks);
+        await typeBeforeSend({ kind: 'text', text: thanks });
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req, { pageId: page.page_id, conversationId: conv.id });
       }
     }
@@ -1110,6 +1156,7 @@ async function handleMessagingEvent(obj, event, req) {
     // ekbare pore ekta guchano reply jabe (runAgentReply burst-ta ekbare
     // pore). Window: live 3s; test mode 1.2s (test-er 1.5s gap-er cheye
     // choto, jate alada intent alada reply pay)।
+    await markSeenNow(); // seen ta msg asar sathe sathei dekhabe (burst wait-er age)
     const burstMs = process.env.IB_TEST_MODE ? 1200 : 3000;
     const bkey = conv.id;
     const buf = burstBuffers.get(bkey) || { texts: [], timer: null };
@@ -1132,6 +1179,7 @@ async function handleMessagingEvent(obj, event, req) {
   // shune bujhe uttor dey — kokhono "text-e likhe din" bole na. Kichu na
   // mille naam/code jigges kore.
   if (msg.attachments && msg.attachments.length) {
+    await markSeenNow();
     const att = msg.attachments[0];
     const url = (att.payload && att.payload.url) || '';
     const type = String(att.type || '');
@@ -1140,6 +1188,7 @@ async function handleMessagingEvent(obj, event, req) {
       const voiceReply = await handleVoiceAttachment(conv, url);
       if (voiceReply) {
         addMessage(conv.id, 'agent', 'text', voiceReply);
+        await typeBeforeSend({ kind: 'text', text: voiceReply });
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: voiceReply }, req, { pageId: page.page_id, conversationId: conv.id });
       } else {
         // Brain nei / bujhte pare ni — "text-e likhe din" NOY: voice-ta
@@ -1149,6 +1198,7 @@ async function handleMessagingEvent(obj, event, req) {
         addOwnerNotification({ text: `${cust.name} voice note pathiyeche — brain bujhte pare ni, shune uttor dite hobe.`,
           kind: 'handover', customerName: cust.name, reason: 'Voice note — manual shunte hobe',
           quote: 'Voice note', action: 'Listen to the voice note and reply in this chat', conversationId: conv.id });
+        await typeBeforeSend({ kind: 'text', text: waitText });
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: waitText }, req, { pageId: page.page_id, conversationId: conv.id });
       }
       return;
@@ -1173,6 +1223,7 @@ async function handleMessagingEvent(obj, event, req) {
     }
     const ask = 'Chobi-ta pelam! Kon product-ta lagbe, naam ba code-ta likhe din — tahole daam ar stock janiye dicchi.';
     addMessage(conv.id, 'agent', 'text', ask);
+    await typeBeforeSend({ kind: 'text', text: ask });
     await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: ask }, req, { pageId: page.page_id, conversationId: conv.id });
   }
 }

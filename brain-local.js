@@ -946,7 +946,14 @@ function matchProducts(db, text) {
     for (const t of toks) {
       if (t.length < 3) continue;
       if (hay.includes(t)) score += 2;
-      else if (hay.some(h => editDistance(t, h) === 1)) score += 1;
+      // Fuzzy fallback (1-letter typo): prothom 2 okkhor miltei hobe।
+      // Na hole sadharon shobdo vul product-e mile jay — 'mon' (mon/mind)
+      // -> 'man' (Taaga Man Panjabi), ar product+chai override fire giye
+      // 'porashona te mon boste chai na' study proshno hoyeo suggest-e
+      // jeto (paraphrase fail 1 Dec 7:56 PM)। Asol typo ('panjabee' ->
+      // 'panjabi', prefix 6) ekhono mile; shudhu prothom okkhor bodle
+      // jawa 3-okkhori shobdo ('mon'/'man', prefix 1) ar mile na।
+      else if (hay.some(h => editDistance(t, h) === 1 && commonPrefix(t, h) >= 2)) score += 1;
     }
     return { p, score };
   }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);

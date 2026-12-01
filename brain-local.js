@@ -50,6 +50,9 @@ const SYNONYMS = {
   hello: 'hello', hi: 'hello', hey: 'hello', 'হ্যালো': 'hello',
   salam: 'salam', 'আসসালামু': 'salam', 'সালাম': 'salam',
   assalamu: 'salam', alaikum: 'salam', 'ওয়ালাইকুম': 'salam', walaikum: 'salam',
+  // Ek shobdo salam (live bug 1 Dec 4:54 PM: 'Assalamualaikum keu achen?'
+  // ke 'assalamualaikum' token chinte na pere stock_ask-e felechilo).
+  assalamualaikum: 'salam', 'আসসালামুআলাইকুম': 'salam', salamualaikum: 'salam',
   kemon: 'kemon', 'কেমন': 'kemon', achen: 'achen', 'আছেন': 'achen',
   valo: 'valo', 'ভালো': 'valo', dhonnobad: 'thanks', thanks: 'thanks', 'ধন্যবাদ': 'thanks',
   bye: 'bye', 'বিদায়': 'bye',
@@ -103,7 +106,7 @@ function conceptTokens(text) {
 // Prottek intent-er udahoron (Bangla + Banglish + mixed). Notun vasha
 // ashle similarity diye kachakachi intent-e pore — exact match lage na.
 const INTENTS = {
-  greeting: ['hello', 'hi', 'hey', 'assalamu alaikum', 'salam', 'namaskar', 'good morning', 'good evening', 'হ্যালো', 'আসসালামু আলাইকুম', 'সালাম', 'নমস্কার', 'hello bhai', 'hi apu'],
+  greeting: ['hello', 'hi', 'hey', 'assalamu alaikum', 'salam', 'namaskar', 'good morning', 'good evening', 'হ্যালো', 'আসসালামু আলাইকুম', 'সালাম', 'নমস্কার', 'hello bhai', 'hi apu', 'assalamualaikum keu achen', 'keu achen', 'keu ache', 'assalamualaikum', 'salam keu achen', 'apni achen', 'hello keu achen', 'hey keu achen'],
   how_are_you: ['kemon achen', 'ki obostha', 'kemon acho', 'valen to', 'kemon achen apni', 'কেমন আছেন', 'কি অবস্থা', 'how are you', 'kemon cholche', 'sob valo to'],
   suggest: ['panjabi lagbe', 'panjabee lagto', 'panjabi chai', 'saree lagbe', 'ki ache', 'ki ki ache', 'product dekhan', 'dress dekhan', 'ki product ache', 'kichu dekhan', 'panjabi dekhte chai', 'tshirt lagbe', 'kurti ache', 'apnader ki ki ache', 'collection dekhan', 'notun ki ache', 'পাঞ্জাবি লাগবে', 'কি আছে', 'প্রোডাক্ট দেখান'],
   show_more: ['onno kichu nei', 'ar ki ache', 'ar kono product nei', 'onno kichu dekhan', 'ar kichu ache', 'onno option ache', 'ar ki ki ache', 'baki gulo dekhan', 'ar kichu nei', 'onno kichu ache', 'আর কি আছে', 'অন্য কিছু নেই', 'আর কিছু আছে'],
@@ -265,6 +268,18 @@ async function askLocal(db, conversation, text, ctx) {
   const greetingText = (ctx.greet || '') + (isFirst
     ? `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${helpOffer}`
     : `${salamWord}, ${address}! ${helpOffer}`);
+
+  // --- DETERMINISTIC GREETING GUARD (live bug 1 Dec 4:54 PM) ---
+  // Salam / 'keu achen?' / hi-hello jekono rokom holei eta greeting —
+  // classifier jai boluk, kokhono product/daam proshno hisebe dhora jabe
+  // na ('Assalamualaikum keu achen?' ke stock_ask-e fele 'list-e nei'
+  // bolechilo — ar kokhono noy).
+  const looksLikeGreeting = /assalamu|salam|namaskar|নমস্কার|আসসালামু|সালাম/i.test(raw)
+    || /\b(apni|tumi|keu)\s+achen|কেউ\s+আছেন/i.test(raw)
+    || /^\s*(hi|hello|hey|hii+|heyy+)\s*[?!.]*\s*$/i.test(raw);
+  if (looksLikeGreeting) {
+    return { reply: greetingText, product_codes: [], card_code: null, order: null, needs_team: false };
+  }
 
   // --- Greeting / small-talk ---
   if (intent === 'greeting' && score >= 0.12) {

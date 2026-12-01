@@ -83,7 +83,15 @@ const check = (label, cond, extra = '') => {
   // 8. Delivery / COD.
   out = await local.askLocal(db, conv, 'delivery charge koto? COD ache?', ctx);
   check('delivery -> real charges + COD', out && /৳70/.test(out.reply || '') && /COD/i.test(out.reply || ''), String(out && out.reply).slice(0, 120));
-  // 9. Classifier sanity: 'onno kichu nei?' must not be greeting/price.
+  // 9b. LIVE BUG (1 Dec 4:54 PM, Siam-er test): 'Assalamualaikum keu
+  // achen?' ke stock_ask-e fele 'list-e nei' bolechilo. Greeting kokhono
+  // product proshno noy — salam/keu-achen/hello sob greeting-i hobe.
+  const greetCases = ['Assalamualaikum keu achen?', 'keu achen?', 'assalamualaikum', 'Hey??', 'apni achen?'];
+  for (const g of greetCases) {
+    out = await local.askLocal(db, conv, g, { ...ctx, isFirst: true });
+    check(`greeting '${g}' -> welcome, never 'list-e nei'`, out && /Assalamu Alaikum|আসসালামু আলাইকুম/.test(out.reply || '') && !/list-e nei/i.test(out.reply || '') && !(out.product_codes || []).length, JSON.stringify(out && out.reply).slice(0, 130));
+  }
+  // 9c. Classifier sanity: 'onno kichu nei?' must not be greeting/price.
   const cls = local.classify('onno kichu nei?');
   check('classifier: onno kichu nei? -> show_more', cls.intent === 'show_more', JSON.stringify(cls));
   const cls2 = local.classify('panjabee lagto ar ki');

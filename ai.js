@@ -6,6 +6,11 @@
 // jekono notun vashay uttor dey; brain na thakle (key nei / down / rate
 // limit) niche rule branches-i fallback — kichu vangbe na.
 const brain = require('./ai-brain');
+// NIJER BRAIN (1 Dec 4:34 PM, Siam-er nirdesh): direct AI — kono third-party
+// (Gemini/Groq) noy. brain-local.js server-er vitorei chole, kono baire-r
+// API call nei. tryBrainReply ekhon sudhu etai dake; ai-brain.js-er
+// Gemini/Groq code file-e ache kintu ar bebohar hoy na.
+const localBrain = require('./brain-local');
 // Asol salam shudhu egulo — 'hi'/'hello'/'hey' salam NOY, sadharon greeting.
 // SALAM_WORDS (union) normalize/isGreetingOnly-er jonno thakbe — 'hi' ekhono
 // greeting-only hisebe gonno hobe, kintu salam reply debe na.
@@ -579,8 +584,10 @@ function missingDetailsText(merged) {
 // fallback-e jabe, kokhono crash noy.
 async function tryBrainReply(db, conversation, text, ctx) {
   const { settings, customer, greet, name, honorific } = ctx;
-  if (!brain.brainConfigured()) return null;
-  const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific, pageName: ctx.pageName, isFirst: ctx.isFirst });
+  // NIJER BRAIN-i ekmatro brain — kono Gemini/Groq call noy (Siam 1 Dec).
+  // Local brain null dile niche rule fallback cholbe (agekar moto).
+  if (!localBrain.localConfigured()) return null;
+  const parsed = await localBrain.askLocal(db, conversation, text, { settings, customer, greet, name, honorific, pageName: ctx.pageName, isFirst: ctx.isFirst });
   if (!parsed || !parsed.reply) return null;
   // Kata / raw JSON uttor kokhono customer-er kache jabe na (1 Dec live
   // bug: majh-pothe kata JSON-i agent reply hisebe store hoyechilo).
@@ -843,11 +850,11 @@ async function agentReply(db, conversation, text, opts = {}) {
   // never invent its price/stock — say "jene janacchi" + notify team.
   // Per question segment, so a burst ("daam koto? size ache? Dhakar baire
   // den? kobe pabo?") does not falsely trigger on delivery words.
-  // Brain thakle ei defer ekhane NOY — brain age uttor debe (2b): catalog-e
-  // na thakle brain nijei sototar sathe "nei" bolbe + kachakachi asol
-  // option dekhabe, team defer noy. Brain na thakle (key nei / down) ei
-  // defer-i sototar sathe thakbe (banano daam kokhono noy).
-  if (!brain.brainConfigured()) for (const seg of splitQuestions(text)) {
+  // Brain thakle ei defer ekhane NOY — nijer brain age uttor debe (2b):
+  // catalog-e na thakle brain nijei sototar sathe "nei" bolbe + kachakachi
+  // asol option dekhabe, team defer noy. Nijer brain sobsomoy on (local),
+  // tai ei defer ar kokhono cholbe na.
+  if (!localBrain.localConfigured()) for (const seg of splitQuestions(text)) {
     if ((priceAsked(seg) || stockAsked(seg)) && !findProducts(db, seg).length) {
       const unknown = unknownProductMention(db, seg);
       if (unknown.length) {

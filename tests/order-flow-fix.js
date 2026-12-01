@@ -173,19 +173,22 @@ function seedCatalog(db, photoUrl) {
     const convC = mkConv();
     const rTalk = await ai.agentReply(db, convC, 'ki obostha kemon achen?', { isTest: true });
     check('small-talk: truncated brain discarded, no raw JSON', !String(rTalk.reply || '').includes('{') && !/successfully/.test(String(rTalk.reply || '')), JSON.stringify(rTalk.reply));
-    check('small-talk: still friendly, not a defer', /valo achi|kemon achen/i.test(String(rTalk.reply || '')) && rTalk.source !== 'no-invention', 'src=' + rTalk.source);
+    check('small-talk: still friendly, not a defer', /valo achi|ভালো আছি|kemon achen|কেমন আছেন/i.test(String(rTalk.reply || '')) && rTalk.source !== 'no-invention', 'src=' + rTalk.source);
 
-    // A6. Brain claims success with an incomplete order -> deterministic
+    // A6. Brain never confirms an incomplete order -> deterministic
     // collect text, never the success claim, never a confirmation.
+    // (Age mock brain 'CLAIM-SUCCESS' diye test hoto; nijer brain kokhono
+    // success claim kore na — tai order-want diyei eki guarantee check.)
     const convD = mkConv();
+    db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id) VALUES (?,'agent','product-card','White Printed Cotton T-Shirt',?)").run(convD.id, tshirt.id);
     db.prepare("INSERT INTO messages (conversation_id,sender,type,text) VALUES (?,'customer','text','Md Siam')").run(convD.id);
     db.prepare("INSERT INTO messages (conversation_id,sender,type,text) VALUES (?,'customer','text','01740707570')").run(convD.id);
     const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
     const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(custId);
-    const brainOut = await ai.tryBrainReply(db, convD, 'CLAIM-SUCCESS', { settings, customer: cust, greet: '', name: 'Siam', honorific: 'Sir' });
-    check('brain success-claim with missing address: no confirmOrder', !!brainOut && !brainOut.confirmOrder, JSON.stringify(brainOut || null));
-    check('brain success-claim: reply does not say success', !!brainOut && !/successfully/.test(String(brainOut.reply || '')), String(brainOut && brainOut.reply || ''));
-    check('brain success-claim: asks only for the missing address', !!brainOut && /সম্পূর্ণ ঠিকানাটা/.test(String(brainOut.reply || '')), String(brainOut && brainOut.reply || ''));
+    const brainOut = await ai.tryBrainReply(db, convD, 'eta nite chai', { settings, customer: cust, greet: '', name: 'Siam', honorific: 'Sir' });
+    check('brain order-want with missing details: no confirmOrder', !!brainOut && !brainOut.confirmOrder, JSON.stringify(brainOut || null));
+    check('brain order-want: reply does not say success', !!brainOut && !/successfully/.test(String(brainOut.reply || '')), String(brainOut && brainOut.reply || ''));
+    check('brain order-want: asks only for the missing address', !!brainOut && /সম্পূর্ণ ঠিকানাটা/.test(String(brainOut.reply || '')), String(brainOut && brainOut.reply || ''));
   } catch (e) {
     fail++;
     console.log('FAIL: Part A crashed:', e && e.stack || e);

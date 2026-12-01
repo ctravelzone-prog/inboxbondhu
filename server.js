@@ -644,7 +644,7 @@ async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {})
   }
   if (item.kind === 'carousel') {
     // Pasapasi card (Messenger generic template, sorboccho 10 ta element) —
-    // prottek card-e asol chobi + daam + code + "এটি নিতে চাই"/"বিস্তারিত" button.
+    // prottek card-e asol chobi + daam + code + "এটি নিতে চাই"/"Buy Now" button.
     // _subtitle: sendAll-er coalescing theke ashle setai use koro.
     const elements = (item.products || []).slice(0, 10).map(p => {
       const ph = String(ProductPhotos.coverPhoto(p) || '');

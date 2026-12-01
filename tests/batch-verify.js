@@ -172,7 +172,7 @@ const mock = http.createServer((req, res) => {
     await sleep(4000);
     let cid = convId();
     let texts = agentTexts(cid);
-    check('brain answered the greeting (mock Gemini hit)', geminiHits > 0, 'hits=' + geminiHits);
+    check('brain answered the greeting WITHOUT any third-party call (mock Gemini hits=0 — nijer brain)', geminiHits === 0, 'hits=' + geminiHits);
     check('greeting is a real brain greeting (Assalamu Alaikum)', texts.some(m => /Assalamu Alaikum/i.test(String(m.text || ''))));
     check('greeting does NOT defer to team', !texts.some(m => DEFER.test(String(m.text || ''))));
     check('greeting does NOT invent saree/kurti categories', !texts.some(m => /Saree|Kurti/i.test(String(m.text || ''))),

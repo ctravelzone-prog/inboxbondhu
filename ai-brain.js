@@ -275,13 +275,25 @@ async function discoverGroqModel() {
   try {
     const r = await fetch(`${GROQ_BASE}/openai/v1/models`, { headers: { Authorization: `Bearer ${GROQ_API_KEY}` }, signal: AbortSignal.timeout(10000) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !Array.isArray(j.data)) return null;
-    const ids = j.data.map(m => String(m.id || '')).filter(id => id && !/whisper|tts|embedding|guard|vision|image|audio/i.test(id));
-    return ids.find(id => /llama.*versatile/i.test(id))
-      || ids.find(id => /llama.*instant/i.test(id))
-      || ids.find(id => /llama/i.test(id))
-      || ids[0] || null;
-  } catch (_) { return null; }
+    if (!r.ok || !Array.isArray(j.data)) { console.log('[brain] Groq models list fail:', r.status); return null; }
+    const ids = j.data.map(m => String(m.id || '')).filter(Boolean);
+    // CHAT model-i lagbe — TTS/audio model kokhono noy. 1 Dec 4:30 PM live
+    // bug: filter-e 'orpheus' chilo na, tai list-er prothom model
+    // canopylabs/orpheus-v1-english (TTS!) pick hoye prottek call-e 400
+    // dicchilo ("requires terms acceptance") — Groq backup asole konodin-i
+    // kaj kore ni, switch korleo reply ashto na. Tai whitelist: sudhu
+    // porichito chat model family; ids[0] kokhono ondho-bhabe neoa jabe na.
+    const isChat = (id) => /llama|qwen|gemma|mistral|deepseek|gpt-oss|kimi/i.test(id)
+      && !/whisper|tts|audio|orpheus|embedding|guard|vision|image|canopylabs|playai/i.test(id);
+    const chat = ids.filter(isChat);
+    const picked = chat.find(id => /llama.*versatile/i.test(id))
+      || chat.find(id => /llama.*instant/i.test(id))
+      || chat.find(id => /llama/i.test(id))
+      || chat[0] || null;
+    if (picked) console.log('[brain] Groq model:', picked);
+    else console.log('[brain] Groq: kono chat model pawa jay ni (models:', ids.length, ')');
+    return picked;
+  } catch (e) { console.log('[brain] Groq models fail:', String(e && e.message || e).slice(0, 100)); return null; }
 }
 async function askGroqText(system, userText) {
   if (!groqConfigured()) return null;

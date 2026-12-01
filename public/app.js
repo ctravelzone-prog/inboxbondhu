@@ -2011,6 +2011,11 @@ function openOrderDetail(id) {
       <button class="btn btn-outline" id="odReview">${ICON.star} Review request</button>
       <button class="btn btn-outline" id="odFlag">${o.flagged ? '' + ICON.flag + ' Flag soran' : '' + ICON.flag + ' Flag korun'}</button>
     </div>
+    <div class="btn-row" style="margin-top:8px">
+      <select id="odCourierSel" class="input" style="flex:1;min-width:140px"><option value="">Connected courier bechun…</option></select>
+      <button class="btn btn-outline" id="odSendCourier">${ICON.truck} Courier-e pathan</button>
+    </div>
+    <p class="small muted" id="odCourierHint" style="margin-top:6px">Connected courier nei — Delivery &gt; Courier theke age connect korun।</p>
     ${orderCustomStatuses(o.status).length ? `<div class="btn-row" style="margin-top:8px"><span class="small muted">Ei dhap-er status:</span>
       ${orderCustomStatuses(o.status).map(cs => `<button class="btn btn-outline btn-sm" data-od-custom="${esc(cs)}" ${o.custom_status === cs ? 'disabled' : ''}>${esc(cs)}</button>`).join('')}
       ${o.custom_status ? '<button class="btn btn-outline btn-sm" data-od-custom="">Clear</button>' : ''}</div>` : ''}
@@ -2048,6 +2053,26 @@ function openOrderDetail(id) {
     toast('Courier-e pathano hoyeche — order ekhon In-Transit-e.', 'ok');
     await loadOrders(); closeModal(); renderOrderList();
   });
+  // Connected courier-e pathano (asol consignment): select-e sudhu Connected
+  // courier-gulo ashe; na thakle hint-e Delivery > Courier-e jete bola hoy।
+  (async () => {
+    const list = await api('/api/couriers', { quiet: true });
+    const sel = $('#odCourierSel');
+    if (!sel) return;
+    const connected = (list || []).filter(x => x.status === 'connected');
+    connected.forEach(x => { const opt = document.createElement('option'); opt.value = x.provider; opt.textContent = x.name; sel.appendChild(opt); });
+    const hint = $('#odCourierHint');
+    if (connected.length && hint) hint.textContent = 'Connected courier-e pathale asol consignment + tracking id asbe।';
+    $('#odSendCourier').addEventListener('click', async () => {
+      const provider = sel.value;
+      if (!provider) { toast('Age Connected courier bechun.', 'err'); return; }
+      const data = await api('/api/orders/' + o.id + '/send-to-courier', { method: 'POST', body: { provider } });
+      if (data === null) return;
+      if (!data.ok) { toast(data.error || 'Courier-e pathano gelo na.', 'err'); return; }
+      toast(`${data.courier}-e pathano hoyeche — consignment ${data.consignment_id}।`, 'ok');
+      await loadOrders(); closeModal(); renderOrderList();
+    });
+  })();
   $('#odReview').addEventListener('click', async () => {
     const data = await api('/api/orders/' + o.id + '/review-request', { method: 'POST', body: {} });
     if (data === null) return;
@@ -2623,6 +2648,7 @@ async function renderProducts() {
   const deleted = all.filter(x => x.deleted);
   state.products = live;
   state.deletedProducts = deleted;
+  state.categories = asList(await api('/api/categories', { quiet: true }));
   const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const tab = state.prodTab || 'catalog';
   const withPhoto = live.filter(x => x.photo && x.photo !== '\u{1F6CD}\uFE0F').length;
@@ -2670,15 +2696,22 @@ async function drawProdTab(tab, live, deleted) {
           <option value="deleted" ${state.prodFilter === 'deleted' ? 'selected' : ''}>Deleted</option>
         </select>
         <span class="small muted" id="prodNothing" hidden>nothing to show</span>
+        <button class="btn btn-outline" id="importFbBtn">Facebook থেকে প্রোডাক্ট আনুন</button>
         <button class="btn" id="addProductBtn">+ Add product</button>
       </div>
-      <div class="card"><h3>${ICON.search} Chobi diye product khujun (image match)</h3>
-        <p class="muted small">Customer-er pathano chobi / live screenshot diye catalogue theke product khuje ber kora hoy — nishchit na hole kachakachi koyta dekhano hoy.</p>
-        <form id="matchForm"><input id="matchText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
-        <div class="btn-row"><button class="btn" type="submit">Match khujun</button></div></form>
-        <div id="matchOut" style="margin-top:12px"></div></div>
-      <div class="product-grid" id="productGrid"><p class="muted">Load hocche…</p></div>`;
+      <div class="prod-layout">
+        <aside class="prod-side card" id="prodSide"></aside>
+        <div class="prod-main">
+          <div class="card"><h3>${ICON.search} Chobi diye product khujun (image match)</h3>
+            <p class="muted small">Customer-er pathano chobi / live screenshot diye catalogue theke product khuje ber kora hoy — nishchit na hole kachakachi koyta dekhano hoy.</p>
+            <form id="matchForm"><input id="matchText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
+            <div class="btn-row"><button class="btn" type="submit">Match khujun</button></div></form>
+            <div id="matchOut" style="margin-top:12px"></div></div>
+          <div class="product-grid" id="productGrid"><p class="muted">Load hocche…</p></div>
+        </div>
+      </div>`;
     $('#addProductBtn').addEventListener('click', () => openProductForm(null));
+    $('#importFbBtn').addEventListener('click', () => openFacebookImport());
     $('#prodSearch').addEventListener('input', (e) => { state.prodSearch = e.target.value; renderProductGrid(); });
     $('#prodFilter').addEventListener('change', (e) => { state.prodFilter = e.target.value; renderProductGrid(); });
     $('#matchForm').addEventListener('submit', async (e) => {
@@ -2827,13 +2860,7 @@ async function drawProdTab(tab, live, deleted) {
       else toast('Sync hoy ni — ' + ((out && out.error) || 'unknown'), 'err');
       await loadSyncStatus(); renderProducts();
     });
-    $('#pageSyncBtn').addEventListener('click', async () => {
-      webStatus.textContent = 'Page-er post porchi…';
-      const out = await api('/api/products/sync-page', { method: 'POST', body: {} });
-      if (out && out.ok) toast(out.synced + ' ta product page-er post theke sync holo.', 'ok');
-      else toast('Sync hoy ni — ' + ((out && out.error) || 'unknown'), 'err');
-      await loadSyncStatus(); renderProducts();
-    });
+    $('#pageSyncBtn').addEventListener('click', async () => { openFacebookImport(); });
     return;
   }
   // ---- Photos: try-it panel (image-match-er sathe jukto) ----
@@ -3021,9 +3048,10 @@ function photoHtml(ph, cls) {
   return ICON.shop;
 }
 function productCardHtml(p, withBtn) {
-  const badges = `${p.featured ? ' <span class="badge badge-lime">Featured</span>' : ''}${p.hidden ? ' <span class="badge badge-grey">Hidden</span>' : ''}${p.deleted ? ' <span class="badge badge-red">Deleted</span>' : ''}`;
+  const badges = `${p.featured ? ' <span class="badge badge-lime">Featured</span>' : ''}${p.hidden ? ' <span class="badge badge-grey">Hidden</span>' : ''}${p.deleted ? ' <span class="badge badge-red">Deleted</span>' : ''}${p.source === 'demo' ? ' <span class="badge badge-grey">Demo</span>' : ''}`;
+  const cover = (typeof ProductPhotos !== 'undefined' ? ProductPhotos.coverPhoto(p) : p.photo) || p.photo;
   return `<div class="product-card-grid" data-pid="${p.id}">
-    <div class="pc-photo">${photoHtml(p.photo)}</div>
+    <div class="pc-photo">${photoHtml(cover)}</div>
     <div class="pc-body">
       <div class="pc-name">${esc(p.name)} ${p.name_bn ? '(' + esc(p.name_bn) + ')' : ''}${badges}</div>
       <div class="pc-price">${fmtMoney(p.price)}</div>
@@ -3042,6 +3070,29 @@ function renderProductGrid() {
   if (f === 'hidden') list = list.filter(p => p.hidden);
   if (f === 'out') list = list.filter(p => (Number(p.stock) || 0) <= 0);
   if (f === 'photo') list = list.filter(p => p.photo && p.photo !== '\u{1F6CD}\uFE0F');
+  // Side category filter — search selected category-r vitorei chole.
+  list = ProductCategories.filterByCategory(list, state.prodCategory || 'all');
+  const side = $('#prodSide');
+  if (side) {
+    const extra = (state.categories || []).map(c => c.name);
+    side.innerHTML = `<h3 style="margin:0 0 8px">Category</h3>`
+      + ProductCategories.categoryListHtml(state.products, state.prodCategory || 'all', extra)
+      + `<div style="margin-top:10px"><button class="btn btn-outline btn-sm" id="addCatBtn">+ Notun category</button><div id="addCatForm" style="margin-top:8px" hidden><input id="addCatName" placeholder="Category-r naam"><div class="btn-row" style="margin-top:6px"><button class="btn btn-sm" id="addCatSave">Save korun</button></div></div></div>`;
+    $$('.cat-row', side).forEach(b => b.addEventListener('click', () => { state.prodCategory = b.dataset.cat; renderProductGrid(); }));
+    const addBtn = $('#addCatBtn');
+    if (addBtn) addBtn.addEventListener('click', () => { $('#addCatForm').hidden = false; $('#addCatName').focus(); });
+    const saveBtn = $('#addCatSave');
+    if (saveBtn) saveBtn.addEventListener('click', async () => {
+      const name = $('#addCatName').value.trim();
+      if (!name) { toast('Category-r naam dite hobe.', 'err'); return; }
+      const r = await api('/api/categories', { method: 'POST', body: { name } });
+      if (r === null) return;
+      state.categories = await api('/api/categories', { quiet: true }) || state.categories;
+      state.prodCategory = name;
+      renderProductGrid();
+      toast('Category jog hoyeche: ' + name, 'ok');
+    });
+  }
   if (q) list = list.filter(p => ((p.name || '') + ' ' + (p.name_bn || '') + ' ' + (p.category || '') + ' ' + p.id).toLowerCase().includes(q));
   const nothing = $('#prodNothing');
   if (nothing) nothing.hidden = state.products.length > 0 && !list.length;
@@ -3072,6 +3123,63 @@ function bindProductCards(root) {
   $$('[data-details]', root).forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); openProductPage(Number(b.dataset.details)); }));
   $$('[data-buy]', root).forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); openProductPage(Number(b.dataset.buy), true); }));
 }
+async function openFacebookImport() {
+  openModal('Facebook থেকে প্রোডাক্ট আনুন', `<p class="muted">Page-er post porchi…</p>`);
+  const out = await api('/api/products/import-preview', {});
+  if (!out || !out.ok) {
+    closeModal();
+    toast('Import preview holo na — ' + ((out && out.error) || 'unknown'), 'err');
+    return;
+  }
+  const cands = out.candidates || [];
+  const cats = (state.categories || []).map(c => c.name);
+  if (!cands.length) {
+    openModal('Facebook থেকে প্রোডাক্ট আনুন', `<p class="muted">Notun kono product post pelam na — ${out.skipped || 0} ta post product chilo na ba agei import kora ache।</p>`);
+    return;
+  }
+  openModal('Facebook থেকে প্রোডাক্ট আনুন', `
+    <p class="muted small">Page-er post theke ${cands.length} ta product pelam। Daam na thakle dite hobe — daam chara import hobe na।${out.brain_down ? ' AI ekhon reachable noy — category nije bosan।' : ''}</p>
+    <div id="importList">
+      ${cands.map(c => `<div class="import-row" data-post="${esc(c.post_id)}">
+        ${c.photo ? `<img src="${esc(c.photo)}" alt="">` : '<div style="width:72px;height:72px;background:var(--surface-muted);border-radius:8px;flex:none"></div>'}
+        <div class="import-fields">
+          <label><input type="checkbox" class="imp-check" checked style="width:auto"> Import korun</label>
+          <label>Naam</label><input class="imp-name" value="${esc(c.name)}">
+          <label>Daam (৳) *</label><input class="imp-price" type="number" min="1" value="${c.price || ''}" placeholder="daam dite hobe">
+          <label>Category</label><input class="imp-cat" list="impCatList" value="${esc(c.category || 'General')}">
+          <label>Description</label><textarea class="imp-desc" rows="2">${esc((c.message || '').split('\n').slice(1).join(' ').slice(0, 300))}</textarea>
+          <input type="hidden" class="imp-photo" value="${esc(c.photo || '')}">
+        </div></div>`).join('')}
+    </div>
+    <datalist id="impCatList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div class="btn-row"><button class="btn" id="importSaveBtn">Save kore import korun</button></div>
+    <div id="importOut" style="margin-top:10px"></div>`);
+  $('#importSaveBtn').addEventListener('click', async () => {
+    const rows = $$('#importList .import-row');
+    const items = [];
+    for (const row of rows) {
+      if (!row.querySelector('.imp-check').checked) continue;
+      const price = Number(row.querySelector('.imp-price').value);
+      const name = row.querySelector('.imp-name').value.trim();
+      if (!price || price <= 0) {
+        row.querySelector('.imp-price').classList.add('err');
+        toast(`"${name || row.dataset.post}" — daam dite hobe, na hole import hobe na।`, 'err');
+        row.querySelector('.imp-price').focus();
+        return;
+      }
+      items.push({ post_id: row.dataset.post, name, price,
+        category: row.querySelector('.imp-cat').value.trim() || 'General',
+        description: row.querySelector('.imp-desc').value.trim(),
+        photo: row.querySelector('.imp-photo').value });
+    }
+    if (!items.length) { toast('Kono product becha hoy ni.', 'err'); return; }
+    const r = await api('/api/products/import-save', { method: 'POST', body: { items } });
+    if (r === null) return;
+    $('#importOut').innerHTML = `<p><strong>${r.imported.length} ta product import holo।</strong>${r.blocked.length ? ' ' + r.blocked.length + ' ta daam na thakay atke geche।' : ''}${r.skipped.length ? ' ' + r.skipped.length + ' ta agei chilo।' : ''}</p>`;
+    toast(r.imported.length + ' ta product import holo.', 'ok');
+    state.products = []; state.deletedProducts = []; await loadProducts(); renderProducts();
+  });
+}
 function openProductForm(existing) {
   const p = existing || {};
   openModal(existing ? 'Product edit' : 'Notun product', `
@@ -3082,12 +3190,14 @@ function openProductForm(existing) {
         <div><label>Daam (৳)</label><input id="pfPrice" type="number" min="0" required value="${p.price != null ? p.price : ''}"></div>
         <div><label>Size</label><input id="pfSize" value="${esc(p.size || '')}" placeholder="jemon: M, L, XL"></div>
         <div><label>Stock</label><input id="pfStock" type="number" min="0" value="${p.stock != null ? p.stock : ''}"></div>
-        <div><label>Category</label><input id="pfCat" value="${esc(p.category || '')}"></div>
-        <div><label>Photo — file upload ba image URL</label>
-          <div id="pfPhotoPrev" style="margin:4px 0;max-width:220px">${photoHtml(p.photo)}</div>
-          <input type="file" id="pfPhotoFile" accept="image/*">
-          <input id="pfPhoto" value="${esc(p.photo || '')}" placeholder="image URL (https://...) ba photo" style="margin-top:6px">
-          <small class="muted">File dile setai save hobe; na dile URL/emoji use hobe।</small></div>
+        <div><label>Category</label>
+          <select id="pfCatSel">${(state.categories || []).map(c => `<option value="${esc(c.name)}" ${c.name === (p.category || '') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${(p.category && !(state.categories || []).some(c => c.name === p.category)) ? `<option value="${esc(p.category)}" selected>${esc(p.category)}</option>` : ''}<option value="__new__">+ Notun category…</option></select>
+          <input id="pfCatNew" placeholder="Notun category-r naam" style="margin-top:6px" hidden></div>
+        <div><label>Photos — prothom-ta cover hobe</label>
+          <div id="pfPhotos" style="margin:4px 0"></div>
+          <input type="file" id="pfPhotoFiles" accept="image/*" multiple>
+          <div style="display:flex;gap:6px;margin-top:6px"><input id="pfPhotoUrl" placeholder="image URL jog korun (https://...)" style="flex:1"><button class="btn btn-outline btn-sm" type="button" id="pfPhotoUrlAdd">Add</button></div>
+          <small class="muted">Ekadhik file ekbare deoa jabe; pore aro jog kora jabe; Cover/Up/Down/Remove diye sajan।</small></div>
         <div><label>Delivery din</label><input id="pfDays" value="${esc(p.delivery_days || '2-3 din')}"></div>
       </div>
       <label>Description</label><textarea id="pfDesc">${esc(p.description || '')}</textarea>
@@ -3099,13 +3209,71 @@ function openProductForm(existing) {
       <div class="btn-row"><button class="btn" type="submit">Save korun</button>
       ${existing ? '<button class="btn btn-outline" type="button" id="pfDelete" style="color:var(--red)">Delete korun</button>' : ''}</div>
     </form>`);
+  // Multi-photo: local photos list (PATCH-e jabe) + pending file uploads.
+  let photos = ProductPhotos.photosOf(p);
+  let pendingFiles = [];
+  const renderPfPhotos = () => {
+    const box = $('#pfPhotos');
+    if (!box) return;
+    const all = photos.map(u => ({ url: u, pending: false })).concat(pendingFiles.map(u => ({ url: u, pending: true })));
+    box.innerHTML = all.length ? all.map((it, i) => `<span class="photo-thumb ${i === 0 ? 'cover' : ''}">
+      <img src="${esc(it.url)}" alt="">${i === 0 ? '<span class="cover-tag">Cover</span>' : ''}
+      <span class="ph-btns">
+        ${i > 0 ? `<button type="button" data-ph-up="${i}">Up</button>` : ''}
+        ${i < all.length - 1 ? `<button type="button" data-ph-down="${i}">Down</button>` : ''}
+        ${i > 0 ? `<button type="button" data-ph-cover="${i}">Cover</button>` : ''}
+        <button type="button" data-ph-del="${i}">Remove</button>
+      </span></span>`).join('') : '<p class="muted small">Ekhono kono chobi nei — file ba URL diye jog korun।</p>';
+    $$('[data-ph-del]', box).forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.phDel);
+      if (idx < photos.length) photos.splice(idx, 1); else pendingFiles.splice(idx - photos.length, 1);
+      renderPfPhotos();
+    }));
+    $$('[data-ph-up]', box).forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.phUp);
+      if (idx < photos.length) photos = ProductPhotos.movePhoto(photos, idx, idx - 1);
+      renderPfPhotos();
+    }));
+    $$('[data-ph-down]', box).forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.phDown);
+      if (idx < photos.length) photos = ProductPhotos.movePhoto(photos, idx, idx + 1);
+      renderPfPhotos();
+    }));
+    $$('[data-ph-cover]', box).forEach(b => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.phCover);
+      if (idx < photos.length) { const [it] = photos.splice(idx, 1); photos.unshift(it); }
+      renderPfPhotos();
+    }));
+  };
+  renderPfPhotos();
+  $('#pfCatSel').addEventListener('change', (e) => { $('#pfCatNew').hidden = e.target.value !== '__new__'; });
+  $('#pfPhotoUrlAdd').addEventListener('click', () => {
+    const u = $('#pfPhotoUrl').value.trim();
+    if (!/^https?:\/\//i.test(u)) { toast('Sothik image URL din (https://...).', 'err'); return; }
+    photos = ProductPhotos.addPhoto(photos, u);
+    $('#pfPhotoUrl').value = '';
+    renderPfPhotos();
+  });
+  const pfFilesInput = $('#pfPhotoFiles');
+  if (pfFilesInput) pfFilesInput.addEventListener('change', async () => {
+    const files = Array.from(pfFilesInput.files || []);
+    for (const f of files) {
+      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      pendingFiles.push(dataUrl);
+    }
+    pfFilesInput.value = '';
+    renderPfPhotos();
+  });
   $('#productForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const catSel = $('#pfCatSel').value;
+    const category = catSel === '__new__' ? $('#pfCatNew').value.trim() : catSel;
     const body = {
       name: $('#pfName').value.trim(), name_bn: $('#pfNameBn').value.trim(),
       price: Number($('#pfPrice').value), size: $('#pfSize').value.trim(),
-      stock: Number($('#pfStock').value) || 0, category: $('#pfCat').value.trim(),
-      photo: $('#pfPhoto').value.trim(), delivery_days: $('#pfDays').value.trim(),
+      stock: Number($('#pfStock').value) || 0, category,
+      photos, photo: photos[0] || p.photo || '',
+      delivery_days: $('#pfDays').value.trim(),
       description: $('#pfDesc').value.trim(), video_link: $('#pfVideo').value.trim(),
       source_note: $('#pfSource').value.trim(),
       featured: $('#pfFeatured').checked ? 1 : 0, hidden: $('#pfHidden').checked ? 1 : 0,
@@ -3114,25 +3282,12 @@ function openProductForm(existing) {
     if (existing) d = await api('/api/products/' + p.id, { method: 'PATCH', body });
     else d = await api('/api/products', { method: 'POST', body });
     if (d === null) return;
-    // File choose kora thakle chobi upload koro (data URL hisebe pathao).
-    const pfFile = $('#pfPhotoFile');
-    const file = pfFile && pfFile.files && pfFile.files[0];
-    if (file && d && d.id) {
-      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
-      const up = await api('/api/products/' + d.id + '/photo', { method: 'POST', body: { dataUrl }, quiet: true });
-      if (!up) { toast('Product save hoyeche, kintu chobi upload holo na — pore abar try korun.', 'err'); }
+    // Notun file-gulo upload koro (ekadhik ekbare).
+    for (const dataUrl of pendingFiles) {
+      await api('/api/products/' + d.id + '/photos', { method: 'POST', body: { dataUrl }, quiet: true });
     }
     closeModal(); toast('Product save hoyeche.', 'ok');
     state.products = []; state.deletedProducts = []; await loadProducts(); renderProductGrid();
-  });
-  // File beche nilei preview dekhaw.
-  const pfFileInput = $('#pfPhotoFile');
-  if (pfFileInput) pfFileInput.addEventListener('change', () => {
-    const f = pfFileInput.files && pfFileInput.files[0];
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = () => { const prev = $('#pfPhotoPrev'); if (prev) prev.innerHTML = `<img class="pc-img" src="${r.result}" alt="">`; };
-    r.readAsDataURL(f);
   });
   const delBtn = $('#pfDelete');
   if (delBtn) delBtn.addEventListener('click', async () => {
@@ -3161,9 +3316,21 @@ function openProductPage(id, goBuy) {
       <button class="btn" id="ppBuy">Buy Now</button>
       <button class="btn btn-outline" id="ppEdit">Edit korun</button>
     </div>
+    <div class="btn-row" style="margin-top:8px">
+      <select id="ppMoveCat" class="input" style="flex:1;min-width:140px">${(state.categories || []).map(c => `<option value="${esc(c.name)}" ${c.name === (p.category || '') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <button class="btn btn-outline" id="ppMove">Move to</button>
+    </div>
     <div id="ppBuyForm" style="margin-top:14px" ${goBuy ? '' : 'hidden'}></div>`);
   $('#ppEdit').addEventListener('click', () => openProductForm(p));
   $('#ppBuy').addEventListener('click', () => showBuyForm(p));
+  $('#ppMove').addEventListener('click', async () => {
+    const cat = $('#ppMoveCat').value;
+    if (!cat || cat === p.category) { toast('Category bodlay ni.', 'err'); return; }
+    const r = await api('/api/products/' + p.id + '/move', { method: 'POST', body: { category: cat } });
+    if (r === null) return;
+    toast(`"${p.name}" ekhon "${cat}" category-te.`, 'ok');
+    state.products = []; state.deletedProducts = []; await loadProducts(); closeModal(); renderProducts();
+  });
   if (goBuy) showBuyForm(p);
 }
 function showBuyForm(p) {
@@ -3729,12 +3896,12 @@ function initShellExtras() {
   document.body.dataset.theme = savedTheme;
   const themeBtn = $('#themeToggle');
   if (themeBtn) {
-    themeBtn.innerHTML = savedTheme === 'dark' ? ICON.moon + ' Dark' : ICON.sun + ' Light';
+    themeBtn.innerHTML = savedTheme === 'dark' ? ICON.moon + '<span class="theme-label">Dark</span>' : ICON.sun + '<span class="theme-label">Light</span>';
     themeBtn.addEventListener('click', () => {
       const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
       document.body.dataset.theme = next;
       localStorage.setItem('ib_theme', next);
-      themeBtn.innerHTML = next === 'dark' ? ICON.moon + ' Dark' : ICON.sun + ' Light';
+      themeBtn.innerHTML = next === 'dark' ? ICON.moon + '<span class="theme-label">Dark</span>' : ICON.sun + '<span class="theme-label">Light</span>';
     });
   }
   // Video guide button
@@ -3793,7 +3960,7 @@ function initShellExtras() {
       <div class="install-main"><strong>Install as an app</strong><p class="small muted">Full-screen, faster, opens from your home screen.</p></div>
       <button class="btn btn-sm" id="installNowBtn">${ICON.download} Install</button>
       <button class="link-btn" id="installLaterBtn">Don't show again</button>
-      <button class="icon-btn" id="installCloseBtn" aria-label="Close">×</button>
+      <button class="icon-btn" id="installCloseBtn" aria-label="Close">${ICON.x}</button>
     </div>`;
     const dismiss = () => { localStorage.setItem('ib_install_dismissed', '1'); ibSlot.innerHTML = ''; };
     $('#installNowBtn').addEventListener('click', () => toast("Browser-er menu theke 'Install app' (ba 'Add to Home screen') beche nin — tarpor app-er moto khulbe."));
@@ -5877,24 +6044,28 @@ async function renderDelivery() {
     $('#dvSaveMsg').addEventListener('click', () => toast('সেভ করা আছে।', 'ok'));
     return;
   }
-  // ---- 3. কুরিয়ার — self-book + 6 courier tab (connect = demo placeholder) ----
+  // ---- 3. কুরিয়ার — self-book + connectable courier tab (Pathao / Steadfast / RedX) ----
+  // Paperfly/CarryBee/eCourier-er connect flow ekhono nei — fake tab dekhano
+  // hobe na (courier-connect.js CONNECTABLE_PROVIDERS-i ekmatro list).
   if (sub === 'courier') {
-    const COURIERS = ['Pathao', 'Steadfast', 'RedX', 'Paperfly', 'CarryBee', 'eCourier'];
-    const sel = D.courier || 'self';
+    const COURIERS = [['steadfast', 'Steadfast'], ['pathao', 'Pathao'], ['redx', 'RedX']];
+    const sel = String(D.courier || 'self').toLowerCase();
     body.innerHTML = `<div class="card"><h3>${ICON.truck} কুরিয়ার</h3>
       <p class="muted small">কোন কুরিয়ারে পার্সেল যাবে</p>
       <div class="pill-tabs" id="dvCourierTabs">
         <button class="filter-chip ${sel === 'self' ? 'active' : ''}" data-c="self">আমি নিজেই পার্সেল বুক করি</button>
-        ${COURIERS.map(c => `<button class="filter-chip ${sel === c ? 'active' : ''}" data-c="${c}">${c}</button>`).join('')}
+        ${COURIERS.map(([id, name]) => `<button class="filter-chip ${sel === id ? 'active' : ''}" data-c="${id}">${name}</button>`).join('')}
       </div>
       <div id="dvCourierBody"></div></div>`;
     const cbody = $('#dvCourierBody');
     async function drawCourier(c) {
       if (c !== 'self') {
-        cbody.innerHTML = `<p class="muted" style="margin-top:12px"><strong>${esc(c)}</strong> connect korle pickup ar out-for-delivery update customer-ke nije thekei jabe।</p>
-          <p class="muted small">Demo-te courier connect kora jay na — asol account-e ${esc(c)}-er API key diye connect hoy।</p>
-          <div class="btn-row"><button class="btn" id="dvConnectCourier">Connect ${esc(c)}</button></div>`;
-        $('#dvConnectCourier').addEventListener('click', () => toast('Demo-te courier connect kora jay na — asol account-e API key diye connect korte hobe.', 'err'));
+        const list = await api('/api/couriers', {});
+        if (list === null) { cbody.innerHTML = '<p class="muted">Courier tothyo ana gelo na — abar try korun.</p>'; return; }
+        const conn = (list || []).find(x => x.provider === c);
+        if (!conn) { cbody.innerHTML = '<p class="muted">Ei courier-er connect ekhono nei.</p>'; return; }
+        cbody.innerHTML = CourierConnect.courierConnectHtml(conn);
+        CourierConnect.courierConnectWire(cbody, { api, toast, onChange: () => drawCourier(c) });
         return;
       }
       const inTransit = state.orders.filter(o => o.status === 'In Transit');

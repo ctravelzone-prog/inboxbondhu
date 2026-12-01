@@ -377,8 +377,14 @@ body[data-theme="dark"] .risk-box{color:#FCA5A5}
   .sidebar.open{transform:translateX(0);box-shadow:0 0 40px rgba(0,0,0,.4)}
   .hamburger{display:block}
   .view{padding:14px}
-  .topbar{padding:10px 14px}
-  .topbar h2{font-size:17px}
+  .topbar{padding:10px 12px;gap:8px;flex-wrap:nowrap}
+  .topbar h2{font-size:17px;flex:1 1 auto;min-width:0}
+  .topbar-right{gap:6px;flex:0 0 auto}
+  .topbar-right .btn{white-space:nowrap;padding:7px 9px;font-size:13px}
+  .topbar-right .btn .ic{width:15px;height:15px}
+  #themeToggle .theme-label{display:none}
+  .api-pill{white-space:nowrap;padding:5px 8px;font-size:12px}
+  .hamburger{padding:7px 9px;flex:0 0 auto}
   .inbox-layout{grid-template-columns:1fr}
   .chat-panel{min-height:480px;max-height:none}
   .grid-2,.grid-3,.grid-4{grid-template-columns:1fr}
@@ -609,3 +615,43 @@ input,select,textarea{padding:10px 13px}
    text on phones). Only breathing room changes here. ---------- */
 .notif-row{padding:16px}
 .notif-row.unread{background:color-mix(in srgb, var(--accent-soft) 72%, transparent)}
+
+/* ---------- Install banner on phones (<=760px) ---------- */
+/* Lives here at the end of the file on purpose: the base
+   .install-main{flex:1;min-width:0} sits mid-file and would beat an
+   earlier media rule by source order. With a 240px basis the text
+   takes its own full-width line and the buttons drop to the next line,
+   so nothing wraps one word per line (visual check 1 Dec, 390px). */
+@media (max-width:760px){
+  .install-banner{flex-wrap:wrap;row-gap:8px}
+  .install-main{flex:1 1 240px}
+  .install-banner .btn{white-space:nowrap}
+}
+
+/* ---- Products side category filter + import review + multi-photo (1 Dec) ---- */
+.prod-layout{display:flex;gap:16px;align-items:flex-start}
+.prod-side{flex:0 0 180px;position:sticky;top:12px}
+.prod-main{flex:1;min-width:0}
+.cat-list{display:flex;flex-direction:column;gap:4px}
+.cat-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);font-size:14px;cursor:pointer}
+.cat-row:hover{background:var(--surface-muted)}
+.cat-row.active{background:var(--accent-soft);border-color:var(--border);font-weight:700}
+.cat-count{font-size:12px;color:var(--muted);background:var(--surface-muted);border-radius:10px;padding:1px 8px}
+.cat-row.active .cat-count{background:#fff}
+.import-row{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--border);align-items:flex-start}
+.import-row img{width:72px;height:72px;object-fit:cover;border-radius:8px;flex:none}
+.import-row .import-fields{flex:1;min-width:0}
+.import-row .import-fields input,.import-row .import-fields textarea{width:100%;box-sizing:border-box;margin:2px 0}
+.import-row .import-fields input.err{border-color:var(--red)}
+.photo-thumb{position:relative;display:inline-block;margin:0 8px 8px 0}
+.photo-thumb img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:2px solid transparent;display:block}
+.photo-thumb.cover img{border-color:var(--accent-600)}
+.photo-thumb .cover-tag{position:absolute;left:4px;top:4px;background:var(--accent-600);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px}
+.photo-thumb .ph-btns{position:absolute;right:4px;top:4px;display:flex;gap:2px}
+.photo-thumb .ph-btns button{background:rgba(255,255,255,.92);border:1px solid var(--border);border-radius:6px;font-size:11px;padding:1px 5px;cursor:pointer}
+@media (max-width:760px){
+  .prod-layout{flex-direction:column}
+  .prod-side{flex:none;width:100%;position:static}
+  .cat-list{flex-direction:row;flex-wrap:wrap}
+  .cat-row{width:auto}
+}

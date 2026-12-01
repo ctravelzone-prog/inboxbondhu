@@ -106,6 +106,14 @@ if (fs.existsSync(spritePath)) {
   const count = (sprite.match(/<symbol /g) || []).length;
   check('(d) icons.svg has 60+ symbols', count >= 60, `count=${count}`);
   check('(d) icons use 24x24 viewBox', /viewBox="0 0 24 24"/.test(sprite));
+  // Every <use href="icons.svg#..."> in static HTML must resolve to a real
+  // symbol — a bare #name href (symbols are ic-name) renders an empty icon.
+  const htmlHrefs = [...new Set(['index.html', 'landing.html', 'login.html', 'signup.html', 'pages.html']
+    .flatMap(f => [...read('public/' + f).matchAll(/icons\.svg#([A-Za-z0-9-]+)/g)].map(m => m[1])))];
+  check('(d) static HTML uses icon hrefs', htmlHrefs.length > 0, `count=${htmlHrefs.length}`);
+  for (const h of htmlHrefs) {
+    check(`(d) HTML icon href icons.svg#${h} resolves`, sprite.includes(`id="${h}"`));
+  }
 }
 
 // --- (e) Team row fix intact --------------------------------------------------
@@ -118,6 +126,10 @@ check('(e) ≤760px: .notif-main gets its own full-width line',
   /@media\s*\(max-width:\s*760px\)[\s\S]*?\.notif-main\s*\{[^}]*flex\s*:\s*1\s+1\s+100%/.test(css));
 check('(e) ≤760px: .notif-actions get their own line',
   /@media\s*\(max-width:\s*760px\)[\s\S]*?\.notif-actions\s*\{[^}]*flex\s*:\s*1\s+1\s+100%/.test(css));
+check('(e) phone topbar buttons stay on one line',
+  /\.topbar-right \.btn\{[^}]*white-space:\s*nowrap/.test(css));
+check('(e) phone install banner stacks instead of squeezing',
+  /\.install-banner\{[^}]*flex-wrap:\s*wrap/.test(css));
 
 // --- (f) no feature label removed ----------------------------------------------
 const appJs = read('public/app.js');

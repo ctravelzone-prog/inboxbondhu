@@ -414,4 +414,35 @@ function isCompleteAddress(addr) {
   return hasDigit || hasDetail;
 }
 
-module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, catalogRows, shopProducts, catalogTypes, catalogCount, askText, askVision, askAudio, askComment, parseBrainJson, isCompleteAddress, MODEL };
+// --- Facebook import: post-gulo product kina + category (brain, rule noy) ---
+// "Facebook theke product ano"-te page-er post-gulo ase — brain thik kore
+// konta PRODUCT post (product-er chobi + product-er moto lekha) ar konta
+// noy (announcement, shuvechha...), ar prottek product-er category dey
+// (naam/description theke — Panjabi, Saree, T-Shirt, Shoes, Dress... ba
+// ja manay; bujhte na parle "General"). Kono rule-based catOf() noy —
+// Siam-er no-old-rules order. Brain down hole null (caller fallback ney).
+async function askCategorize(db, items, existingCategories) {
+  const list = (Array.isArray(items) ? items : []).map((it, i) =>
+    `${i + 1}. ${String(it.name || '').slice(0, 120)}\n   ${String(it.description || '').slice(0, 300)}`).join('\n');
+  if (!list) return [];
+  const cats = (Array.isArray(existingCategories) ? existingCategories : []).filter(Boolean).slice(0, 40);
+  const system = 'You classify Facebook page posts for a Bangladeshi online shop, to import them as products. '
+    + 'For EACH numbered post below, decide: is it a PRODUCT post (it shows/sells a product — a product photo and/or product-like text with a name, price or description) or NOT (announcement, greeting, offer notice without a product, general post)? '
+    + 'For product posts, assign ONE category from its name/description — use one of these existing categories when it fits: ' + (cats.length ? cats.join(', ') : 'none yet')
+    + ' — or a fitting new one (Panjabi, Saree, T-Shirt, Shirt, Pant, Dress, Shoes, Hijab, Kurti, Jacket, Bag, Watch, or whatever the product actually is). '
+    + 'If you cannot tell the category, use "General". Never invent a product that is not in the post. '
+    + 'Reply ONLY as JSON, no other text:\n{"items": [{"is_product": true, "category": "Panjabi", "name": "clean product name from the post"}, ...]} — one entry per numbered post, in the same order.';
+  const userMsg = 'POSTS:\n' + list;
+  if (geminiConfigured()) {
+    const out = await callGemini(system, [{ text: userMsg }]);
+    if (out.ok) {
+      const p = parseBrainJson(out.text);
+      if (p && Array.isArray(p.items)) return p.items;
+    }
+  }
+  const groq = await askGroqText(system, userMsg);
+  if (groq && Array.isArray(groq.items)) return groq.items;
+  return null;
+}
+
+module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, catalogRows, shopProducts, catalogTypes, catalogCount, askText, askVision, askAudio, askComment, askCategorize, parseBrainJson, isCompleteAddress, MODEL };

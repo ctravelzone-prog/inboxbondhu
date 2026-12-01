@@ -11,6 +11,23 @@ const ai = require('./ai');
 const billImage = require('./billImage');
 const brain = require('./ai-brain');
 const photoHash = require('./photoHash');
+const ProductPhotos = require('./public/product-photos');
+const ProductCategories = require('./public/product-categories');
+
+// ---------- per-shop branding (connected Facebook page first) ----------
+// Product landing page + 404 page-er upore shop-er nijer naam + logo:
+// connected page thakle tar naam + Graph picture, na thakle shop_name,
+// tarpor brand. Kono shop-er branding onno shop-e kokhono dekhano hoy na.
+function pageBranding() {
+  const fb = db.prepare("SELECT page_id, page_name FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+  if (fb && fb.page_name) {
+    const pid = String(fb.page_id || '');
+    return { name: fb.page_name, pageId: pid,
+      pictureUrl: pid ? `https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(pid)}/picture?type=large` : '',
+      messengerUrl: pid ? `https://m.me/${encodeURIComponent(pid)}` : '/app' };
+  }
+  return { name: shopName(), pageId: '', pictureUrl: '', messengerUrl: '/app' };
+}
 
 const db = initDb();
 const app = express();
@@ -190,19 +207,22 @@ app.post('/api/public/products/:id/track', (req, res) => {
 });
 app.post('/api/public/orders', (req, res) => {
   const { product_id, customer_name, phone, address, coupon_code = '' } = req.body || {};
+  // Chat flow-er eki thikana-niyom: sudhu "Dhaka" ba "Dhanmondi, Dhaka"
+  // cholbe na — bari/road/elaka soho puro thikana lagbe.
+  if (address && !brain.isCompleteAddress(address)) return res.status(400).json({ error: 'Thikana-ta aro bistarito din — bari/flat number, road-er naam ar elaka soho.' });
   const created = createOrderInternal({ product_id, customer_name, phone, address, coupon_code });
   if (created.error) return res.status(created.status || 400).json({ error: created.error });
   const { order, calc } = created;
-  res.json({ order, bill: billPayload(order, calc.product), orderUrl: '/order/' + order.order_number });
+  res.json({ order, bill: billPayload(order, calc.product), orderUrl: '/order/' + order.order_number,
+    trackingUrl: '/o/' + order.short_code, trackingId: order.short_code, duplicate: !!created.duplicate });
 });
 
 // Product na pele khali saada page noy — asol layout-ei janano hobe, jate
 // Messenger webview-eo bojha jay ki hoyeche ar kothay jete hobe.
 function productNotFoundPage(code) {
-  const shop = shopName();
-  const brand = config.brandName;
+  const brand = pageBranding();
   return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Product pawa jay ni — ${escHtml(shop)}</title><style>
+  <title>Product pawa jay ni — ${escHtml(brand.name)}</title><style>
   body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
   .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;padding:28px 20px;text-align:center}
   .shop{font-weight:800;font-size:15px}.muted{color:#6B7280;font-size:14px;line-height:1.6}
@@ -212,36 +232,49 @@ function productNotFoundPage(code) {
   .btn-buy{background:#C3F53C;color:#0B0C0A}
   .powered{text-align:center;color:#9AA0A6;font-size:12px;margin-top:16px}
   </style></head><body><div class="card">
-  <div class="shop">${escHtml(shop)}</div>
+  <div class="shop">${escHtml(brand.name)}</div>
   <h1 style="font-size:22px;margin:14px 0 6px">Product pawa jay ni.</h1>
   <p class="muted">Ei product-ta ekhon shop-e nei${code ? ' (code: ' + escHtml(code) + ')' : ''} — hoyto stock sesh hoye geche, na hoy link-ta purono। Chat-e janale team sahajjo korbe।</p>
-  <div class="btns"><a class="btn btn-ask" href="/app">Ask in chat</a><a class="btn btn-buy" href="/">Shop-e firun</a></div>
-  <div class="powered">◆ Powered by ${escHtml(brand)}</div>
+  <div class="btns"><a class="btn btn-ask" href="${escHtml(brand.messengerUrl)}" target="_blank" rel="noopener">Chat-এ জিজ্ঞেস করুন</a><a class="btn btn-buy" href="/">Shop-e firun</a></div>
+  <div class="powered">◆ Powered by ${escHtml(config.brandName)}</div>
   </div></body></html>`;
 }
 
 // ---------- public product page (/product/:code) ----------
 app.get('/product/:code', (req, res) => {
   const raw = String(req.params.code || '').trim();
-  // Code diye khojo (Messenger card-er "বিস্তারিত" link code-i pathay);
+  // Code diye khojo (Messenger card-er link code-i pathay);
   // code na mille numeric id diyeo dekho (code khali thaka product-er card
   // id pathato — deploy/restart-e id bodle geleo code thik thake).
   let p = db.prepare('SELECT * FROM products WHERE UPPER(code)=?').get(raw.toUpperCase());
   if (!p && /^\d+$/.test(raw)) p = db.prepare('SELECT * FROM products WHERE id=?').get(Number(raw));
   if (!p) return res.status(404).send(productNotFoundPage(raw));
-  const shop = shopName();
-  const brand = config.brandName;
+  const brand = pageBranding();
+  const photos = ProductPhotos.photosOf(p);
+  const cover = ProductPhotos.coverPhoto(p);
+  const isUrlPhoto = /^\/|^https?:\/\//i.test(cover || '');
   const revs = pageReviews('AND o.product_id=?', [p.id]);
   const avg = revs.length ? (revs.reduce((a, r) => a + r.stars, 0) / revs.length).toFixed(1) : null;
+  const mainImg = isUrlPhoto
+    ? `<img id="galMain" src="${escHtml(cover)}" alt="${escHtml(p.name)}">`
+    : `<div class="photo-ph"><span>${escHtml(String(p.name || '?').trim().charAt(0).toUpperCase())}</span></div>`;
+  const thumbs = photos.length > 1 ? `<div class="thumbs">${photos.map((ph, i) =>
+    (/^\/|^https?:\/\//i.test(ph) ? `<img src="${escHtml(ph)}" data-full="${escHtml(ph)}" class="thumb ${i === 0 ? 'sel' : ''}" alt="">` : '')).join('')}</div>` : '';
   res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escHtml(p.name)} — ${escHtml(shop)}</title><style>
+  <title>${escHtml(p.name)} — ${escHtml(brand.name)}</title><style>
   body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
-  .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #E4E2D8;border-radius:16px;overflow:hidden}
+  .card{max-width:520px;margin:0 auto;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #E4E2D8;border-radius:16px;overflow:hidden;box-shadow:0 8px 30px rgba(25,24,32,.08)}
   .photo{background:#F7F5EF}
-  .photo .emoji{font-size:96px;text-align:center;padding:36px 16px}
   .photo img{width:100%;display:block;max-height:360px;object-fit:cover}
+  .photo-ph{display:flex;align-items:center;justify-content:center;height:220px;background:#F7F5EF}
+  .photo-ph span{font-size:96px;font-weight:800;color:#BEF264}
+  .thumbs{display:flex;gap:8px;padding:10px 12px 0;overflow-x:auto}
+  .thumb{width:64px;height:64px;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;flex:none}
+  .thumb.sel{border-color:#65A30D}
   .body{padding:20px}
-  .shop{font-weight:800;font-size:15px}.shop small{display:block;color:#6B7280;font-weight:400}
+  .shop{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px}
+  .shop img{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid #E4E2D8}
+  .shop small{display:block;color:#6B7280;font-weight:400}
   h1{font-size:22px;margin:10px 0 4px}.code{color:#6B7280;font-size:13px}
   .price{font-size:26px;font-weight:800;margin:10px 0}
   .details{border-top:1px solid #EDEBE2;margin-top:14px;padding-top:10px}
@@ -253,13 +286,14 @@ app.get('/product/:code', (req, res) => {
   .btn-buy{background:#C3F53C;color:#0B0C0A}
   .powered{text-align:center;color:#9AA0A6;font-size:12px;margin-top:16px}
   form label{display:block;font-size:13px;margin:10px 0 4px}form input{width:100%;padding:10px;border:1px solid #D8D5C8;border-radius:8px;box-sizing:border-box}
-  .bill{margin-top:16px}.rev{border-top:1px solid #EDEBE2;padding:12px 0}.rev .stars{color:#EAB308;font-size:15px}
+  .bill{margin-top:16px;background:#F7FEE7;border:1px solid #ECFCCB;border-radius:10px;padding:14px}
+  .rev{border-top:1px solid #EDEBE2;padding:12px 0}.rev .stars{color:#EAB308;font-size:15px}
   .badge{display:inline-block;background:#F0F9D8;color:#3F6212;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
   .muted{color:#6B7280;font-size:13px}
   </style></head><body><div class="card">
-  <div class="photo">${(/^\/|^https?:\/\//i.test(p.photo || '')) ? `<img src="${escHtml(p.photo)}" alt="${escHtml(p.name)}">` : `<div class="emoji">${escHtml(p.photo || '🛍️')}</div>`}</div>
+  <div class="photo">${mainImg}</div>${thumbs}
   <div class="body">
-  <div class="shop">${escHtml(shop)}<small>Official shop page</small></div>
+  <div class="shop">${brand.pictureUrl ? `<img src="${escHtml(brand.pictureUrl)}" alt="" onerror="this.style.display='none'">` : ''}<span>${escHtml(brand.name)}<small>Official shop page</small></span></div>
   <h1>${escHtml(p.name)}${p.name_bn ? ' | ' + escHtml(p.name_bn) : ''}</h1>
   <div class="code">Code ${escHtml(p.code || '')}</div>
   <div class="price">৳${p.price}</div>
@@ -270,39 +304,48 @@ app.get('/product/:code', (req, res) => {
   <div class="kv"><span>Delivery</span><b>${escHtml(p.delivery_days || '—')}</b></div>
   ${p.description ? `<div class="kv"><span>Bistarito</span><b>${escHtml(p.description)}</b></div>` : ''}
   </div>
-  <div class="btns"><a class="btn btn-ask" href="/app">Ask in chat</a>
+  <div class="btns"><a class="btn btn-ask" href="${escHtml(brand.messengerUrl)}" target="_blank" rel="noopener">Chat-এ জিজ্ঞেস করুন</a>
   ${p.stock > 0 ? `<a class="btn btn-buy" href="#" id="buyBtn">Buy Now · ৳${p.price}</a>` : `<span class="btn btn-buy" style="opacity:.45;cursor:not-allowed">Stock sesh</span>`}</div>
   ${p.stock > 0 ? '' : `<p class="muted" style="margin-top:10px">Ei product-ta ekhon stock-e nei — chat-e janale team janiye dibe kobe asbe.</p>`}
   <div id="buyBox" hidden><form id="buyForm">
   <label>Apnar naam</label><input id="bName" required>
   <label>Phone</label><input id="bPhone" required placeholder="01XXXXXXXXX">
-  <label>Thikana</label><input id="bAddr" required>
-  <div class="btns"><button class="btn btn-buy" type="submit" style="border:0;cursor:pointer">Confirm korun</button></div>
+  <label>Thikana (bari/flat, road, elaka soho)</label><input id="bAddr" required>
+  <div class="btns"><button class="btn btn-buy" id="buySubmit" type="submit" style="border:0;cursor:pointer">Confirm korun</button></div>
   <div id="buyOut"></div></form></div>
   ${avg ? `<div class="details"><h3>PAGE REVIEWS · ${avg} ★ (${revs.length})</h3>` + revs.map(r => `<div class="rev"><div class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</div><b>${escHtml(r.reviewer || 'Customer')}</b> <span class="badge">Page review</span><p style="margin:6px 0 0">${escHtml(r.text || '')}</p></div>`).join('') + `</div>` : `<p class="muted" style="margin-top:16px">Ekono kono page review nei.</p>`}
-  <div class="powered">◆ Powered by ${escHtml(brand)}</div>
+  <div class="powered">◆ Powered by ${escHtml(config.brandName)}</div>
   </div></div>
   <script>
   fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'view'})});
+  document.querySelectorAll('.thumb').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.thumb').forEach(x=>x.classList.remove('sel'));t.classList.add('sel');
+    const m=document.getElementById('galMain');if(m)m.src=t.dataset.full;
+  }));
   const buyBtn=document.getElementById('buyBtn');
   if(buyBtn) buyBtn.addEventListener('click',e=>{e.preventDefault();
     fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'buy'})});
     document.getElementById('buyBox').hidden=false;document.getElementById('buyBox').scrollIntoView();});
   document.getElementById('buyForm').addEventListener('submit',async e=>{e.preventDefault();
+    const btn=document.getElementById('buySubmit');
+    if(btn.disabled)return; btn.disabled=true; btn.textContent='Confirm hocche…';
     const out=document.getElementById('buyOut');
     const r=await fetch('/api/public/orders',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({product_id:${p.id},customer_name:document.getElementById('bName').value.trim(),
       phone:document.getElementById('bPhone').value.trim(),address:document.getElementById('bAddr').value.trim()})});
     const d=await r.json();
-    if(!r.ok){out.innerHTML='<p style="color:#B91C1C">'+(d.error||'Order holo na.')+'</p>';return;}
+    if(!r.ok){out.innerHTML='<p style="color:#B91C1C">'+(d.error||'Order holo na.')+'</p>';btn.disabled=false;btn.textContent='Confirm korun';return;}
     fetch('/api/public/products/${p.id}/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'order'})});
     const b=d.bill;
-    out.innerHTML='<div class="bill"><p><b>✅ অর্ডার '+b.order_number+' কনফার্ম হয়েছে। মোট ৳'+b.total+'।</b></p>'
-      +'<p>'+(b.deliveryFree?'🚚 ডেলিভারি ফ্রি।':'🚚 ডেলিভারি চার্জ ৳'+b.delivery+'।')+'</p>'
-      +'<p><a href="'+b.orderUrl+'">Order status dekhun →</a></p></div>';
+    const slip='<div class="bill"><p><b>Order '+b.order_number+' confirm hoyeche.</b></p>'
+      +'<p>'+b.items.map(i=>i.name+' ×'+i.qty+' — ৳'+(i.price*i.qty)).join('<br>')+'</p>'
+      +'<p>Subtotal ৳'+b.subtotal+(b.discount?' · Discount -৳'+b.discount:'')+'<br>Delivery '+(b.deliveryFree?'Free':'৳'+b.delivery)+'<br><b>Mot ৳'+b.total+'</b> (Cash on delivery)</p>'
+      +'<p>Tracking ID: <b>'+d.trackingId+'</b><br><a href="'+d.trackingUrl+'">Tracking dekhun</a> · <a href="'+b.orderUrl+'">Order status dekhun</a></p></div>';
+    out.innerHTML=slip;
   });
   </script></body></html>`);
 });
+
 
 // ================================================================
 // REAL CHANNELS — Meta OAuth + webhooks (Facebook/Instagram/WhatsApp)
@@ -344,11 +387,16 @@ async function graphFetch(url, opts = {}) {
     // callback flow-ta end-to-end test korar jonno).
     if (String(url).includes('/oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'TEST_USER_TOKEN', token_type: 'bearer' }) };
     if (String(url).includes('/me/accounts')) return { ok: true, json: async () => ({ data: [{ id: '111222333', name: 'Test Shop Page', access_token: 'TEST_PAGE_TOKEN', instagram_business_account: { id: '444555666', username: 'testshop' } }] }) };
-    // Test fixture: page posts (sync-page) — 1 ta daam-soho product post,
-    // 1 ta sadharon post (daam nei — product hobe na).
+    // Test fixture: page posts (sync-page / import-preview) — panjabi +
+    // saree + shoes (daam-soho product post), 1 ta daam-chara product post,
+    // 2 ta non-product post (shuvechha + announcement).
     if (String(url).includes('/posts?')) return { ok: true, json: async () => ({ data: [
       { id: 'post_1', message: 'Red Handloom Panjabi\nPremium handloom — daam ৳1873', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/red.jpg' } }, url: 'https://www.facebook.com/post_1' }] }, created_time: '2026-11-30T10:00:00+0000' },
       { id: 'post_2', message: 'Shuvo sokal bondhura! Ajker offer dekhe nin.', created_time: '2026-11-30T09:00:00+0000' },
+      { id: 'post_3', message: 'Blue Silk Saree\nPremium silk saree — daam ৳2850', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/saree.jpg' } }, url: 'https://www.facebook.com/post_3' }] }, created_time: '2026-11-30T09:30:00+0000' },
+      { id: 'post_4', message: 'Leather Shoes\nComfortable leather shoes — price ৳2400', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/shoes.jpg' } }, url: 'https://www.facebook.com/post_4' }] }, created_time: '2026-11-30T09:45:00+0000' },
+      { id: 'post_5', message: 'Notun collection asche! Stay tuned — khub shigghroi ashbe.', created_time: '2026-11-30T09:50:00+0000' },
+      { id: 'post_6', message: 'White Cotton Panjabi\nSoft cotton panjabi — inbox-e jogajog korun', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/white.jpg' } }, url: 'https://www.facebook.com/post_6' }] }, created_time: '2026-11-30T09:55:00+0000' },
     ] }) };
     // Test fixture: ekta post-er message (comment handler-er post context).
     if (String(url).includes('/post_1?fields=message')) return { ok: true, json: async () => ({ id: 'post_1', message: 'Red Handloom Embroidered Cotton Panjabi\nPremium handloom — daam ৳1873' }) };
@@ -482,25 +530,27 @@ function buildMessengerBody(item, host, recipientId) {
   if (item.kind === 'text') return { recipient: { id: recipientId }, message: { text: item.text } };
   if (item.kind === 'card') {
     const p = item.product;
-    const ph = String((p && p.photo) || '');
+    const ph = String(ProductPhotos.coverPhoto(p) || '');
     const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
     return { recipient: { id: recipientId }, message: { attachment: { type: 'template',
       payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
+        default_action: { type: 'web_url', url: `${host}/product/${encodeURIComponent(p.code || p.id)}`, webview_height_ratio: 'tall' },
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
-          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+          { type: 'web_url', title: 'Buy Now', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
         ] }] } } } };
   }
   if (item.kind === 'carousel') {
     const elements = (item.products || []).slice(0, 10).map(p => {
-      const ph = String((p && p.photo) || '');
+      const ph = String(ProductPhotos.coverPhoto(p) || '');
       const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
       return { title: String(p.name || '').slice(0, 80), subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
+        default_action: { type: 'web_url', url: `${host}/product/${encodeURIComponent(p.code || p.id)}`, webview_height_ratio: 'tall' },
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
-          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+          { type: 'web_url', title: 'Buy Now', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
         ] };
     });
     return { recipient: { id: recipientId }, message: { attachment: { type: 'template', payload: { template_type: 'generic', elements } } } };
@@ -580,14 +630,15 @@ async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {})
     // dekhabe; emoji photo hole image_url deoa jay na — card tao asbe.
     // _subtitle: sendAll-er coalescing — age/pore-r choto text card-er
     // subtitle-e bosano thakle setai dekhabe (alada send bachanor jonno).
-    const ph = String((p && p.photo) || '');
+    const ph = String(ProductPhotos.coverPhoto(p) || '');
     const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
     return post('card', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
       payload: { template_type: 'generic', elements: [{ title: p.name, subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
+        default_action: { type: 'web_url', url: `${host}/product/${encodeURIComponent(p.code || p.id)}`, webview_height_ratio: 'tall' },
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
-          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+          { type: 'web_url', title: 'Buy Now', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
         ] }] } } } });
   }
   if (item.kind === 'carousel') {
@@ -595,13 +646,14 @@ async function sendItemToMessenger(recipientId, pageToken, item, req, opts = {})
     // prottek card-e asol chobi + daam + code + "এটি নিতে চাই"/"বিস্তারিত" button.
     // _subtitle: sendAll-er coalescing theke ashle setai use koro.
     const elements = (item.products || []).slice(0, 10).map(p => {
-      const ph = String((p && p.photo) || '');
+      const ph = String(ProductPhotos.coverPhoto(p) || '');
       const imageUrl = /^https?:\/\//i.test(ph) ? ph : (ph.startsWith('/') ? host + ph : '');
       return { title: String(p.name || '').slice(0, 80), subtitle: p._subtitle || `দাম ৳${p.price} · কোড ${p.code || ''}`,
         ...(imageUrl ? { image_url: imageUrl } : {}),
+        default_action: { type: 'web_url', url: `${host}/product/${encodeURIComponent(p.code || p.id)}`, webview_height_ratio: 'tall' },
         buttons: [
           { type: 'postback', title: 'এটি নিতে চাই', payload: `WANT_${p.code || p.id}` },
-          { type: 'web_url', title: 'বিস্তারিত', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
+          { type: 'web_url', title: 'Buy Now', url: `${host}/product/${encodeURIComponent(p.code || p.id)}` },
         ] };
     });
     return post('carousel', { recipient: { id: recipientId }, message: { attachment: { type: 'template',
@@ -1748,6 +1800,30 @@ app.get('/api/products', (req, res) => {
   }
   res.json(rows);
 });
+app.get('/api/products/import-preview', async (req, res) => {
+  const fetched = await fetchPagePosts();
+  if (!fetched.ok) return res.status(400).json({ ok: false, error: fetched.error });
+  const fresh = fetched.posts.filter(post => {
+    const ex = db.prepare('SELECT id FROM products WHERE code=? AND source IN (\'page\',\'facebook\')').get(pagePostCode(post.post_id));
+    return !ex;
+  });
+  const existingCats = db.prepare("SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category<>''").all().map(r => r.category);
+  const brainOut = await brain.askCategorize(db, fresh.map(p => ({
+    name: (p.message.split('\n').map(s => s.trim()).find(Boolean) || 'Page product'),
+    description: p.message })), existingCats);
+  const candidates = fresh.map((post, i) => {
+    const name = post.message.split('\n').map(s => s.trim()).find(Boolean) || 'Page product';
+    const b = brainOut && brainOut[i] ? brainOut[i] : null;
+    return { post_id: post.post_id, message: post.message.slice(0, 500), photo: post.photo,
+      price: priceFromText(post.message),
+      name: (b && b.name) ? String(b.name).slice(0, 80) : name.slice(0, 80),
+      category: (b && b.category) ? String(b.category).slice(0, 40) : 'General',
+      is_product: b ? !!b.is_product : (!!post.photo || priceFromText(post.message) != null),
+      brain_down: !brainOut };
+  });
+  res.json({ ok: true, candidates: candidates.filter(c => c.is_product), skipped: fresh.length - candidates.filter(c => c.is_product).length, brain_down: !brainOut });
+});
+
 app.get('/api/products/:id', (req, res) => {
   const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
   if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
@@ -1756,14 +1832,17 @@ app.get('/api/products/:id', (req, res) => {
 app.post('/api/products', (req, res) => {
   const { name, name_bn = '', price, size = '', stock = 0, photo = '🛍️', category = '', description = '', video_link = '', delivery_days = '2-3 din', source = '', code = '' } = req.body || {};
   if (!name || price == null) return res.status(400).json({ error: 'Naam ar daam dite hobe.' });
+  // Multiple photos: photos array dile prothom-ta cover (photo) hobe.
+  const photosArr = Array.isArray(req.body.photos) ? ProductPhotos.photosJson(req.body.photos) : '';
+  const cover = photosArr ? JSON.parse(photosArr)[0] : photo;
   // Code na dile naam theke banao: IB-<prothom 3 okkhor>-<4-digit id>.
   let finalCode = String(code || '').trim().toUpperCase();
   if (!finalCode) {
     const nextId = (db.prepare('SELECT MAX(id) AS m FROM products').get().m || 0) + 1;
     finalCode = `IB-${name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}-${String(nextId).padStart(4, '0')}`;
   }
-  const r = db.prepare('INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,edited_in_panel,code) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)')
-    .run(name, name_bn, Number(price), size, Number(stock), photo, category, description + (source ? ` (source: ${source})` : ''), video_link, delivery_days, finalCode);
+  const r = db.prepare('INSERT INTO products (name,name_bn,price,size,stock,photo,photos,category,description,video_link,delivery_days,edited_in_panel,code) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)')
+    .run(name, name_bn, Number(price), size, Number(stock), cover, photosArr, category, description + (source ? ` (source: ${source})` : ''), video_link, delivery_days, finalCode);
   res.json(db.prepare('SELECT * FROM products WHERE id=?').get(Number(r.lastInsertRowid)));
 });
 app.patch('/api/products/:id', (req, res) => {
@@ -1772,7 +1851,16 @@ app.patch('/api/products/:id', (req, res) => {
   const fields = ['name', 'name_bn', 'price', 'size', 'stock', 'photo', 'category', 'description', 'video_link', 'delivery_days', 'featured', 'hidden', 'deleted', 'code'];
   const sets = [], vals = [];
   fields.forEach(f => { if (req.body && req.body[f] !== undefined) { sets.push(`${f}=?`); vals.push(f === 'price' || f === 'stock' ? Number(req.body[f]) : (f === 'featured' || f === 'hidden' || f === 'deleted' ? (req.body[f] ? 1 : 0) : req.body[f])); } });
-  // Panel theke jekono edit manei "edited in panel"
+  // Photos array dile JSON-e save koro; cover (prothom chobi) photo-teo bosao.
+  if (req.body && Array.isArray(req.body.photos)) {
+    const list = ProductPhotos.photosJson(req.body.photos);
+    sets.push('photos=?'); vals.push(list);
+    const arr = JSON.parse(list);
+    if (arr.length) { sets.push('photo=?'); vals.push(arr[0]); }
+  }
+  // Panel theke jekono edit manei "edited in panel"; category haate
+  // bodlale seta manual override — sync/import ar firiye nebe na.
+  if (req.body && req.body.category !== undefined) sets.push('category_manual=1');
   sets.push('edited_in_panel=1');
   if (sets.length) db.prepare(`UPDATE products SET ${sets.join(',')} WHERE id=?`).run(...vals, req.params.id);
   // price-change propagation: saved replies mentioning old price get a note
@@ -1782,6 +1870,84 @@ app.patch('/api/products/:id', (req, res) => {
   }
   res.json(db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id));
 });
+
+// ---------- Categories (side filter + user customization) ----------
+// Category products-er nijer category field theke ase; user notun
+// category banate pare (free-text), ar product move korte pare.
+// USER CHOICE WINS: move/edit-e category_manual=1 hoy — sync/import
+// pore ar firiye ney na (upsertFeedProducts-e dekho).
+app.get('/api/categories', (req, res) => {
+  const counts = {};
+  db.prepare("SELECT category, COUNT(*) n FROM products WHERE deleted=0 GROUP BY category").all()
+    .forEach(r => { const c = String(r.category || '').trim() || 'General'; counts[c] = (counts[c] || 0) + Number(r.n); });
+  db.prepare('SELECT name FROM categories').all().forEach(r => {
+    const c = String(r.name || '').trim();
+    if (c && counts[c] === undefined) counts[c] = 0;
+  });
+  res.json(Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || a.localeCompare(b))
+    .map(name => ({ name, count: counts[name] })));
+});
+app.post('/api/categories', (req, res) => {
+  const name = String((req.body && req.body.name) || '').trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: 'Category-r naam dite hobe.' });
+  db.prepare('INSERT OR IGNORE INTO categories (name) VALUES (?)').run(name);
+  res.json({ ok: true, name });
+});
+app.post('/api/products/:id/move', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  const category = String((req.body && req.body.category) || '').trim().slice(0, 40);
+  if (!category) return res.status(400).json({ error: 'Category dite hobe.' });
+  db.prepare('INSERT OR IGNORE INTO categories (name) VALUES (?)').run(category);
+  db.prepare('UPDATE products SET category=?, category_manual=1, edited_in_panel=1 WHERE id=?').run(category, p.id);
+  res.json(db.prepare('SELECT * FROM products WHERE id=?').get(p.id));
+});
+
+// ---------- Multiple photos per product ----------
+// photos JSON array; prothom-ta cover (photo field-eo thake). Purono
+// single-photo product-er photo-i cover hisebe cholbe.
+function photosOfProduct(p) { return ProductPhotos.photosOf(p); }
+app.post('/api/products/:id/photos', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  const { dataUrl = '', url = '' } = req.body || {};
+  let photo = '';
+  if (dataUrl) {
+    photo = saveUpload(dataUrl, 'product-' + p.id);
+    if (!photo) return res.status(400).json({ error: 'Chobi-ta pora gelo na — JPG/PNG/WebP (5MB-er moddhe) din.' });
+  } else if (url && /^https?:\/\//i.test(String(url))) {
+    photo = String(url).trim();
+  } else {
+    return res.status(400).json({ error: 'Chobi file ba image URL dite hobe.' });
+  }
+  const list = ProductPhotos.addPhoto(photosOfProduct(p), photo);
+  db.prepare('UPDATE products SET photos=?, photo=?, edited_in_panel=1 WHERE id=?')
+    .run(ProductPhotos.photosJson(list), list[0] || '', p.id);
+  res.json(db.prepare('SELECT * FROM products WHERE id=?').get(p.id));
+});
+app.delete('/api/products/:id/photos', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  const photo = String((req.body && req.body.photo) || '').trim();
+  if (!photo) return res.status(400).json({ error: 'Konta muche felbo — photo dite hobe.' });
+  const list = ProductPhotos.removePhoto(photosOfProduct(p), photo);
+  if (photo.startsWith('/uploads/')) { try { fs.unlinkSync(path.join(__dirname, 'public', photo)); } catch (_) {} }
+  db.prepare('UPDATE products SET photos=?, photo=?, edited_in_panel=1 WHERE id=?')
+    .run(ProductPhotos.photosJson(list), list[0] || '', p.id);
+  res.json(db.prepare('SELECT * FROM products WHERE id=?').get(p.id));
+});
+app.post('/api/products/:id/photos/reorder', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Product pawa jay ni.' });
+  const wanted = Array.isArray(req.body && req.body.photos) ? req.body.photos.map(s => String(s || '').trim()).filter(Boolean) : [];
+  const current = photosOfProduct(p);
+  if (!wanted.length || wanted.length !== current.length || !wanted.every(w => current.includes(w)))
+    return res.status(400).json({ error: 'Chobi-r list-ta thik noy — eki chobi-gulo onno krome dite hobe.' });
+  db.prepare('UPDATE products SET photos=?, photo=?, edited_in_panel=1 WHERE id=?')
+    .run(ProductPhotos.photosJson(wanted), wanted[0] || '', p.id);
+  res.json(db.prepare('SELECT * FROM products WHERE id=?').get(p.id));
+});
+
 // Image match: photo/screenshot description -> catalogue match (no code needed)
 app.post('/api/products/match', (req, res) => {
   const { description = '' } = req.body || {};
@@ -1843,6 +2009,7 @@ function upsertFeedProducts(items, source) {
   try {
     const find = db.prepare('SELECT * FROM products WHERE code=? AND source=?');
     const upd = db.prepare(`UPDATE products SET name=?, price=?, photo=?, category=?, description=?, stock=?, phash=NULL WHERE id=?`);
+    const updKeepCat = db.prepare(`UPDATE products SET name=?, price=?, photo=?, description=?, stock=?, phash=NULL WHERE id=?`);
     const ins = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,category,description,video_link,delivery_days,code,source)
       VALUES (?,?,?,'',?,?,?,?,'','2-3 din',?,?)`);
     for (const it of items) {
@@ -1852,8 +2019,15 @@ function upsertFeedProducts(items, source) {
         let stock = Number(ex.stock || 0);
         if (!it.inStock) stock = 0;
         else if (stock === 0) stock = 10;
-        upd.run(it.title, Math.round(it.price), it.photo || '', it.category || 'General',
-          (it.desc || '').slice(0, 500), stock, ex.id);
+        // USER CHOICE WINS: user jodi category haate bodle thake
+        // (category_manual=1), sync/import kokhono ar firiye nebe na.
+        if (ex.category_manual) {
+          updKeepCat.run(it.title, Math.round(it.price), it.photo || '',
+            (it.desc || '').slice(0, 500), stock, ex.id);
+        } else {
+          upd.run(it.title, Math.round(it.price), it.photo || '', it.category || 'General',
+            (it.desc || '').slice(0, 500), stock, ex.id);
+        }
         updated++;
       } else {
         ins.run(it.title, '', Math.round(it.price), it.inStock ? (it.stock > 0 ? it.stock : 10) : 0,
@@ -2040,30 +2214,80 @@ app.post('/api/products/sync-website', async (req, res) => {
 // post-er chobi + text theke daam (৳NNNN) + naam (prothom line) ber koro.
 // source='page'. Dev mode-e page token diye nijer page-er post pora jay
 // (pages_read_engagement) — App Review lage na. Daam chara post product noy.
-async function syncPageProducts() {
+// ---------- Facebook one-click product import ----------
+// Page-er post theke product ana — ager sync-page endpoint-ta post fetch
+// kore soja upsert korto (daam chara post bad, category 'General', kono
+// review screen chilo na, kono UI button chilo na). Ekhon fetch-ta alada:
+// fetchPagePosts() kacha post dey; import-preview brain diye classify
+// kore (product kina + category) ar review screen-e dekhay; import-save
+// user-er deoa daam soho save kore. Daam kokhono banano hoy na — daam
+// khali thakle oi product import hoy na.
+function pagePostCode(postId) { return 'WEB-PAGE-' + String(postId).replace(/[^A-Za-z0-9_-]/g, ''); }
+function priceFromText(msg) {
+  const m = String(msg || '').match(/৳\s*([\d,]+(?:\.\d+)?)/) || String(msg || '').match(/(?:price|daam|dam|taka|tk)\s*:?\s*([\d,]+)/i);
+  if (!m) return null;
+  const v = Math.round(parseFloat(m[1].replace(/,/g, '')));
+  return v > 0 ? v : null;
+}
+async function fetchPagePosts() {
   const fb = db.prepare("SELECT * FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
   if (!fb) return { ok: false, error: 'Kono Facebook page connect kora nei.' };
   const r = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(fb.page_id)}/posts?fields=id,message,attachments{media,url,type},created_time&limit=25&access_token=${encodeURIComponent(fb.page_token)}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok || (j && j.error)) return { ok: false, error: (j && j.error && j.error.message) || 'Page-er post pora jay ni.' };
-  const posts = (j && j.data) || [];
-  const items = [];
-  for (const post of posts) {
-    const msg = String(post.message || '');
-    const priceM = msg.match(/৳\s*([\d,]+(?:\.\d+)?)/) || msg.match(/(?:price|daam|dam|taka|tk)\s*:?\s*([\d,]+)/i);
-    if (!priceM) continue; // daam nei — product post noy
-    const price = Math.round(parseFloat(priceM[1].replace(/,/g, '')));
-    if (!price) continue;
-    const name = msg.split('\n').map(s => s.trim()).find(Boolean) || 'Page product';
+  const posts = ((j && j.data) || []).map(post => {
     const atts = (post.attachments && post.attachments.data) || [];
     const photo = (atts[0] && atts[0].media && atts[0].media.image && atts[0].media.image.src) || '';
-    items.push({ code: 'WEB-PAGE-' + String(post.id).replace(/[^A-Za-z0-9_-]/g, ''),
-      title: name.slice(0, 80), price, photo, desc: msg.slice(0, 500), category: 'General',
+    return { post_id: String(post.id), message: String(post.message || ''),
+      photo, created_time: String(post.created_time || '') };
+  });
+  return { ok: true, posts };
+}
+async function syncPageProducts() {
+  const fetched = await fetchPagePosts();
+  if (!fetched.ok) return fetched;
+  const items = [];
+  for (const post of fetched.posts) {
+    const price = priceFromText(post.message);
+    if (!price) continue; // daam nei — product post noy
+    const name = post.message.split('\n').map(s => s.trim()).find(Boolean) || 'Page product';
+    items.push({ code: pagePostCode(post.post_id),
+      title: name.slice(0, 80), price, photo: post.photo, desc: post.message.slice(0, 500), category: 'General',
       inStock: true, stock: 10 });
   }
   const out = upsertFeedProducts(items, 'page');
   return { ok: true, synced: out.synced, kind: 'page-posts' };
 }
+// Import preview: post-gulo ano, age import kora bad dao, brain diye
+// classify koro (product kina + category + naam). Daam text-e thakle
+// age theke vora thakbe, na thakle user-ke dite hobe.
+// Import save: user-er deoa daam soho save koro. Daam khali/0 hole oi
+// product import hoy na (kokhono banano daam noy). Dedupe post code diye.
+app.post('/api/products/import-save', (req, res) => {
+  const items = (req.body && req.body.items) || [];
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ ok: false, error: 'Kono product deoa hoy ni.' });
+  const imported = [], blocked = [], skipped = [];
+  for (const it of items) {
+    const postId = String(it.post_id || '').trim();
+    const name = String(it.name || '').trim().slice(0, 80);
+    const price = Number(it.price);
+    const category = String(it.category || 'General').trim().slice(0, 40) || 'General';
+    if (!postId || !name) { skipped.push({ post_id: postId, reason: 'naam nei' }); continue; }
+    if (!price || price <= 0) { blocked.push({ post_id: postId, name, reason: 'daam dite hobe — daam chara import hoy na' }); continue; }
+    const code = pagePostCode(postId);
+    const ex = db.prepare('SELECT id FROM products WHERE code=? AND source IN (\'page\',\'facebook\')').get(code);
+    if (ex) { skipped.push({ post_id: postId, name, reason: 'agei import kora ache' }); continue; }
+    const photo = String(it.photo || '').trim();
+    const photos = photo ? JSON.stringify([photo]) : '';
+    const r = db.prepare(`INSERT INTO products (name,name_bn,price,size,stock,photo,photos,category,category_manual,description,delivery_days,code,source,edited_in_panel)
+      VALUES (?,?,?,'',10,?,?,?,0,?,'2-3 din',?,'facebook',1)`)
+      .run(name, '', Math.round(price), photo, photos, category, String(it.description || '').slice(0, 500), code);
+    imported.push({ id: Number(r.lastInsertRowid), post_id: postId, name, price: Math.round(price), category });
+  }
+  if (imported.length) setTimeout(() => photoHash.refreshPhotoHashes(db, __dirname).catch(() => {}), 0);
+  res.json({ ok: true, imported, blocked, skipped });
+});
+
 app.post('/api/products/sync-page', async (req, res) => {
   const out = await syncPageProducts();
   setSettingRaw('page_last_sync', out.ok ? `${new Date().toISOString()}|${out.synced} ta product` : `${new Date().toISOString()}|fail: ${out.error}`);
@@ -2249,10 +2473,16 @@ function createOrderInternal({ customer_id = null, product_id, quantity = 1, cus
   if (calc.product.stock < quantity) return { error: `Stock sesh — ${calc.product.name}-e matro ${calc.product.stock} ta ache.`, status: 400 };
   // Idempotency (audit P1-2): eki customer eki product eki details-e 60s-er
   // vitore abar confirm korle (double-tap / redelivery) notun order noy —
-  // ager order-tai ferot dao।
-  const dup = db.prepare(`SELECT * FROM orders WHERE customer_id=? AND product_id=? AND customer_name=? AND phone=? AND address=?
-    AND created_at >= datetime('now','localtime','-60 seconds') ORDER BY id DESC LIMIT 1`)
-    .get(customer_id || null, product_id, customer_name, phone, address);
+  // ager order-tai ferot dao। Public (no-login) order-e customer_id NULL —
+  // SQL-e NULL = NULL kokhono true hoy na, tai NULL hole `customer_id IS
+  // NULL` diye milate hoy, na hole double-submit-e 2 ta order hoye jeto.
+  const dup = customer_id
+    ? db.prepare(`SELECT * FROM orders WHERE customer_id=? AND product_id=? AND customer_name=? AND phone=? AND address=?
+      AND created_at >= datetime('now','localtime','-60 seconds') ORDER BY id DESC LIMIT 1`)
+      .get(customer_id, product_id, customer_name, phone, address)
+    : db.prepare(`SELECT * FROM orders WHERE customer_id IS NULL AND product_id=? AND customer_name=? AND phone=? AND address=?
+      AND created_at >= datetime('now','localtime','-60 seconds') ORDER BY id DESC LIMIT 1`)
+      .get(product_id, customer_name, phone, address);
   if (dup) return { order: dup, calc, duplicate: true };
   const num = nextOrderNumber();
   const shortCode = makeShortCode(db);

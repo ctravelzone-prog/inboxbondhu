@@ -31,7 +31,8 @@ function initDb() {
     FOREIGN KEY(conversation_id) REFERENCES conversations(id));
   CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_bn TEXT, price INTEGER, size TEXT,
-    stock INTEGER, photo TEXT, category TEXT, description TEXT, video_link TEXT DEFAULT '',
+    stock INTEGER, photo TEXT, photos TEXT DEFAULT '', category TEXT, category_manual INTEGER DEFAULT 0,
+    description TEXT, video_link TEXT DEFAULT '',
     delivery_days TEXT DEFAULT '2-3 din', code TEXT DEFAULT '', source TEXT DEFAULT 'demo',
     created_at TEXT DEFAULT (datetime('now','localtime')));
   -- Chat order drafts: postback "এটি নিতে চাই" theke order confirm porjonto
@@ -172,9 +173,13 @@ function initDb() {
   });
   // Products: featured/hidden/deleted/edited-in-panel flags (Products page stat cards)
   [['featured', 'INTEGER DEFAULT 0'], ['hidden', 'INTEGER DEFAULT 0'],
-   ['deleted', 'INTEGER DEFAULT 0'], ['edited_in_panel', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
+   ['deleted', 'INTEGER DEFAULT 0'], ['edited_in_panel', 'INTEGER DEFAULT 0'],
+   ['photos', "TEXT DEFAULT ''"], ['category_manual', 'INTEGER DEFAULT 0']].forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE products ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }
   });
+  // User-created categories (Products side list — free-text, kono fixed list noy).
+  db.exec(`CREATE TABLE IF NOT EXISTS categories (
+    name TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now','localtime')))`);
   // Orders: short_code — tracking link /o/XXXXXXX (7 okkhor-er short link).
   try { db.exec(`ALTER TABLE orders ADD COLUMN short_code TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Products: code (public product page /product/:code + chat postback "এটি নিতে চাই — CODE").

@@ -328,6 +328,12 @@ textarea{min-height:84px;resize:vertical}
   .page-head h1{font-size:34px}
   .final-cta h2{font-size:32px}
   .header-cta .btn-outline{display:none}
+  /* Phone header (visual check 1 Dec, 390px): logo wrapped to two lines,
+     lang toggle clipped, CTA wrapped — keep one compact row. */
+  .site-header .wrap{gap:10px;height:56px}
+  .logo{font-size:18px;white-space:nowrap}
+  .lang-toggle button{padding:6px 9px}
+  .header-cta .btn{padding:9px 13px;white-space:nowrap}
   .phone{width:290px}
   .phone-screen{height:560px}
   /* Hero floating chips: keep them inside the viewport on phones.

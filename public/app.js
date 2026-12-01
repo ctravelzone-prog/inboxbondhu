@@ -3969,29 +3969,10 @@ async function renderNotifications() {
       box.innerHTML = emptyState('🔔', 'Ei filter-e kichu nei', 'Tab ba chip bodle abar dekhun.');
       return;
     }
-    box.innerHTML = list.map(n => {
-      const name = n.customer_name || n.target || 'Owner';
-      const reason = n.reason || n.text || '';
-      const quote = n.quote || '';
-      const action = n.ai_action || '';
-      const when = fmtRelative(n.created_at);
-      return `
-      <div class="notif-row ${n.read ? '' : 'unread'}">
-        <input type="checkbox" class="notif-check" data-id="${n.id}" ${state.notifSelected.has(Number(n.id)) ? 'checked' : ''}>
-        <span class="avatar">${esc(name.charAt(0) || '?')}</span>
-        <div class="notif-main">
-          <div class="notif-title"><strong>${esc(name)}</strong> <span class="muted">${n.kind === 'handover' ? 'NEEDS A LOOK' : esc((n.kind || 'ai-alert').toUpperCase().replace(/-/g, ' '))} · ${esc(brandName)}</span></div>
-          ${reason ? `<p class="notif-reason">📌 ${esc(reason)}</p>` : ''}
-          ${quote ? `<p class="notif-quote">💬 “${esc(quote)}”</p>` : ''}
-          ${action ? `<p class="notif-action">🤖 ${esc(action)}</p>` : ''}
-          <p class="small muted">${when}${when ? ' · ' : ''}${waitedStr(n.created_at)}</p>
-        </div>
-        <div class="notif-actions">
-          ${n.conversation_id ? `<button class="btn btn-outline btn-sm" data-nt-open="${n.conversation_id}">💬 Open chat</button>` : ''}
-          ${n.read ? '<span class="badge badge-green">Done</span>' : `<button class="btn btn-outline btn-sm" data-nt-done="${n.id}">✓ Done</button>`}
-        </div>
-      </div>`;
-    }).join('');
+    box.innerHTML = list.map(n => notifRowHtml(n, {
+      esc, brandName, fmtRelative, waitedStr,
+      selected: state.notifSelected,
+    })).join('');
     $$('.notif-check', box).forEach(cb => cb.addEventListener('change', () => {
       const id = Number(cb.dataset.id);
       if (cb.checked) state.notifSelected.add(id); else state.notifSelected.delete(id);

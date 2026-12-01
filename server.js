@@ -2756,7 +2756,22 @@ app.post('/api/voice-order', (req, res) => {
 });
 
 // ---------- notifications / settings ----------
-app.get('/api/notifications', (req, res) => res.json(db.prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 50').all()));
+app.get('/api/notifications', (req, res) => {
+  const rows = db.prepare(`SELECT n.*, c.channel AS channel FROM notifications n LEFT JOIN conversations c ON c.id = n.conversation_id ORDER BY n.id DESC LIMIT 50`).all();
+  // Purono handover (context_json khali — fix-er age toiri) — conversation-er
+  // message theke context sajiye dao, jate Team view-e ajker row-gulo-o
+  // customer-er kotha + AI-er uttor dekhay (1 Dec 11:15 AM: handover chilo
+  // kintu context chilo na)।
+  rows.forEach(n => {
+    if (n.kind !== 'handover' || n.context_json || !n.conversation_id) return;
+    try {
+      const custMsgs = db.prepare(`SELECT text FROM messages WHERE conversation_id=? AND sender='customer' AND type='text' ORDER BY id DESC LIMIT 3`).all(n.conversation_id).map(m => String(m.text || '')).filter(Boolean).reverse();
+      const aiReply = db.prepare(`SELECT text FROM messages WHERE conversation_id=? AND sender='agent' AND type='text' ORDER BY id DESC LIMIT 1`).get(n.conversation_id);
+      n.context_json = JSON.stringify({ need: 'General question', customer_messages: custMsgs.length ? custMsgs : [String(n.quote || '')].filter(Boolean), ai_reply: aiReply ? String(aiReply.text || '') : '' });
+    } catch (_) { /* context charai jabe */ }
+  });
+  res.json(rows);
+});
 app.post('/api/notifications/:id/read', (req, res) => {
   db.prepare('UPDATE notifications SET read=1 WHERE id=?').run(req.params.id);
   res.json({ ok: true });

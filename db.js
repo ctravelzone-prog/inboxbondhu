@@ -213,6 +213,7 @@ function initDb() {
     ['kind', "TEXT DEFAULT 'ai-alert'"], ['customer_name', "TEXT DEFAULT ''"],
     ['reason', "TEXT DEFAULT ''"], ['quote', "TEXT DEFAULT ''"],
     ['ai_action', "TEXT DEFAULT ''"], ['conversation_id', 'INTEGER'],
+    ['context_json', "TEXT DEFAULT ''"],
   ];
   notifCols.forEach(([col, def]) => {
     try { db.exec(`ALTER TABLE notifications ADD COLUMN ${col} ${def}`); } catch (e) { /* already exists */ }

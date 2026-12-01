@@ -47,10 +47,34 @@ function brainConfigured() {
 }
 
 // --- Catalog + dokan-er niyom diye system prompt ---
-function catalogText(db) {
-  const rows = db.prepare('SELECT * FROM products ORDER BY CASE WHEN source=\'catalog\' THEN 0 ELSE 1 END, id').all();
-  return rows.map(p => `- ${p.code || ('ID' + p.id)} | ${p.name}${p.name_bn ? ' (' + p.name_bn + ')' : ''} | ৳${p.price} | size: ${p.size || '—'} | stock: ${p.stock > 0 ? p.stock + ' ta' : 'sesh'} | ${p.category || ''}`).join('\n');
+// Brain-er catalog sudhu DOKAN-ER ASOL product — page-er Facebook catalog
+// (source='catalog') thakle sudhu seguloi; na thakle (notun dokan, ekhono
+// catalog sync hoy ni) demo seed-i catalog. 1 Dec 11:09 AM live bug: prompt-e
+// 12 ta demo product-o (Saree, Kurti, Shirt...) dhukechilo, tai brain
+// small-talk-e "Panjabi, Saree, Kurti, T-shirt soho onek kichu ache" bole
+// felechilo — othocho StyleNest-er asol catalog-e sudhu panjabi + t-shirt.
+function catalogRows(db) {
+  let rows = [];
+  try { rows = db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 ELSE 1 END, id`).all(); } catch (_) { return []; }
+  const cat = rows.filter(p => (p.source || 'demo') === 'catalog');
+  return cat.length ? cat : rows;
 }
+function catalogText(db) {
+  return catalogRows(db).map(p => `- ${p.code || ('ID' + p.id)} | ${p.name}${p.name_bn ? ' (' + p.name_bn + ')' : ''} | ৳${p.price} | size: ${p.size || '—'} | stock: ${p.stock > 0 ? p.stock + ' ta' : 'sesh'} | ${p.category || ''}`).join('\n');
+}
+// Catalog-er product TYPE (naam-er sesh shobdo: "Panjabi", "T-Shirt") —
+// dokan ki beche seta brain + fallback reply-te ei list thekei bolte hobe,
+// kokhono mukhosto list theke noy (Saree/Kurti invention-er mul karon).
+function catalogTypes(db) {
+  const types = [];
+  for (const p of catalogRows(db)) {
+    const last = String(p.name || '').trim().split(/\s+/).filter(Boolean).pop() || '';
+    const t = last.replace(/[.,;:!?()"'`]+$/g, '');
+    if (t && !types.includes(t)) types.push(t);
+  }
+  return types;
+}
+function catalogCount(db) { return catalogRows(db).length; }
 function buildSystemPrompt(db, settings, customer, honorific) {
   const inside = Number(settings.delivery_inside_charge || 70);
   const outside = Number(settings.delivery_outside_charge || 100);
@@ -67,10 +91,16 @@ function buildSystemPrompt(db, settings, customer, honorific) {
     const taught = db.prepare("SELECT wrong_reply, reason, correct_reply FROM ai_training WHERE feedback='down' ORDER BY id DESC LIMIT 5").all();
     if (taught.length) extra += '\n\nTAUGHT CORRECTIONS (age vul uttor diyechile — ekhon thik uttor dite hobe):\n' + taught.map(t => `- Vul chilo: "${String(t.wrong_reply || '').slice(0, 200)}" (${String(t.reason || '').slice(0, 120)}) → Thik uttor: "${String(t.correct_reply || '').slice(0, 300)}"`).join('\n');
   } catch (_) { /* purono DB-te table na thakle skip */ }
+  const types = catalogTypes(db);
   return `You are the AI sales assistant for "${shop}", a Facebook shop in Bangladesh. The customer is ${firstName} (${honorific}). Reply in the customer's own language: Bangla if they write Bangla, Banglish (Roman Bangla) if they write Roman, English if English. Be warm, natural and human — short replies, no robotic lists unless asked. Greet with salam only if they greeted first.${extra}
 
 CATALOG — only these products exist. Price, stock, size come ONLY from here. Never invent a product, price, stock or discount:
 ${catalogText(db)}
+${types.length ? `\nPRODUCT TYPES IN THIS CATALOG: ${types.join(', ')}. The shop sells ONLY these types — never name any other type, category or product, and never say the shop has something that is not in the catalog above.` : ''}
+CHOOSING: when the customer wants to browse or choose a type (any phrasing, any spelling — "lagbe", "lagto", "chai", "panjabee", "dekhte chai"), put 3–5 matching catalog product codes in product_codes so they can choose — never just one card for browsing. Use card_code only when they point at ONE specific product. When a budget is given, only include products within it in product_codes.
+IF THEY DIDN'T LIKE THE OPTIONS: if the customer says they didn't like what was shown (any phrasing — "pochondo hoy nai", "valo lage nai"), show DIFFERENT products of the same type that were NOT shown yet in this chat (check the chat history for what you already showed). If none are left, ask what kind/color they want instead of repeating cards.
+IF VAGUE: ask which kind/color they want (for example "ki dhoroner panjabi chachhen? ki color chachhen?") instead of guessing.
+NEVER repeat the customer's message back as a question, and NEVER say the team will confirm for a product question — answer from the catalog or ask a clarifying question about kind/color.
 
 DELIVERY: inside Dhaka ৳${inside}, outside Dhaka ৳${outside}, FREE on orders of ৳${threshold} or more. Cash on Delivery (COD) available.
 ORDER RULES: to confirm an order you MUST have all four — product, customer name, 11-digit phone (01XXXXXXXXX), and a COMPLETE address (house/flat number + road name + area — a bare "Dhaka" is NOT complete). If anything is missing, ask ONLY for the missing pieces, politely.
@@ -188,6 +218,14 @@ function parseBrainJson(text) {
     const reply = rm[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').replace(/\\\\/g, '\\').trim();
     return { reply: reply || null, truncated: true };
   }
+  // Plain-text reply — kono JSON-i nei (free-tier model majhe majhe JSON
+  // instruction mene chole na, shudhu kotha bole). Eta reply hisebei nao:
+  // er moddhe '{' ba "reply" key nei, tai kata/raw JSON hote pare na.
+  // de5f563-er strict version emon uttor-o fele dito (reply: null), fole
+  // brain uttor deoar poreo customer echo+team-defer peto (1 Dec 11:09 AM
+  // live: small-talk + "panjabee lagto ar ki" — duitai brain-null hoye
+  // rule fallback-e porechilo)।
+  if (t && !t.includes('{') && !t.includes('"reply"')) return { reply: t, truncated: false };
   return { reply: null, truncated: true };
 }
 
@@ -330,4 +368,4 @@ function isCompleteAddress(addr) {
   return hasDigit || hasDetail;
 }
 
-module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };
+module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, catalogTypes, catalogCount, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };

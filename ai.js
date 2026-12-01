@@ -316,17 +316,30 @@ function unknownProductMention(db, text) {
 }
 
 // --- Handover notification (rich row: reason + quote + AI action, Notifications
-// page-er populated layout-er jonno). Uttor na janle AI team-ke pathay. ---
-function handoverNotification(db, conversation, customer, name, text, reason, action) {
-  const cols = ['target', 'text', 'kind', 'customer_name', 'reason', 'quote', 'ai_action', 'conversation_id'];
-  db.prepare(`INSERT INTO notifications (${cols.join(',')}) VALUES (?,?,?,?,?,?,?,?)`).run(
+// page-er populated layout-er jonno). Uttor na janle AI team-ke pathay.
+// Handover-e sudhu "team confirm korbe" line noy — team-ke ja ja lage sob
+// context_json-e jomano thake: customer-er sesh message-gulo, AI ja boleche /
+// chesta koreche, ar customer-er asol dorkar-ta (need) — nahole team
+// andaje bujhte pare na (1 Dec 11:15 AM: Team view-e handover chilo kintu
+// context chilo na)।
+function handoverNotification(db, conversation, customer, name, text, reason, action, opts = {}) {
+  const need = (opts && opts.need) || 'General question';
+  let ctx = { need, customer_messages: [], ai_reply: '' };
+  try {
+    const custMsgs = db.prepare(`SELECT text FROM messages WHERE conversation_id=? AND sender='customer' AND type='text' ORDER BY id DESC LIMIT 3`).all(conversation.id).map(m => String(m.text || '')).filter(Boolean).reverse();
+    const aiReply = db.prepare(`SELECT text FROM messages WHERE conversation_id=? AND sender='agent' AND type='text' ORDER BY id DESC LIMIT 1`).get(conversation.id);
+    ctx.customer_messages = custMsgs.length ? custMsgs : [String(text || '')].filter(Boolean);
+    ctx.ai_reply = aiReply ? String(aiReply.text || '') : '';
+  } catch (_) { ctx.customer_messages = [String(text || '')].filter(Boolean); }
+  const cols = ['target', 'text', 'kind', 'customer_name', 'reason', 'quote', 'ai_action', 'conversation_id', 'context_json'];
+  db.prepare(`INSERT INTO notifications (${cols.join(',')}) VALUES (?,?,?,?,?,?,?,?,?)`).run(
     'Team',
     `${name}-er proshno-r uttor jana nei ("${text}") — team-ke janano hoyeche.`,
     'handover', customer ? customer.name : name,
     reason || `“${text}” — এই বিষয়ে জানতে চেয়েছেন`,
     text,
     action || 'Confirm the answer with the team and reply in this chat',
-    conversation.id);
+    conversation.id, JSON.stringify(ctx));
 }
 // Proshno kina — '?' ba proshno-shobdo (কি/কেন/কবে/…/ki/keno/…/what/why/…) thakle.
 // Bangla script + Roman (Banglish) — customer jevabei likhuk.
@@ -413,8 +426,7 @@ function photoCardReply(db, conversation, p) {
 // --- Conversation context: ei chat-e sesh kon product niye kotha hoyeche.
 // (1) agent-er product-card message (product_id thake), (2) jekono message-e
 // catalogue-er product-er naam — notun kore na jigges kore oi product-ei uttor.
-function lastProductInConversation(db, conversationId) {
-  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 15').all(conversationId);
+function lastProductInConversation(db, conversationId) {  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 15').all(conversationId);
   // Carousel: pasapasi card-gulo ektana ase — group-er prothom (top-scored)
   // product-tai context dhore; ekok card hole setai. (DESC order-e group-er
   // sesh element-i prothom card.) Timestamp-e group kora jay na — card-gulo
@@ -433,6 +445,23 @@ function lastProductInConversation(db, conversationId) {
     if (found.length) return found[0];
   }
   return null;
+}
+
+// Sesh agent turn-e koyta card dekhano hoyeche (carousel na ekok card)?
+// Browsing/choosing cholle customer ekhono beche nicche — tar follow-up
+// ("pochondo hoy nai", "lal chai") order details noy, brain-e jete hobe.
+// Ekok card (chobi/postback/ek product-er daam) hole order flow cholche —
+// naam/phone/thikana deterministic collect-e jabe (A4 order-flow test).
+// Group: sesh dik theke ektana product-card message (majhe agent-er text
+// reply / customer-er ekhonkar message thakte pare — segulo skip koro).
+function lastCardGroupSize(db, conversationId) {
+  const msgs = db.prepare('SELECT type FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 15').all(conversationId);
+  let n = 0, seenCard = false;
+  for (const m of msgs) {
+    if (m.type === 'product-card') { n++; seenCard = true; }
+    else if (seenCard) break;
+  }
+  return n;
 }
 
 // --- Order cart preview: product + size + daam + delivery + total — confirm-er
@@ -673,7 +702,15 @@ async function agentReply(db, conversation, text, opts = {}) {
     const det0 = parseOrderDetails(text);
     if ((det0.name || det0.address || det0.phone) && !findProducts(db, text).length) {
       const pending = lastProductInConversation(db, conversation.id);
-      if (pending) {
+      // Carousel (ekadhik card) cholle customer ekhono beche nicche —
+      // naam-moto tukro ("pochondo hoy nai") order details noy, brain-e
+      // jabe (1 Dec: ei fallback-i "pochondo hoy nai"-ke naam dhore draft
+      // khule order-collect-e niye jeto, ar porer "lal chai"-o oi draft-e
+      // atke jeto). Kintu phone ba puro thikana thakle seta order-i —
+      // tokhon draft kholo, joto card-i dekhano hok.
+      const choosing = lastCardGroupSize(db, conversation.id) > 1;
+      const strong = !!(det0.phone || (det0.address && brain.isCompleteAddress(det0.address)));
+      if (pending && (!choosing || strong)) {
         const out = draftCollectResult(db, conversation, pending, text);
         if (out) return out;
       }
@@ -766,7 +803,14 @@ async function agentReply(db, conversation, text, opts = {}) {
   if (isSmallTalk(db, text)) {
     const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific });
     if (brainOut) return brainOut;
-    return { reply: `${greet}Alhamdulillah, valo achi! Apni kemon achen? Kon product lagbe bolun — Panjabi, Saree, Kurti, T-shirt soho onek kichu ache.`, source: 'small-talk', steps: ['seen', 'typing'], cost: 0 };
+    // Brain na thakle (key nei / down) bondhutto-purno uttor — kokhono
+    // defer noy. Type/count catalog thekei: mukhosto "Panjabi, Saree,
+    // Kurti, T-shirt" list ekhane ar nei (1 Dec 11:09 AM live-e oi
+    // list-ta-i customer-ke geche, othocho catalog-e sudhu panjabi +
+    // t-shirt)।
+    const types = brain.catalogTypes(db);
+    const typeText = types.length ? ` — ${types.join(', ')} ache` : '';
+    return { reply: `${greet}Alhamdulillah, valo achi! Apni kemon achen? Kon product lagbe bolun${typeText}.`, source: 'small-talk', steps: ['seen', 'typing'], cost: 0 };
   }
 
   // 0) No-invention FIRST for a named product that is NOT in our own list:
@@ -779,7 +823,7 @@ async function agentReply(db, conversation, text, opts = {}) {
       if (unknown.length) {
         handoverNotification(db, conversation, customer, name, text,
           `“${unknown.join(' ')}”-er daam/stock amader list-e nei — team check korche`,
-          'Check the price/stock with the team and reply in this chat');
+          'Check the price/stock with the team and reply in this chat', { need: 'Product question' });
         return { reply: `${greet}Jene janacchi — "${unknown.join(' ')}"-er daam/stock amader list-e nei, amader টিম check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
       }
     }
@@ -926,7 +970,7 @@ async function agentReply(db, conversation, text, opts = {}) {
     // No product found -> never invent: "jene janacchi" + notify team
     handoverNotification(db, conversation, customer, name, text,
       `“${text}” — ei product-er daam/stock amader list-e nei`,
-      'Check the price/stock with the team and reply in this chat');
+      'Check the price/stock with the team and reply in this chat', { need: 'Product question' });
     return { reply: `${greet}Jene janacchi — ektu somoy din, amader টিম check kore janacche.`, source: 'no-invention', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
   }
 
@@ -974,7 +1018,10 @@ async function agentReply(db, conversation, text, opts = {}) {
   if (isQuestionLike(text)) {
     return clarifyAndDefer(db, conversation, customer, greet, text);
   }
-  return { reply: `${greet}Dhonnobad message korar jonno! Kon product lagbe bolun — amader Panjabi, Saree, Kurti, T-shirt soho 12 ta product ache. Daam ar stock janate parbo.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+  const types2 = brain.catalogTypes(db);
+  const n2 = brain.catalogCount(db);
+  const typeText2 = types2.length ? ` — amader ${types2.join(', ')} soho ${n2} ta product ache` : (n2 ? ` — amader ${n2} ta product ache` : '');
+  return { reply: `${greet}Dhonnobad message korar jonno! Kon product lagbe bolun${typeText2}. Daam ar stock janate parbo.`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
 }
 
 // --- Conversation summary (one click) ---
@@ -1020,4 +1067,4 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords, isCompleteAddress, collectOrderDetails, missingDetailsText, claimsOrderSuccess, draftCollectResult, lastProductInConversation };
+module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords, isCompleteAddress, collectOrderDetails, missingDetailsText, claimsOrderSuccess, draftCollectResult, lastProductInConversation, lastCardGroupSize, handoverNotification };

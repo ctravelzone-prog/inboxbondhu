@@ -241,6 +241,83 @@ function productNotFoundPage(code) {
   </div></body></html>`;
 }
 
+// ---------- public shop header + shop page ----------
+// E-commerce-er moto upore header: logo + shop naam (bame), Shop/Chat link (dane).
+// Product page + shop page — duitai ek-i header bebohar kore.
+const SHOP_HEAD_CSS = `
+.shophead{position:sticky;top:0;z-index:20;background:rgba(243,241,234,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid #E4E2D8}
+.shophead-in{max-width:960px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;padding:10px 16px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:17px;color:#17181A;text-decoration:none}
+.brand img{width:34px;height:34px;border-radius:50%;object-fit:cover;border:1px solid #E4E2D8}
+.logo-letter{width:34px;height:34px;border-radius:50%;background:#C3F53C;color:#0B0C0A;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px}
+.shophead nav{display:flex;gap:6px}
+.navlink{padding:8px 14px;border-radius:20px;font-weight:700;font-size:14px;color:#17181A;text-decoration:none}
+.navlink.on{background:#17181A;color:#fff}`;
+function shopHeader(brand, active) {
+  const letter = String(brand.name || '?').trim().charAt(0).toUpperCase();
+  const logo = brand.pictureUrl
+    ? `<img src="${escHtml(brand.pictureUrl)}" alt="" onerror="this.style.display='none'">`
+    : `<span class="logo-letter">${escHtml(letter)}</span>`;
+  const chat = (brand.messengerUrl || '').startsWith('https://m.me/')
+    ? `<a class="navlink" href="${escHtml(brand.messengerUrl)}" target="_blank" rel="noopener">Chat</a>` : '';
+  return `<header class="shophead"><div class="shophead-in"><a class="brand" href="/shop">${logo}<span>${escHtml(brand.name)}</span></a><nav><a class="navlink${active === 'shop' ? ' on' : ''}" href="/shop">Shop</a>${chat}</nav></div></header>`;
+}
+// Ek-i category age, tarpor baki — bortoman product bad diye, sorbochcho 4 ta.
+function similarProducts(p, n = 4) {
+  const all = localBrain.shopProducts(db).filter(x => x.id !== p.id);
+  const cat = String(p.category || '').trim();
+  if (!cat) return all.slice(0, n);
+  const same = all.filter(x => String(x.category || '').trim() === cat);
+  const rest = all.filter(x => String(x.category || '').trim() !== cat);
+  return [...same, ...rest].slice(0, n);
+}
+app.get('/shop', (req, res) => {
+  const brand = pageBranding();
+  const all = localBrain.shopProducts(db);
+  const cats = {};
+  for (const p of all) { const c = String(p.category || 'General').trim() || 'General'; cats[c] = (cats[c] || 0) + 1; }
+  const catNames = Object.keys(cats).sort((a, b) => cats[b] - cats[a]);
+  const sel = String(req.query.category || '').trim();
+  const shown = sel ? all.filter(p => (String(p.category || 'General').trim() === sel)) : all;
+  const chip = (label, count, href, on) => `<a class="chip${on ? ' on' : ''}" href="${href}">${escHtml(label)} <span>${count}</span></a>`;
+  const chips = chip('All', all.length, '/shop', !sel) + catNames.map(c => chip(c, cats[c], '/shop?category=' + encodeURIComponent(c), sel === c)).join('');
+  const cards = shown.map(p => {
+    const c = ProductPhotos.coverPhoto(p);
+    const img = /^\/|^https?:\/\//i.test(c || '') ? `<img src="${escHtml(c)}" alt="" loading="lazy">` : `<div class="grid-ph">${escHtml(String(p.name || '?').trim().charAt(0).toUpperCase())}</div>`;
+    return `<a class="gcard" href="/product/${encodeURIComponent(p.code || p.id)}">${img}<span class="gname">${escHtml(p.name)}</span><span class="gprice">৳${p.price}</span>${p.stock > 0 ? '' : '<span class="gout">Stock sesh</span>'}</a>`;
+  }).join('');
+  res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shop — ${escHtml(brand.name)}</title><style>
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0}
+  ${SHOP_HEAD_CSS}
+  .shopwrap{max-width:960px;margin:0 auto;padding:20px 16px 32px}
+  .shopwrap h1{font-size:24px;margin:6px 0 2px}
+  .muted{color:#6B7280;font-size:13px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+  .chip{padding:8px 14px;border-radius:20px;background:#fff;border:1px solid #D8D5C8;color:#17181A;text-decoration:none;font-weight:700;font-size:14px}
+  .chip span{color:#6B7280;font-weight:400}
+  .chip.on{background:#17181A;color:#fff;border-color:#17181A}
+  .chip.on span{color:#D9F99D}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  @media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr)}}
+  @media(min-width:900px){.grid{grid-template-columns:repeat(4,1fr)}}
+  .gcard{display:block;background:#fff;border:1px solid #E4E2D8;border-radius:14px;overflow:hidden;text-decoration:none;color:#17181A}
+  .gcard img{width:100%;height:180px;object-fit:cover;display:block}
+  .grid-ph{height:180px;display:flex;align-items:center;justify-content:center;font-size:56px;font-weight:800;color:#BEF264;background:#F7F5EF}
+  .gname{display:block;font-size:14px;font-weight:600;padding:10px 12px 2px;line-height:1.35}
+  .gprice{display:block;font-size:16px;font-weight:800;padding:0 12px 12px}
+  .gout{display:block;font-size:12px;color:#B91C1C;padding:0 12px 12px}
+  .powered{text-align:center;color:#9AA0A6;font-size:12px;margin-top:24px}
+  </style></head><body>
+  ${shopHeader(brand, 'shop')}
+  <div class="shopwrap">
+  <h1>Shop</h1><p class="muted">${all.length} ta product · ${escHtml(brand.name)}</p>
+  <div class="chips">${chips}</div>
+  ${shown.length ? `<div class="grid">${cards}</div>` : `<p class="muted" style="margin-top:24px">Ei category-te kono product nei.</p>`}
+  <div class="powered">◆ Powered by ${escHtml(config.brandName)}</div>
+  </div></body></html>`);
+});
+
 // ---------- public product page (/product/:code) ----------
 app.get('/product/:code', (req, res) => {
   const raw = String(req.params.code || '').trim();
@@ -261,10 +338,17 @@ app.get('/product/:code', (req, res) => {
     : `<div class="photo-ph"><span>${escHtml(String(p.name || '?').trim().charAt(0).toUpperCase())}</span></div>`;
   const thumbs = photos.length > 1 ? `<div class="thumbs">${photos.map((ph, i) =>
     (/^\/|^https?:\/\//i.test(ph) ? `<img src="${escHtml(ph)}" data-full="${escHtml(ph)}" class="thumb ${i === 0 ? 'sel' : ''}" alt="">` : '')).join('')}</div>` : '';
+  const sims = similarProducts(p);
+  const simHtml = sims.length ? `<div class="details"><h3>SIMILAR PRODUCTS</h3><div class="simrow">${sims.map(s => {
+    const c = ProductPhotos.coverPhoto(s);
+    const img = /^\/|^https?:\/\//i.test(c || '') ? `<img src="${escHtml(c)}" alt="" loading="lazy">` : `<div class="sim-ph">${escHtml(String(s.name || '?').trim().charAt(0).toUpperCase())}</div>`;
+    return `<a class="simcard" href="/product/${encodeURIComponent(s.code || s.id)}">${img}<span class="simname">${escHtml(s.name)}</span><b>৳${s.price}</b></a>`;
+  }).join('')}</div></div>` : '';
   res.send(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escHtml(p.name)} — ${escHtml(brand.name)}</title><style>
-  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:24px 16px}
-  .card{max-width:520px;margin:0 auto;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #E4E2D8;border-radius:16px;overflow:hidden;box-shadow:0 8px 30px rgba(25,24,32,.08)}
+  body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F3F1EA;color:#17181A;margin:0;padding:0 16px 24px}
+  ${SHOP_HEAD_CSS}
+  .card{max-width:520px;margin:24px auto 0;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #E4E2D8;border-radius:16px;overflow:hidden;box-shadow:0 8px 30px rgba(25,24,32,.08)}
   .photo{background:#F7F5EF}
   .photo img{width:100%;display:block;max-height:360px;object-fit:cover}
   .photo-ph{display:flex;align-items:center;justify-content:center;height:220px;background:#F7F5EF}
@@ -273,9 +357,6 @@ app.get('/product/:code', (req, res) => {
   .thumb{width:64px;height:64px;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;flex:none}
   .thumb.sel{border-color:#65A30D}
   .body{padding:20px}
-  .shop{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px}
-  .shop img{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid #E4E2D8}
-  .shop small{display:block;color:#6B7280;font-weight:400}
   h1{font-size:22px;margin:10px 0 4px}.code{color:#6B7280;font-size:13px}
   .price{font-size:26px;font-weight:800;margin:10px 0}
   .details{border-top:1px solid #EDEBE2;margin-top:14px;padding-top:10px}
@@ -291,10 +372,15 @@ app.get('/product/:code', (req, res) => {
   .rev{border-top:1px solid #EDEBE2;padding:12px 0}.rev .stars{color:#EAB308;font-size:15px}
   .badge{display:inline-block;background:#F0F9D8;color:#3F6212;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
   .muted{color:#6B7280;font-size:13px}
-  </style></head><body><div class="card">
+  .simrow{display:flex;gap:10px;overflow-x:auto;padding:6px 0 2px}
+  .simcard{flex:0 0 148px;text-decoration:none;color:#17181A;background:#F7F5EF;border:1px solid #EDEBE2;border-radius:12px;overflow:hidden;display:block}
+  .simcard img{width:100%;height:110px;object-fit:cover;display:block}
+  .sim-ph{height:110px;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#BEF264}
+  .simname{display:block;font-size:13px;font-weight:600;padding:8px 10px 2px;line-height:1.3;height:34px;overflow:hidden}
+  .simcard b{display:block;padding:0 10px 10px;font-size:15px}
+  </style></head><body>${shopHeader(brand, 'product')}<div class="card">
   <div class="photo">${mainImg}</div>${thumbs}
   <div class="body">
-  <div class="shop">${brand.pictureUrl ? `<img src="${escHtml(brand.pictureUrl)}" alt="" onerror="this.style.display='none'">` : ''}<span>${escHtml(brand.name)}<small>Official shop page</small></span></div>
   <h1>${escHtml(p.name)}${p.name_bn ? ' | ' + escHtml(p.name_bn) : ''}</h1>
   <div class="code">Code ${escHtml(p.code || '')}</div>
   <div class="price">৳${p.price}</div>
@@ -314,6 +400,7 @@ app.get('/product/:code', (req, res) => {
   <label>Thikana (bari/flat, road, elaka soho)</label><input id="bAddr" required>
   <div class="btns"><button class="btn btn-buy" id="buySubmit" type="submit" style="border:0;cursor:pointer">Confirm korun</button></div>
   <div id="buyOut"></div></form></div>
+  ${simHtml}
   ${avg ? `<div class="details"><h3>PAGE REVIEWS · ${avg} ★ (${revs.length})</h3>` + revs.map(r => `<div class="rev"><div class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</div><b>${escHtml(r.reviewer || 'Customer')}</b> <span class="badge">Page review</span><p style="margin:6px 0 0">${escHtml(r.text || '')}</p></div>`).join('') + `</div>` : `<p class="muted" style="margin-top:16px">Ekono kono page review nei.</p>`}
   <div class="powered">◆ Powered by ${escHtml(config.brandName)}</div>
   </div></div>
@@ -2117,8 +2204,11 @@ async function syncCatalogFromFeed(feedUrl) {
   const iId = idx('id'), iTitle = idx('title'), iDesc = idx('description'),
     iAvail = idx('availability'), iPrice = idx('price'), iImg = idx('image_link');
   if (iId < 0 || iTitle < 0 || iPrice < 0) return { ok: false, error: 'Feed-er column milche na (id/title/price lagbe).' };
-  const catOf = (title) => /t-?shirt/i.test(title) ? 'Men' : /panjabi/i.test(title) ? 'Men'
-    : /saree|sharee/i.test(title) ? 'Women' : /kurti/i.test(title) ? 'Women' : 'General';
+  // Category = product-er TYPE (Panjabi/T-Shirt/Saree/Kurti) — feed-e gender
+  // column nei, ar shop page-e type diye filter korai shopper-er kaje lage.
+  // (Age gender-e jeto: panjabi/t-shirt → 'Men' — shop-e sob ek bucket-e porto.)
+  const catOf = (title) => /t-?shirt/i.test(title) ? 'T-Shirt' : /panjabi/i.test(title) ? 'Panjabi'
+    : /saree|sharee/i.test(title) ? 'Saree' : /kurti/i.test(title) ? 'Kurti' : 'General';
   const items = [];
   for (const row of rows.slice(1)) {
     const code = String(row[iId] || '').trim();

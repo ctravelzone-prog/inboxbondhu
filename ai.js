@@ -188,6 +188,18 @@ const ACK_WORDS = new Set(['ok', 'okay', 'accha', 'achha', 'thik', 'thik ache', 
 const NAME_LABEL = 'আমার\\s+নাম|amar\\s+naam|my\\s+name\\s+is|নাম|name';
 const ADDR_LABEL = 'আমার\\s+ঠিকানা|amar\\s+thikana|my\\s+address\\s+is|ঠিকানা|thikana|address';
 const PHONE_LABEL = 'ফোন(?:\\s+নম্বর)?|phone(?:\\s+number)?|মোবাইল|mobile';
+// Greeting / chhoto kotha-r tukro — naam/thikana kokhono hobe na (live bug
+// 1 Dec 6:37 PM: "Hello Assalamu alaikum" order-er naam hoye gechilo;
+// "kemon achen"-o naam hoye jeto).
+const GREETING_LIKE = /hello|hi\b|hey|salam|assalamu|alaikum|namaskar|নমস্কার|আসসালামু|সালাম|kemon|kemom|kmn|khobor|valo|bhalo|dhonnobad|thanks|thank you|achen|achhen/i;
+// Order-er naam hisebe greeting/small-talk kokhono cholbe na — purono
+// draft-e thakle bad dao.
+function sanitizeOrderName(v) {
+  const s = String(v || '').trim();
+  if (!s || s.toLowerCase() === 'customer') return '';
+  if (isGreetingOnly(s) || GREETING_LIKE.test(s.toLowerCase())) return '';
+  return s;
+}
 function parseOrderDetails(text) {
   const joined = String(text || '');
   const phone = (joined.match(/01[3-9]\d{8}/) || [null])[0];
@@ -197,6 +209,9 @@ function parseOrderDetails(text) {
   const size = sizeM ? sizeM[1].replace(/\s+/g, ' ').trim().toUpperCase() : '';
   // Ack-only message ("ok", "accha") — naam/thikana noy.
   if (ACK_WORDS.has(normalize(joined))) return { name: '', address: '', phone, size };
+  // Puro message-tai greeting/chhoto kotha ("Hello Assalamu alaikum",
+  // "Hi", "kemon achen") — naam/thikana noy, phone/size thakle tai dao.
+  if (isGreetingOnly(joined)) return { name: '', address: '', phone, size };
   let name = '', address = '';
   let rest = joined;
   // Size phrase-ta soriye dao — na hole pass 2-e "size L" naam hoye jeto.
@@ -220,6 +235,8 @@ function parseOrderDetails(text) {
     if (!clean) return;
     const low = clean.toLowerCase();
     if (ACK_WORDS.has(low)) return;
+    // Greeting/chhoto kotha-r tukro naam/thikana noy — bad dao.
+    if (GREETING_LIKE.test(low)) return;
     // Order/proshno-r tukro ("Panjabi order korte chai", "size L", "Delivery")
     // naam/thikana noy — bad dao, na hole egulo naam hoye jeto.
     if (/(order|lagbe|chai|kinte|kinbo|size|delivery|daam|price|stock|ache|koto|dite|parben|nibo|dekhte|kobe|pathao)\b/.test(low)) return;
@@ -538,9 +555,20 @@ function claimsOrderSuccess(text) {
 // eki jinish chaite thake.
 function collectOrderDetails(db, conversationId, text) {
   const merged = { customer_name: '', address: '', phone: '', size: '' };
+  // Profile naam (Facebook profile theke): customer jodi naam na-i bole
+  // (order-e naam chawa hoy ni), tahole profile-er naam-i order-er naam
+  // (live bug 1 Dec 6:37 PM: greeting "Hello Assalamu alaikum" naam hoye
+  // gechilo — order-e profile naam (jemon "Md Siam") jawa uchit chilo)।
+  // Explicit naam (message/draft theke) thakle setai jite.
+  let profileName = '';
+  try {
+    const row = db.prepare('SELECT c.name FROM conversations cv JOIN customers c ON c.id = cv.customer_id WHERE cv.id = ?').get(conversationId);
+    profileName = sanitizeOrderName(row && row.name);
+  } catch (_) {}
   const d = getDraft(db, conversationId);
   if (d) {
-    merged.customer_name = d.customer_name || '';
+    // Purono draft-e greeting-naam thakle (fix-er age save hoyeche) seta bad.
+    merged.customer_name = sanitizeOrderName(d.customer_name || '');
     merged.address = d.address || '';
     merged.phone = d.phone || '';
     merged.size = d.size || '';
@@ -559,6 +587,9 @@ function collectOrderDetails(db, conversationId, text) {
   if (det.address) merged.address = det.address;
   if (det.phone) merged.phone = det.phone;
   if (det.size) merged.size = det.size;
+  // Explicit naam na pele profile naam bosao — naam chawa hoy ni bole
+  // khali rekhe order atke rakha jabe na.
+  if (!merged.customer_name && profileName) merged.customer_name = profileName;
   return merged;
 }
 // Sudhu ja missing tai chao — ja ache ta abar chaile loop-e atke jay.

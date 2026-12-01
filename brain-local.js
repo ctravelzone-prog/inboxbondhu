@@ -281,6 +281,51 @@ const ROUND6 = {
 };
 for (const [k, v] of Object.entries(ROUND6)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
 
+// ROUND7 (1 Dec sondha, Siam: "kono qus miss match jeno na kore — aro onk
+// beshi training, aro onk kothar pattern"): generic shopping (dress = sadharon
+// jama-kapor) + prottek intent-e aro onek rokom phrasing — Bangla, Banglish,
+// English, vul banan, choto kotha, lomba kotha. Live bug 1 Dec 6:35 PM
+// ("Ami to kichu dress kinte chachhi" -> "dress nei") theke shikha:
+// generic kinte-chawa kokhono 'nei' noy, suggest-i.
+const ROUND7 = {
+  suggest: ['ami to kichu dress kinte chachhi', 'kichu dress kinte chai', 'dress kinte chai', 'dress kinte chachhi', 'dress dekhte chai', 'dress dekhau', 'dress kinbo', 'notun dress chai', 'dress er collection dekhau', 'ki ki dress ache', 'dress ache', 'kichu kinte chai', 'kichu kinte chachhi', 'shopping korte chai', 'shopping korte aslam', 'kinte aslam', 'dress kinte aslam', 'sundor dress dekhau', 'dress lagbe', 'ekta dress lagbe', 'dress nite chai', 'dress order korte chai', 'dress dekhte aslam', 'tomader dress dekhau', 'dress gulo dekhau', 'notun kichu dekhau', 'notun collection dekhau', 'kichu notun ache', 'ami dress kinte chai', 'dress kinte hobe', 'dress kinte chai ekta', 'show me dresses', 'i want to shop', 'show me your collection', 'what dresses do you have', 'show dress collection', 'dress kinte chai ami', 'dress dekhte chai ami', 'kichu dress dekhte chai'],
+  greeting: ['hello assalamu alaikum', 'assalamu alaikum hello', 'hi assalamu alaikum', 'hello salam', 'assalamu alaikum ami', 'salam bhai', 'assalamu alaikum vai', 'hello bhai', 'hi bhai', 'salam assalamu alaikum', 'hello apu', 'assalamu alaikum apu'],
+  price_ask: ['dam koto eitar', 'koto taka eita', 'eita koto porbe', 'dam ta koto', 'koto porbe', 'eitar price koto', 'dam janaben', 'koto taka lagbe eitar', 'eita nite koto lagbe'],
+  stock_ask: ['eita ki ache', 'eita stock e ache', 'eita pawa jabe', 'eita ki available ache', 'eta ki ache', 'eita ache kina', 'eitar stock ache', 'eita ki stock e ache', 'eita ki pawa jabe'],
+  order_want: ['ami eita nibo', 'ami order korte chai', 'ami kinte chai eta', 'eta amar lagbe', 'eta dao amake', 'eta book korte chai', 'eta confirm korte chai', 'ami eta kinbo', 'eita order dibo', 'ami eta order korbo', 'i want to buy this one', 'i want to buy this product', 'buy this one please', 'i want this one now', 'i want this panjabi', 'i want to buy a panjabi', 'ami ei panjabi ta kinte chai'],
+  delivery_ask: ['delivery koto taka', 'delivery kivabe hobe', 'delivery kobe pabo', 'dhakar baire delivery hoy', 'dhaka te delivery charge koto', 'delivery free naki', 'koy din e delivery hobe', 'delivery koto din lagbe'],
+  tracking_ask: ['order ta kothay ache', 'parcel ta kobe asbe', 'order er khobor ki', 'amar order er status ki', 'parcel ta kothay', 'order ta paisen', 'amar order ta ekhono aslo na', 'order ta ekhono pai nai', 'parcel ta ekhono aslo na'],
+  discount_ask: ['discount ache', 'kono discount diben', 'dam komano jabe', 'offer ki ache', 'coupon ache naki', 'kono offer cholche', 'discount diben na', 'ektu discount den'],
+  size_ask: ['size ki ki ache', 'size koto', 'boro size ache', 'choto size ache', 'size L ache', 'size XL ache', 'kon size nibo', 'size ta koto', 'size gulo ki'],
+  color_ask: ['color ki ki ache', 'lal ta ache', 'sada ta ache', 'kalo color ache', 'kon color ache', 'color ta ki', 'onno color ache', 'ei color ta ache'],
+  photo_ask: ['chobi den', 'aro chobi den', 'chobi ta den', 'chobi dekhau', 'ar chobi ache', 'real chobi den', 'chobita dekhte chai', 'photo den'],
+  payment_ask: ['kivabe payment korbo', 'bkash e payment kora jabe', 'nagad e payment kora jabe', 'cod ache', 'cash on delivery hobe', 'payment option ki'],
+  trust_ask: ['apnara ki trusted', 'trusted shop', 'apnader shop ta kemon', 'biswas kora jabe', 'apnara ki asol product den', 'fraud na to', 'thokaben na to', 'apnader review kemon'],
+  return_ask: ['return kora jabe', 'ferot deya jabe', 'size na mille ki korbo', 'bodle deya jabe', 'return policy ki'],
+  shop_info: ['apnader shop kothay', 'shop er thikana ki', 'koyta theke koyta khola', 'kokhon khola thake', 'apnara kothay thaken', 'shop ta kothay', 'timing ki', 'kokhon khola'],
+  how_are_you: ['kemon acho', 'ki khobor', 'kemon achen apni', 'valo achen', 'kemon cholche', 'ki obostha', 'kemon achen bhai', 'apni kemon achen', 'apni valo achen', 'apni kemon achen ajke', 'apni valo achen to', 'apni kemon valo achen', 'apni valo achen na ki', 'apni valo', 'apni kemon', 'apni kemon achen to'],
+  thanks: ['dhonnobad', 'thanks bhai', 'dhonnobad apnake', 'thank you so much', 'shukriya', 'dhonnobad apu'],
+  goodbye: ['pore asbo', 'pore kotha hobe', 'pore janabo', 'akhon jai', 'bye bhai', 'valo thakben', 'pore aschi', 'akhon gelam'],
+  complaint: ['baje service', 'valo laglo na', 'ami khushi na', 'eta valo na', 'rag lagche', 'thik na eta', 'apnader service kharap', 'ami osontushto'],
+  human_request: ['manush keu ache', 'team er sathe kotha bolte chai', 'apnar sathe na manush chai', 'call e kotha bolte chai', 'ekjon manush den'],
+  show_more: ['aro dekhan', 'aro kichu dekhan', 'aro option ache', 'aro dekhte chai', 'onno kichu dekhan', 'aro product dekhan', 'baki gulo dekhan', 'aro ache'],
+  dislike: ['eta valo laglo na', 'onno ta dekhan', 'eta na onno kichu', 'eta pochondo holo na', 'onno option dekhan'],
+  objection_price: ['dam onek beshi', 'ektu kom hole nitam', 'dam komale nitam', 'budget er cheye beshi', 'dam ta amar budget er baire', 'ektu kom rakha jabe', 'dam ta beshi lagche amar'],
+  thinking: ['ektu vabte dao', 'vabe janacchi', 'pore bolchi', 'ektu somoy lagbe', 'chinta kortesi', 'vabtesi'],
+  acknowledge: ['thik ache bujhlam', 'ha bujhlam', 'ok bujhlam', 'hmm thik', 'accha bujhlam'],
+  health_ask: ['sorir kharap lagche', 'matha betha kortese', 'jhor asche', 'sick lagche', 'sorir ta valo na'],
+  study_ask: ['exam ache', 'porashona kemon cholche', 'class ache', 'porashona valo na', 'exam kobe theke'],
+  job_ask: ['chakri khujtesi', 'job lagbe', 'chakri pabo kothay', 'office e kaj kemon', 'salary kemon'],
+  money_ask: ['taka bachate chai', 'taka jomate hobe', 'taka kom', 'taka nai hate', 'taka manage korte hobe'],
+  travel_ask: ['ghurte jete chai', 'tour e jabo', 'kothay ghurte jawa jay', 'travel korte chai', 'ghora ghuri korte chai'],
+  sports_ask: ['khela dekhecho', 'bangladesh khelche', 'ajke match ache', 'cricket khela kemon', 'football khelbe'],
+  news_ask: ['ajke ki khobor', 'desher khobor ki', 'ajke ki ghotlo', 'news ta ki', 'ki hoise ajke', 'deshe ki khobor', 'deshe ki hocche', 'deshe ki cholche', 'khobor er kagoj', 'kagoj e ki khobor', 'ajker kagoj e ki ache', 'news paper e ki ache'],
+  tech_ask: ['phone ta atke jacche', 'wifi kaj kortese na', 'internet nai', 'phone ta slow', 'net cholche na'],
+  relation_ask: ['biye korar iccha', 'prem kortesi', 'girlfriend lagbe', 'biye korte chai ami', 'prem e porlam'],
+  religion_ask: ['namaz pori', 'allah er kache dua', 'roja rakhbo', 'namaz porechi', 'dua korben'],
+};
+for (const [k, v] of Object.entries(ROUND7)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
+
 function buildVocab() {
   const docs = [];
   for (const [intent, examples] of Object.entries(INTENTS)) {
@@ -379,13 +424,17 @@ const COLOR_WORDS = { lal: 'lal', sada: 'sada', kalo: 'kalo', nil: 'nil', sobuj:
 function matchProducts(db, text) {
   const toks = conceptTokens(text);
   const products = shopProducts(db);
+  // WHOLE-WORD match (live bug 1 Dec 6:35 PM: substring match-e 'ami'
+  // ('আমি' = I) 'badami'-r vitore mele Dark Brown Panjabi-ke score 2
+  // diyechilo — "Ami to kichu dress kinte chachhi" generic chawa-te
+  // 5 card-er bodle 1-ta card esechilo, screenshot-eo otai dekha geche).
   const scored = products.map(p => {
-    const hay = conceptTokens((p.name || '') + ' ' + (p.category || '') + ' ' + (p.name_bn || '')).join(' ');
+    const hay = conceptTokens((p.name || '') + ' ' + (p.category || '') + ' ' + (p.name_bn || ''));
     let score = 0;
     for (const t of toks) {
       if (t.length < 3) continue;
       if (hay.includes(t)) score += 2;
-      else if (hay.split(' ').some(h => editDistance(t, h) === 1)) score += 1;
+      else if (hay.some(h => editDistance(t, h) === 1)) score += 1;
     }
     return { p, score };
   }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
@@ -518,6 +567,12 @@ async function askLocal(db, conversation, text, ctx) {
   if (!/koyta baje|কয়টা বাজে|koyta bajlo/i.test(raw) && (/baje|faltu|thok|cheat|fraud|বাজে|ফালতু|ঠক|রাগ/i.test(raw) || /\brag\b/i.test(raw))) intent = 'complaint';
   // 'pore asbo' = biday (goodbye) — 'thik ache' thakleo acknowledge noy.
   if (/pore asbo|পরে আসবো/i.test(raw)) intent = 'goodbye';
+  // 'apni valo/kemon' = kemon achen (how_are_you) — classifier 'apni'
+  // (pronoun) ke who_are_you ('apni ke')-r sathe guliye fele: max-pooled
+  // centroid-e 'apni'-r who weight 5.14, how-er 2.57 (paraphrase fail:
+  // 'apni valo to?' -> who_are_you). 'valo/kemon' thakle nischito
+  // how-are-you proshno.
+  if (/\bapni\s+(valo|kemon)\b/i.test(raw)) intent = 'how_are_you';
   const products = shopProducts(db);
   const shown = shownProductIds(db, conversation.id);
   const unshown = products.filter(p => !shown.includes(p.id));
@@ -534,15 +589,21 @@ async function askLocal(db, conversation, text, ctx) {
   // 'Assalamu Alaikum' thaktei hobe).
   const salamWord = /আসসালামু|সালাম/.test(raw) ? 'আসসালামু আলাইকুম' : 'Assalamu Alaikum';
   const lang = detectLang(raw);
+  // Salam DUBAR noy (live bug 1 Dec 6:34 PM: customer "Hello Assalamu
+  // alaikum" bolle uttor esechilo "Wa Alaikum Assalam, Sir! Assalamu
+  // Alaikum, Sir! ..." — ctx.greet-ei Wa Alaikum ache, tar upor abar
+  // salamWord bosale salam duibar hoy). Customer salam dile greet-i
+  // salam-er uttor; na dile tobei salamWord diye shuru.
+  const salamHead = ctx.greet ? '' : `${salamWord}, ${address}! `;
   // Prothom greeting spec motoi thakbe (Assalamu Alaikum + page + welcome);
   // porer greeting-e variety + English (customer English likhle English-e) —
   // sobaike ekoi line noy (Siam: same ans sobaike na).
   const greetVariants = lang === 'en'
-    ? [`${salamWord}, ${address}! How can I help you today?`, `${salamWord}, ${address}! Welcome back — what would you like to see?`, `Hello, ${address}! How can I help you?`]
-    : [`${salamWord}, ${address}! ${helpOffer}`, `${salamWord}, ${address}! Abar eshechen — kon product-ta dekhben?`, `${salamWord}, ${address}! Bolun, ki lagbe?`];
-  const greetingText = (ctx.greet || '') + (isFirst
-    ? `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${helpOffer}`
-    : pickVariant(db, conversation, 'greet', greetVariants));
+    ? [`${salamHead}How can I help you today?`, `${salamHead}Welcome back — what would you like to see?`, `${salamHead}Hello! How can I help you?`]
+    : [`${salamHead}${helpOffer}`, `${salamHead}Abar eshechen — kon product-ta dekhben?`, `${salamHead}Bolun, ki lagbe?`];
+  const greetingText = isFirst
+    ? (ctx.greet ? `${ctx.greet}${pageName}-এ স্বাগতম। ${helpOffer}` : `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${helpOffer}`)
+    : (ctx.greet || '') + pickVariant(db, conversation, 'greet', greetVariants);
 
   // --- DETERMINISTIC GREETING GUARD (live bug 1 Dec 4:54 PM) ---
   // Salam / 'keu achen?' / hi-hello jekono rokom holei eta greeting —
@@ -581,8 +642,11 @@ async function askLocal(db, conversation, text, ctx) {
       ? `I'm doing well, thank you, ${address}! How are you doing?`
       : `আলহামদুলিল্লাহ, ভালো আছি, ${address}! আপনি কেমন আছেন? ${helpOffer}`;
     // Prothom message hole full welcome (Siam-er spec: Assalamu Alaikum +
-    // page naam + Sir/Ma'am + help offer) — tarpor warm uttor.
-    const reply = isFirst ? `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${warm}` : `${ctx.greet || ''}${warm}`;
+    // page naam + Sir/Ma'am + help offer) — tarpor warm uttor. Salam
+    // dubar noy: ctx.greet thakle (customer salam diyeche) greet-i uttor.
+    const reply = isFirst
+      ? (ctx.greet ? `${ctx.greet}${pageName}-এ স্বাগতম। ${warm}` : `${salamWord}, ${address}! ${pageName}-এ স্বাগতম। ${warm}`)
+      : `${ctx.greet || ''}${warm}`;
     return { reply, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   if (intent === 'thanks' && score >= 0.5) {
@@ -639,29 +703,44 @@ async function askLocal(db, conversation, text, ctx) {
     // seta catalog-e na thakle sototar sathe 'nei' bolo, tarpor
     // kachakachi option dekhao — 'shirt' bolle T-shirt-ke shirt bole
     // chalano jabe na. 't-shirt'/'tshirt' alada (T-Shirt ache).
+    // KINTU 'dress' kokhono nei-prefix noy (live bug 1 Dec 6:35 PM:
+    // "Ami to kichu dress kinte chachhi" bolle "dress amader kache nei"
+    // bole felechilo — Banglay 'dress' mane sadharon jama-kapor, kono
+    // nirdishto product noy; customer dress kintei eseche, 'nei' bole
+    // ferano jabe na). Dress hole generic suggest + type jigges koro.
     let neiPrefix = '';
     const TYPE_WORDS = ['t-shirt', 'tshirt', 'panjabi', 'shirt', 'saree', 'kurti', 'dress', 'shoes', 'juta', 'bag', 'watch', 'pant'];
     const reqType = TYPE_WORDS.find(w => new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`, 'i').test(raw));
-    if (reqType) {
-      // TYPE set naam + category — duita thekei (sheet-er category-te
-      // 'panjabi' na thakleo naam-e ache; sudhu category diye check
-      // korle 'panjabi amader kache nei' bole felto — live bug, conv 6).
-      // tokenize() diye (hyphen jora: 'T-Shirt' -> 'tshirt') — conceptTokens
-      // 'T-Shirt'-ke 't'+'shirt' kore felto, tai 'shirt' vul kore available
-      // mone hoto (product-intent fail, 1 Dec).
-      const haveTypes = new Set();
-      for (const p of products) for (const t of tokenize((p.name || '') + ' ' + (p.category || ''))) haveTypes.add(t);
+    // TYPE set naam + category — duita thekei (sheet-er category-te
+    // 'panjabi' na thakleo naam-e ache; sudhu category diye check
+    // korle 'panjabi amader kache nei' bole felto — live bug, conv 6).
+    // tokenize() diye (hyphen jora: 'T-Shirt' -> 'tshirt') — conceptTokens
+    // 'T-Shirt'-ke 't'+'shirt' kore felto, tai 'shirt' vul kore available
+    // mone hoto (product-intent fail, 1 Dec).
+    const haveTypes = new Set();
+    for (const p of products) for (const t of tokenize((p.name || '') + ' ' + (p.category || ''))) haveTypes.add(t);
+    const TYPE_LABEL = { panjabi: 'Panjabi', tshirt: 'T-Shirt', saree: 'Saree', kurti: 'Kurti', shirt: 'Shirt', dress: 'Dress', shoes: 'Shoes', juta: 'Juta', bag: 'Bag', watch: 'Watch', pant: 'Pant' };
+    const catalogTypeLabels = Object.keys(TYPE_LABEL).filter(t => haveTypes.has(t)).map(t => TYPE_LABEL[t]);
+    if (reqType && reqType !== 'dress') {
       const base = reqType.replace(/[-\s]/g, '').toLowerCase();
       const hasType = haveTypes.has(base) || (base.endsWith('s') && haveTypes.has(base.slice(0, -1)));
       if (!hasType) neiPrefix = `${reqType} amader kache nei — tobe kachakachi egulo dekhun:`;
     }
-    const follow = color ? 'আর কোনো color দেখতে চান?' : (budget ? '' : 'কি ধরনের লাগবে বলুন — লাল, সাদা, নাকি অন্য কোনো color? নামটা বললেই হবে, order করতে চাইলে COD available.');
+    // Generic dress hole type jigges koro (asol catalog type diye):
+    // "Kon dhoroner dress khujchen — Panjabi, T-Shirt?"
+    const follow = color ? 'আর কোনো color দেখতে চান?' : (budget ? '' : (reqType === 'dress'
+      ? `Kon dhoroner dress khujchen${catalogTypeLabels.length ? ' — ' + catalogTypeLabels.join(', ') : ''}? Naam ba code-ta bollei hobe, order korte chaile COD available।`
+      : 'কি ধরনের লাগবে বলুন — লাল, সাদা, নাকি অন্য কোনো color? নামটা বললেই হবে, order করতে চাইলে COD available।'));
     // Occasion (biye/eid/party/office/birthday): sei upolokkhe manabe bole
     // recommend — salesman-er moto, tobe asol product-i dekhano hobe.
     const occ = /biye|wedding|বিয়ে/i.test(raw) ? 'Biyer' : /eid|ঈদ/i.test(raw) ? 'Eid-er' : /party|পার্টি/i.test(raw) ? 'Party-r' : /office|অফিস/i.test(raw) ? 'Office-er' : /birthday|জন্মদিন/i.test(raw) ? 'Birthday-r' : null;
     const occPrefix = occ ? `${occ} jonno ei option-gulo khub manabe:` : '';
+    // EKTAI intro (live bug 1 Dec 6:35 PM: neiPrefix + "Ei option-gulo
+    // dekhun:" duitai chole esechilo — "egulo dekhun" duibar, ultapalta
+    // lagto). nei thakle setai intro; na thakle occasion; na thakle base.
+    const intro = neiPrefix || occPrefix || 'Ei option-gulo dekhun:';
     return {
-      reply: `${neiPrefix ? neiPrefix + '\n\n' : ''}${occPrefix ? occPrefix + '\n\n' : ''}Ei option-gulo dekhun:${follow ? '\n\n' + follow : ''}`,
+      reply: `${intro}${follow ? '\n\n' + follow : ''}`,
       product_codes: picks.map(p => p.code || String(p.id)),
       card_code: null, order: null, needs_team: false,
     };
@@ -997,7 +1076,10 @@ async function askCommentLocal(db, opts) {
   }
   // Type (saree/kurti/shirt...) catalog-e na thakle sototar sathe 'nei' —
   // 'saree' CONCEPT_WORDS-e thakay unknown-filter-e dhora pore na.
-  const TYPE_WORDS = ['t-shirt', 'tshirt', 'panjabi', 'shirt', 'saree', 'kurti', 'dress', 'shoes', 'juta', 'bag', 'watch', 'pant'];
+  // 'dress' ekhane nei (chat-er motoi generic — Banglay 'dress' mane
+  // sadharon jama-kapor; comment-e 'dress lagbe' bolle inbox-e ene type
+  // jigges korbe, 'nei' bole ferabe na).
+  const TYPE_WORDS = ['t-shirt', 'tshirt', 'panjabi', 'shirt', 'saree', 'kurti', 'shoes', 'juta', 'bag', 'watch', 'pant'];
   const reqType = TYPE_WORDS.find(w => new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`, 'i').test(text));
   if (reqType && !product) {
     const haveTypes = new Set();

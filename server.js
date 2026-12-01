@@ -1064,7 +1064,7 @@ async function handleMessagingEvent(obj, event, req) {
         const ex = db.prepare('SELECT * FROM reviews WHERE order_id=?').get(ord.id);
         if (ex) db.prepare('UPDATE reviews SET stars=?, text=? WHERE id=?').run(stars, comment, ex.id);
         else db.prepare('INSERT INTO reviews (order_id,customer_id,stars,text,is_page_review) VALUES (?,?,?,?,1)').run(ord.id, cust.id, stars, comment);
-        const thanks = `Dhonnobad! ⭐${stars} rating-ta page review hisebe save holo.`;
+        const thanks = `Dhonnobad! ⭐${stars} rating-ta amader kache save holo — apnar motamot-er jonno dhonnobad।`;
         addMessage(conv.id, 'agent', 'text', thanks);
         await sendItemToMessenger(senderId, page.page_token, { kind: 'text', text: thanks }, req, { pageId: page.page_id, conversationId: conv.id });
       }

@@ -113,6 +113,43 @@ const CASES = [
   ['tumi ki ki korte paro?', 'help_ask'],
   ['ajke ki bar?', 'time_ask'],
   ['what do you have?', 'suggest'],
+  // ROUND 7 (held-out): generic dress + aro pattern — training-er exact
+  // phrase noy, kachakachi vasha (mismatch jeno na hoy).
+  ['ami kichu dress nite chai', 'suggest'],
+  ['notun dress dekhte chai ami', 'suggest'],
+  ['hi assalamu alaikum apu', 'greeting'],
+  ['dam ta koto porbe eitar?', 'price_ask'],
+  ['eita ki stock e pawa jabe?', 'stock_ask'],
+  ['eta order dite chai ami', 'order_want'],
+  ['parcel pete koydin lagbe?', 'delivery_ask'],
+  ['amar parcel ta ekhono hat e pai nai', 'tracking_ask'],
+  ['discount ki pabo ami?', 'discount_ask'],
+  ['medium size ta ache?', 'size_ask'],
+  ['color gulo ki ki?', 'color_ask'],
+  ['product er chobi gulo den', 'photo_ask'],
+  ['taka ta kivabe dibo?', 'payment_ask'],
+  ['review gulo kemon apnader?', 'trust_ask'],
+  ['ferot dewar niyom ki?', 'return_ask'],
+  ['kotokhon khola thaken?', 'shop_info'],
+  ['onek onek thanks', 'thanks'],
+  ['pore dekha hobe', 'goodbye'],
+  ['service ta valo laglo na amar', 'complaint'],
+  ['manush keu thakle den', 'human_request'],
+  ['baki product gulo dekhan', 'show_more'],
+  ['onno rokom kichu dekhan', 'dislike'],
+  ['dam ta ektu komale valo hoto', 'objection_price'],
+  ['ektu vebe bolchi', 'thinking'],
+  ['ha thik ache', 'acknowledge'],
+  ['jhor jhor lagche', 'health_ask'],
+  ['porashona te mon boste chai na', 'study_ask'],
+  ['chakri ta pabo kobe?', 'job_ask'],
+  ['taka jomano shuru korbo kivabe?', 'money_ask'],
+  ['tour e jete chai dhakar baire', 'travel_ask'],
+  ['ajke ke jitbe match e?', 'sports_ask'],
+  ['ajker potrika te ki khobor?', 'news_ask'],
+  ['net ta slow hoye geche', 'tech_ask'],
+  ['biye korbo ami eibar', 'relation_ask'],
+  ['allah ke dua korlam', 'religion_ask'],
 ];
 
 (async () => {
@@ -238,6 +275,30 @@ const CASES = [
   db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'customer','text','hello',0,?)").run(convGreet.id, fmt(tCust));
   db.prepare("INSERT INTO messages (conversation_id,sender,type,text,product_id,created_at) VALUES (?,'agent','text','Assalamu Alaikum!',0,?)").run(convGreet.id, fmt(tAgent));
   check('behavior: nudge skips greeting-only chat', local.nudgeForConversation(db, convGreet) === null, '');
+
+  // ROUND 7 behavior: live bugs 1 Dec 6:35/6:37 PM.
+  // (1) Generic dress: "Ami to kichu dress kinte chachhi" — kokhono 'nei' noy,
+  // ekta intro, type jigges korbe (Panjabi, T-Shirt), 3+ card.
+  out = await local.askLocal(db, conv, 'Ami to kichu dress kinte chachhi', ctx);
+  check('behavior: generic dress -> NO nei, ONE intro, asks type', out && !/nei/i.test(out.reply || '') && (out.reply.match(/Ei option-gulo dekhun/g) || []).length <= 1 && /Kon dhoroner dress/.test(out.reply || '') && (out.product_codes || []).length >= 3, String(out && out.reply).slice(0, 220));
+  // (2) Specific type ekhono sototar sathe nei: 'saree lagbe' -> nei + options.
+  out = await local.askLocal(db, conv, 'saree lagbe', ctx);
+  check('behavior: saree -> honest nei + options, ONE intro', out && /saree amader kache nei/i.test(out.reply || '') && (out.product_codes || []).length >= 3 && (out.reply.match(/Ei option-gulo dekhun/g) || []).length <= 1, String(out && out.reply).slice(0, 220));
+  // (3) Greeting single salam: customer salam dile Wa Alaikum ekbar-i,
+  // tarpor ar 'Assalamu Alaikum' noy.
+  const ctxGreet = { ...ctx, greet: 'Wa Alaikum Assalam, Sir! ', isFirst: true };
+  out = await local.askLocal(db, conv, 'Hello Assalamu alaikum', ctxGreet);
+  check('behavior: salam greeting -> single salam (no 2nd Assalamu)', out && out.reply.startsWith('Wa Alaikum Assalam') && (out.reply.match(/Assalamu Alaikum/g) || []).length === 0, String(out && out.reply).slice(0, 160));
+  // (4) Plain hello (first) -> spec greeting (Assalamu Alaikum + page + help).
+  out = await local.askLocal(db, conv, 'hello', { ...ctx, greet: '', isFirst: true });
+  check('behavior: plain hello (first) -> spec greeting', out && /Assalamu Alaikum, Sir! StyleNest/.test(out.reply || ''), String(out && out.reply).slice(0, 160));
+  // (5) Comment: generic 'dress lagbe' comment -> 'dress nei' noy, inbox invite.
+  const cmDress = await local.askCommentLocal(db, { commenterName: 'Rahim', text: 'dress lagbe', postText: 'Notun collection!' });
+  check('behavior: comment dress lagbe -> no dress-nei, inbox invite', cmDress && !/dress amader kache nei/i.test(cmDress.reply || '') && /inbox/i.test(cmDress.reply || ''), String(cmDress && cmDress.reply).slice(0, 140));
+  // (6) Guard-covered: 'apni valo to?' — classifier 'apni'-ke who_are_you-te
+  // tane (max-pooled centroid), kintu askLocal-er override how_are_you-te pathay.
+  out = await local.askLocal(db, conv, 'apni valo to?', ctx);
+  check('behavior: apni valo to? -> how-are-you reply, not who-are-you', out && /ভালো আছি|কেমন আছেন|doing well/i.test(out.reply || '') && !/AI সহকারী|assistant of/i.test(out.reply || ''), String(out && out.reply).slice(0, 140));
 
   try { db.close(); } catch (_) {}
   if (fs.existsSync(BAK)) fs.copyFileSync(BAK, DB_FILE);

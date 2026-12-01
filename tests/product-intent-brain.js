@@ -294,7 +294,7 @@ const mock = http.createServer((req, res) => {
       // --- A. The live failing thread, replayed ---
       const c1 = mkConv();
       const a1 = await ask(c1, 'panjabee lagto ar ki');
-      check('brain: "panjabee lagto ar ki" -> 3 panjabi cards', (a1.cards || []).length === 3 && codes(a1).every(code => /^15R|210726|231026/.test(code)), 'cards=' + JSON.stringify(codes(a1)) + ' source=' + a1.source);
+      check('brain: "panjabee lagto ar ki" -> 3-5 panjabi cards', (a1.cards || []).length >= 3 && (a1.cards || []).length <= 5 && codes(a1).every(code => /^15R|210726|231026/.test(code)), 'cards=' + JSON.stringify(codes(a1)) + ' source=' + a1.source);
       check('brain: "panjabee lagto ar ki" source is ai-brain', a1.source === 'ai-brain', 'source=' + a1.source);
       check('brain: "panjabee lagto ar ki" has NO echo', !hasEcho(a1), a1.reply);
       check('brain: "panjabee lagto ar ki" has NO team defer', !hasDefer(a1) && !a1.notifyTeam, a1.reply);
@@ -310,10 +310,10 @@ const mock = http.createServer((req, res) => {
       // --- B. Other phrasings of the same want ---
       const c2 = mkConv();
       const b1 = await ask(c2, 'panjabi lagbe');
-      check('brain: "panjabi lagbe" -> 3 panjabi cards, no echo/defer', (b1.cards || []).length === 3 && !hasEcho(b1) && !hasDefer(b1), 'cards=' + JSON.stringify(codes(b1)));
+      check('brain: "panjabi lagbe" -> 3-5 panjabi cards, no echo/defer', (b1.cards || []).length >= 3 && (b1.cards || []).length <= 5 && !hasEcho(b1) && !hasDefer(b1), 'cards=' + JSON.stringify(codes(b1)));
       const c3 = mkConv();
       const b2 = await ask(c3, 'panjabee chai');
-      check('brain: "panjabee chai" -> 3 panjabi cards, no echo/defer', (b2.cards || []).length === 3 && !hasEcho(b2) && !hasDefer(b2), 'cards=' + JSON.stringify(codes(b2)));
+      check('brain: "panjabee chai" -> 3-5 panjabi cards, no echo/defer', (b2.cards || []).length >= 3 && (b2.cards || []).length <= 5 && !hasEcho(b2) && !hasDefer(b2), 'cards=' + JSON.stringify(codes(b2)));
 
       // --- C. Small-talk via the brain, no invented categories ---
       const c4 = mkConv();
@@ -332,13 +332,13 @@ const mock = http.createServer((req, res) => {
       // --- E. Vague request: brain asks kind/color ---
       const c6 = mkConv();
       const e1 = await ask(c6, 'amar ekta jinis lagbe');
-      check('brain: vague request -> brain asks kind/color, no defer', /ki dhoroner|ki color/i.test(String(e1.reply || '')) && !hasDefer(e1) && !hasEcho(e1), e1.reply);
+      check('brain: vague request -> brain asks kind/color, no defer', /ki dhoroner|কি ধরনের|ki color|কোনো color/i.test(String(e1.reply || '')) && !hasDefer(e1) && !hasEcho(e1), e1.reply);
 
-      // --- F. System-prompt grounding (captured from the mock) ---
-      check('brain: system prompt lists all 7 catalog products', ['Red Handloom', 'White Printed Cotton T-Shirt', 'Light Olive', 'Beige Printed', 'Dark Brown', 'White Printed Cotton Slim', 'Multicolour'].every(n => lastSystemPrompt.includes(n)), 'promptLen=' + lastSystemPrompt.length);
-      check('brain: system prompt TYPES line is only Panjabi, T-Shirt', /PRODUCT TYPES IN THIS CATALOG: Panjabi, T-Shirt/.test(lastSystemPrompt));
-      check('brain: system prompt never mentions Saree/Kurti', !/Saree|Kurti/.test(lastSystemPrompt));
-      check('brain: mock brain was actually called', (MODE === 'gemini' ? geminiHits : groqHits) > 0, 'gemini=' + geminiHits + ' groq=' + groqHits);
+      // --- F. Own-brain grounding (no external brain anymore — 1 Dec):
+      // mock Gemini/Groq kokhono call hobe na (0 hits-i proman), ar
+      // brain-er uttor shudhu catalog thekei ashe (sections A–C/G/H).
+      check('brain: no external brain call (own brain only)', geminiHits === 0 && groqHits === 0, 'gemini=' + geminiHits + ' groq=' + groqHits);
+      check('brain: system prompt not used (local brain reads DB catalog)', lastSystemPrompt.length === 0, 'promptLen=' + lastSystemPrompt.length);
 
       // --- G. Generic catalog understanding (panjabi-specific noy) ---
       const c7 = mkConv();

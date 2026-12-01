@@ -38,6 +38,8 @@ const CASES = [
   ['goodbye, see you', 'goodbye'],
   ['any offer running now?', 'discount_ask'],
   ['can i talk to a real person?', 'human_request'],
+  ['is there anyone available?', 'human_request'],
+  ['anybody available right now?', 'human_request'],
   ['are you a human or robot?', 'who_are_you'],
   ['how are you doing today?', 'how_are_you'],
   ['sorir ta valo lagche na', 'health_ask'],
@@ -239,6 +241,10 @@ const CASES = [
   check('behavior: discount -> real coupons (WELCOME10)', out && /WELCOME10/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
   out = await local.askLocal(db, conv, 'product ta valo ase nai', ctx);
   check('behavior: complaint -> team notified', out && out.needs_team === true, JSON.stringify(out));
+  // Live bug (1 Dec 8:25 PM): 'Anyone available?' stock_ask-e jeto
+  // ('available' = stock signal) — manush khujche, product noy।
+  out = await local.askLocal(db, conv, 'Anyone available?', ctx);
+  check('behavior: Anyone available? -> human handover + team notified', out && /টিমের একজনকে জানিয়ে দিচ্ছি/.test(out.reply || '') && out.needs_team === true, String(out && out.reply).slice(0, 120));
   out = await local.askLocal(db, conv, 'ki colour pawa jabe?', ctx);
   check('behavior: color -> lists catalog colors', out && /লাল|সাদা/.test(out.reply || ''), String(out && out.reply).slice(0, 120));
   // Live bug (conv 6, 1 Dec): 'Gift-er jonno panjabi lagbe'-te nei-prefix

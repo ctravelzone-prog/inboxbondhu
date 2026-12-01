@@ -624,6 +624,15 @@ const ROUND8B = {
 };
 for (const [k, v] of Object.entries(ROUND8B)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
 
+// ROUND9 — live test 1 Dec 8:25 PM: 'Anyone available?' stock_ask-e jeto
+// ('available' = stock signal), ar 'is anyone there?' greeting-e jeto.
+// Manush khujche, product noy — 'anyone/anybody/someone' + there/here/
+// available = nischito manusher proshno.
+const ROUND9 = {
+  human_request: ['anyone there to help?', 'is anybody available?', 'someone here to help?', 'any person available?', 'someone there to talk?'],
+};
+for (const [k, v] of Object.entries(ROUND9)) INTENTS[k] = [...(INTENTS[k] || []), ...v];
+
 // Micro-intent (base__slot__lang) -> base intent. Handler dispatch
 // sobsomoy base-e hoy; slot sudhu classifier-er jonno.
 function baseIntentOf(intent) {
@@ -886,6 +895,11 @@ function resolveIntent(raw, db) {
   // Order obostha/status — 'kothay' thakle tracking-ei thake (tracking
   // override age chole); 'obostha/status' thakle order_status.
   if (/(order|অর্ডার).*(obostha|status)/i.test(raw)) intent = 'order_status';
+  // 'Anyone available?' / 'is anyone there?' = manush khujche (human_request) —
+  // 'available' thakay stock-e jeto, 'there' thakay greeting-e jeto. 'this/eta'
+  // thakle product proshno ('is this available?' stock-ei thake), tai shudhu
+  // anyone/anybody/someone + there/here/available milei human_request.
+  if (/(any(one|body)|someone)\s+(there|here|available)/i.test(raw)) intent = 'human_request';
   // Dhowa/wash, eid.
   if (/dhute|wash|ধুতে/i.test(raw)) intent = 'wash_care';
   if (/eid|ঈদ/i.test(raw) && /jonno|collection|mubarak|ki ki ache/i.test(raw)) intent = 'eid_ask';
@@ -1170,8 +1184,8 @@ async function askLocal(db, conversation, text, ctx) {
     return { reply, product_codes: [], card_code: null, order: null, needs_team: false };
   }
   // Human/team chai — kintu 'er' (jemon 'Red-er') jeno vul kore na dhore:
-  // manush/team/agent/call shobdo thaktei hobe.
-  if (intent === 'human_request' && score >= 0.5 && /manush|team|agent|call|মানুষ|টিম|এজেন্ট|ফোন/i.test(raw)) {
+  // manush/team/agent/call/anyone shobdo thaktei hobe.
+  if (intent === 'human_request' && score >= 0.5 && /manush|team|agent|call|anyone|anybody|someone|মানুষ|টিম|এজেন্ট|ফোন/i.test(raw)) {
     return { reply: `ঠিক আছে, ${address} — টিমের একজনকে জানিয়ে দিচ্ছি, উনি এখানেই উত্তর দেবেন।`, product_codes: [], card_code: null, order: null, needs_team: true };
   }
 

@@ -1,6 +1,7 @@
 node_modules/
 data/*.db
 data/*.db-journal
+data/courier.key
 public/uploads/*
 !public/uploads/.gitkeep
 AIPRAKTOR_COPY_SPEC.md

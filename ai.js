@@ -95,7 +95,9 @@ function canonicalize(s) {
 function findProducts(db, text) {
   const norm = canonicalize(normalize(text));
   const words = norm.split(' ').filter(w => w.length > 2);
-  const rows = db.prepare('SELECT * FROM products').all();
+  // Sudhu dokan-er ASOL product (catalog/page/facebook) — demo seed kokhono
+  // customer-ke quote kora jabe na (1 Dec live: Saree/Kurti demo thekei esechilo).
+  const rows = brain.shopProducts(db);
   return rows.filter(p => {
     const hay = canonicalize(normalize(p.name + ' ' + p.name_bn + ' ' + p.category + ' ' + (p.code || '')));
     return words.some(w => hay.includes(w)) ||
@@ -308,7 +310,10 @@ function unknownProductMention(db, text) {
     r.trigger_text.split('|').forEach(t => normalize(t).split(' ').forEach(w => trigWords.add(w)));
   });
   const prodWords = new Set();
-  db.prepare('SELECT name,name_bn,category FROM products').all().forEach(p => {
+  // Shop-er asol product-er shobdo-i "chena" — demo seed-er shobdo (Saree,
+  // Kurti...) ekhane thakle segulo chena bole dhora hoto, ar branch 0
+  // defer korto na (1 Dec live: demo Saree-r daam ৳2,850 uttor esechilo).
+  brain.shopProducts(db).forEach(p => {
     normalize(p.name + ' ' + p.name_bn + ' ' + p.category).split(' ').forEach(w => prodWords.add(w));
   });
   return normalize(text).split(' ')
@@ -575,7 +580,7 @@ function missingDetailsText(merged) {
 async function tryBrainReply(db, conversation, text, ctx) {
   const { settings, customer, greet, name, honorific } = ctx;
   if (!brain.brainConfigured()) return null;
-  const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific });
+  const parsed = await brain.askText(db, conversation, text, { settings, customer, greet, name, honorific, pageName: ctx.pageName, isFirst: ctx.isFirst });
   if (!parsed || !parsed.reply) return null;
   // Kata / raw JSON uttor kokhono customer-er kache jabe na (1 Dec live
   // bug: majh-pothe kata JSON-i agent reply hisebe store hoyechilo).
@@ -646,6 +651,21 @@ async function agentReply(db, conversation, text, opts = {}) {
     ? (customer && customer.gender === 'female' ? 'apu' : 'bhai')
     : (customer && customer.gender === 'female' ? "Ma'am" : 'Sir');
   const name = customer ? customer.name.split(' ')[0] : 'Customer';
+
+  // Page naam (greeting + brain prompt-er jonno): connected Facebook
+  // page-er naam age, na thakle shop_name. Kokhono hardcode brand noy.
+  let pageName = settings.shop_name || 'AI Inbox Flow';
+  try {
+    const pr = db.prepare("SELECT page_name FROM connected_pages WHERE channel='facebook' ORDER BY id DESC LIMIT 1").get();
+    if (pr && pr.page_name) pageName = pr.page_name;
+  } catch (_) {}
+  // Prothom message kina (ei message-ta record hoye geche — count 1
+  // mane prothom): sudhu prothom message-ei full welcome pabe.
+  let isFirst = false;
+  try {
+    const n = db.prepare("SELECT COUNT(*) n FROM messages WHERE conversation_id=? AND sender='customer'").get(conversation.id);
+    isFirst = Number(n && n.n || 0) <= 1;
+  } catch (_) { isFirst = false; }
 
   // Practice mode: asol customer-er kache kichu jabe na (test conv chara)
   if (settings.practice_mode === '1' && !conversation.is_test && !opts.isTest) {
@@ -801,7 +821,7 @@ async function agentReply(db, conversation, text, opts = {}) {
   // kore janacche" defer asto, brain kokhono dak paeto na. Brain thakle
   // brain-i uttor debe; na thakle bondhutto-purno uttor — kokhono defer noy.
   if (isSmallTalk(db, text)) {
-    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific });
+    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific, pageName, isFirst });
     if (brainOut) return brainOut;
     // Brain na thakle (key nei / down) bondhutto-purno uttor — kokhono
     // defer noy. Type/count catalog thekei: mukhosto "Panjabi, Saree,
@@ -817,7 +837,11 @@ async function agentReply(db, conversation, text, opts = {}) {
   // never invent its price/stock — say "jene janacchi" + notify team.
   // Per question segment, so a burst ("daam koto? size ache? Dhakar baire
   // den? kobe pabo?") does not falsely trigger on delivery words.
-  for (const seg of splitQuestions(text)) {
+  // Brain thakle ei defer ekhane NOY — brain age uttor debe (2b): catalog-e
+  // na thakle brain nijei sototar sathe "nei" bolbe + kachakachi asol
+  // option dekhabe, team defer noy. Brain na thakle (key nei / down) ei
+  // defer-i sototar sathe thakbe (banano daam kokhono noy).
+  if (!brain.brainConfigured()) for (const seg of splitQuestions(text)) {
     if ((priceAsked(seg) || stockAsked(seg)) && !findProducts(db, seg).length) {
       const unknown = unknownProductMention(db, seg);
       if (unknown.length) {
@@ -927,8 +951,13 @@ async function agentReply(db, conversation, text, opts = {}) {
     // Budget-er moddhe kichu nei — niche brain (2b) uttor debe.
   }
 
-  // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question
-  const sr = findSaveReplies(db, text);
+  // 1) Save Reply (zero-cost core) — exact/fuzzy, multi-question.
+  // Kintu daam/stock proshno jodi catalog-e NEI emon product-er hoy
+  // ("saree-r daam koto?") — generic Save Reply (seed-e demo daam-o
+  // thakte pare) brain-er sototar sathe "nei" uttor-ta kheye felto.
+  // Tai emon message-e Save Reply skip — brain (2b) uttor debe.
+  const unknownAsked = (priceAsked(text) || stockAsked(text)) && unknownProductMention(db, text).length > 0;
+  const sr = unknownAsked ? [] : findSaveReplies(db, text);
   if (sr.length) {
     const reply = sr.map(r => r.reply_text).join('\n');
     sr.forEach(r => db.prepare('UPDATE saved_replies SET use_count = use_count + 1 WHERE id=?').run(r.id));
@@ -936,9 +965,18 @@ async function agentReply(db, conversation, text, opts = {}) {
   }
 
   // 2) Greeting only — prothom message (Business Details "AI কীভাবে কথা বলবে")
+  // BRAIN-I welcome banabe: salutation (naam theke) + page naam + welcome +
+  // naam soho স্যার/ম্যাম + "স্যার/ম্যাম, আমি আপনাকে কিভাবে সাহায্য করতে
+  // পারি?" — kono template/list/rules noy. Brain down hole SOTTO kotha:
+  // kokhono fake pre-written greeting pathano jabe na (1 Dec: age template
+  // pathiye "thik korchi" bola hoyechilo, asole fix hoy ni).
   if (isGreetingOnly(text)) {
-    const firstMsg = settings.ai_first_message || 'Kivabe sahajjo korte pari? Kon product lagbe bolun.';
-    return { reply: `${greet}${firstMsg}`, source: 'template', steps: ['seen', 'typing'], cost: 0 };
+    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific, pageName, isFirst });
+    if (brainOut) return brainOut;
+    handoverNotification(db, conversation, customer, name, text,
+      'Brain down — customer greet koreche, warm welcome dite hobe',
+      'Reply in this chat with a warm welcome (page name + Sir/Ma\'am + help offer)', { need: 'General question' });
+    return { reply: 'Dukkhito — ekhon AI brain-er sathe jogajog hocche na, tai thik moto welcome janate parchi na. Ektu pore abar message korun, ar totokkhone team-ke janiye dicchi.', source: 'brain-down', steps: ['seen', 'typing'], cost: 0, notifyTeam: true };
   }
 
   // 2b) AI BRAIN (Gemini free tier + Groq backup): Save Reply + deterministic
@@ -947,7 +985,7 @@ async function agentReply(db, conversation, text, opts = {}) {
   // thakle (key nei / down / rate limit) niche rule branches-i fallback —
   // kichu vangbe na. (tryBrainReply — upore, small-talk-er sathe eki niyom.)
   if (opts.allowBrain !== false) {
-    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific });
+    const brainOut = await tryBrainReply(db, conversation, text, { settings, customer, greet, name, honorific, pageName, isFirst });
     if (brainOut) return brainOut;
   }
 
@@ -981,9 +1019,21 @@ async function agentReply(db, conversation, text, opts = {}) {
   }
 
   // 4b) Generic category/want request ("sharee lagbe", "saree", "punjabi chai"):
-  // catalogue theke product card pathao + bornona, daam, shipping, contact chao.
-  // Kono product na mille card pathano jabe na — clarify-then-defer (kokhono banabe na).
+  // catalogue theke CAROUSEL (3-5 ta card) pathao — beche neoar jonno
+  // ekta card noy. Kintu customer jodi ekta product PINPOINT kore fele
+  // (color + type: "lal panjabi" — sudhu Red Handloom-i score-e age) tahole
+  // oi ekta card-i jabe — beche neoar moto tie na thakle carousel-er
+  // onno card-gulo sudhu noise. Single-card sudhu ekhane (pinpoint) ar
+  // order-confirm step-e; category browse-e (tie) sobsomoy carousel.
   if (prods.length && (wantKeywords(text) || canonicalize(normalize(text)).split(' ').filter(Boolean).length <= 2)) {
+    const tied = prods.length > 1 && prods[0]._score === prods[1]._score;
+    if (tied) {
+      const show = prods.slice(0, 5);
+      return { cards: show,
+        reply: `${greet}Ei option-gulo dekhun:\n${optionLines(show)}`,
+        followUp: 'Konta pochondo holo bolun — naam-ta bollei hobe, order korte chaile COD available.',
+        source: 'product-card', steps: ['seen', 'typing'], cost: 0 };
+    }
     const p = prods[0];
     const desc = p.description || `${p.name_bn || p.name} — ${p.category || ''}`.trim();
     return { card: p,
@@ -1067,4 +1117,43 @@ function dueFollowups(db) {
   return rows;
 }
 
-module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords, isCompleteAddress, collectOrderDetails, missingDetailsText, claimsOrderSuccess, draftCollectResult, lastProductInConversation, lastCardGroupSize, handoverNotification };
+// --- Facebook comment reply (public): brain age, rule fallback pore ---
+// Brain thakle brain-i uttor dey — catalog theke asol daam, post-er
+// context dhore "ei product-ta" chine. Brain down hole ager rule reply
+// (product mil + Save Reply + generic thanks) — kokhono khali noy.
+// Customer-er kono tottho (phone/thikana) public comment-e jay na.
+async function commentReply(db, opts) {
+  const commenterName = String((opts && opts.commenterName) || 'Customer');
+  const text = String((opts && opts.text) || '');
+  const pageName = (opts && opts.pageName) || '';
+  if (brain.brainConfigured()) {
+    const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
+    const out = await brain.askComment(db, { commenterName, commentText: text, postText: (opts && opts.postText) || '', pageName, settings });
+    if (out && out.reply) {
+      let product = null;
+      if (Array.isArray(out.product_codes) && out.product_codes.length) {
+        product = findProductByCode(db, out.product_codes[0]) || null;
+      }
+      if (!product && out.card_code) product = findProductByCode(db, out.card_code) || null;
+      return { reply: String(out.reply), product, source: 'ai-brain-comment' };
+    }
+  }
+  const prods = findProducts(db, text);
+  if (prods.length) {
+    const product = prods[0];
+    return { reply: `${commenterName}, ${product.name} — দাম ৳${product.price}। Order korte chaile inbox-e message korun, details janiye dicchi 🙏`, product, source: 'comment-rule' };
+  }
+  // Catalog-e nei emon product-er naam thakle sototar sathe "nei" bolo —
+  // generic thanks diye eriye jeo na, ar demo daam kokhono dio na.
+  // (findProducts khali holei ei poth — 'lal panjabi' agei product-e mileche.)
+  const unknown = unknownProductMention(db, text);
+  if (unknown.length) {
+    const types = brain.catalogTypes(db);
+    return { reply: `Dukkhito ${commenterName}, ${unknown.join(' ')} amader catalog-e nei${types.length ? ' — amader ache: ' + types.join(', ') : ''}। Inbox-e message korun, details janiye dicchi 🙏`, product: null, source: 'comment-rule' };
+  }
+  const sr = findSaveReplies(db, text).filter(r => String(r.reply_text || '').length <= 200);
+  if (sr.length) return { reply: `${commenterName}, ${sr[0].reply_text} Inbox-e message korle aro details janiye dicchi 🙏`, product: null, source: 'comment-rule' };
+  return { reply: `Dhonnobad ${commenterName}! Inbox-e message korun, details janiye dicchi 🙏`, product: null, source: 'comment-rule' };
+}
+
+module.exports = { normalize, canonicalize, hasSalam, hasPlainGreeting, isGreetingOnly, splitQuestions, findSaveReplies, findProducts, findProductByCode, photoCardReply, priceAsked, stockAsked, parseBudget, filterByBudget, isSmallTalk, tryBrainReply, bkashCheck, agentReply, summarizeChat, parseVoiceOrder, dueFollowups, getDraft, saveDraft, deleteDraft, parseOrderDetails, wantKeywords, isCompleteAddress, collectOrderDetails, missingDetailsText, claimsOrderSuccess, draftCollectResult, lastProductInConversation, lastCardGroupSize, handoverNotification, commentReply };

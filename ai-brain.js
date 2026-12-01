@@ -47,17 +47,24 @@ function brainConfigured() {
 }
 
 // --- Catalog + dokan-er niyom diye system prompt ---
-// Brain-er catalog sudhu DOKAN-ER ASOL product — page-er Facebook catalog
-// (source='catalog') thakle sudhu seguloi; na thakle (notun dokan, ekhono
-// catalog sync hoy ni) demo seed-i catalog. 1 Dec 11:09 AM live bug: prompt-e
-// 12 ta demo product-o (Saree, Kurti, Shirt...) dhukechilo, tai brain
-// small-talk-e "Panjabi, Saree, Kurti, T-shirt soho onek kichu ache" bole
-// felechilo — othocho StyleNest-er asol catalog-e sudhu panjabi + t-shirt.
-function catalogRows(db) {
+// Brain-er catalog sudhu DOKAN-ER ASOL product — shop-er asol product
+// (source='catalog' — Google Sheet sync; 'page' — page-post sync;
+// 'facebook' — Facebook one-click import) thakle sudhu seguloi; na thakle
+// (notun dokan, ekhono kono asol product ashe ni) demo seed-i catalog.
+// 1 Dec 11:09 AM live bug: prompt-e 12 ta demo product-o (Saree, Kurti,
+// Shirt...) dhukechilo, tai brain small-talk-e "Panjabi, Saree, Kurti,
+// T-shirt soho onek kichu ache" bole felechilo — othocho StyleNest-er
+// asol catalog-e sudhu panjabi + t-shirt. Demo seed kokhono asol
+// customer-ke quote kora jabe na — tai shopProducts-i ekmatro source.
+const SHOP_SOURCES = ['catalog', 'page', 'facebook'];
+function shopProducts(db) {
   let rows = [];
-  try { rows = db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 ELSE 1 END, id`).all(); } catch (_) { return []; }
-  const cat = rows.filter(p => (p.source || 'demo') === 'catalog');
-  return cat.length ? cat : rows;
+  try { rows = db.prepare(`SELECT * FROM products ORDER BY CASE WHEN source='catalog' THEN 0 WHEN source='page' THEN 1 WHEN source='facebook' THEN 2 ELSE 3 END, id`).all(); } catch (_) { return []; }
+  const shop = rows.filter(p => SHOP_SOURCES.includes(p.source || 'demo'));
+  return shop.length ? shop : rows;
+}
+function catalogRows(db) {
+  return shopProducts(db);
 }
 function catalogText(db) {
   return catalogRows(db).map(p => `- ${p.code || ('ID' + p.id)} | ${p.name}${p.name_bn ? ' (' + p.name_bn + ')' : ''} | ৳${p.price} | size: ${p.size || '—'} | stock: ${p.stock > 0 ? p.stock + ' ta' : 'sesh'} | ${p.category || ''}`).join('\n');
@@ -75,12 +82,27 @@ function catalogTypes(db) {
   return types;
 }
 function catalogCount(db) { return catalogRows(db).length; }
-function buildSystemPrompt(db, settings, customer, honorific) {
+function buildSystemPrompt(db, settings, customer, honorific, opts = {}) {
   const inside = Number(settings.delivery_inside_charge || 70);
   const outside = Number(settings.delivery_outside_charge || 100);
   const threshold = Number(settings.delivery_free_threshold || 2000);
-  const shop = settings.shop_name || 'AI Inbox Flow';
-  const firstName = customer ? String(customer.name || '').split(' ')[0] : 'Customer';
+  // Page naam: connected Facebook page-er naam age (per-shop branding),
+  // na thakle settings-er shop_name. Kokhono hardcode brand noy.
+  const shop = opts.pageName || settings.shop_name || 'AI Inbox Flow';
+  // Puro naam — brain naam thekei salutation (আসসালামু আলাইকুম/নমস্কার)
+  // ar স্যার/ম্যাম thik kore; prothom shobdo shudhu dile (Siam) surname-er
+  // signal-ta harato.
+  const custName = customer ? String(customer.name || '').trim() : 'Customer';
+  // Sommodhon brain nijei naam theke thik korbe — gender field-e
+  // beshirbhag somoy kichu thake na, ar age theke 'Sir' bosiye dile
+  // mohila customer-keo Sir bola hoto. Brain-ke naam + niyom dao,
+  // kono list ba mukhosto uttor noy.
+  const addressRule = 'Decide yourself how to address the customer respectfully from their name: স্যার if the name sounds male, ম্যাম if it sounds female. If you cannot tell from the name, use a warm neutral address and never guess loudly.';
+  // Prothom message-er welcome — brain nije banabe (konokichu template
+  // noy): salutation + page naam + welcome + naam soho স্যার/ম্যাম +
+  // sahajjo proshno. Sudhu prothom message-ei.
+  const firstMsgRule = opts.isFirst ? `
+FIRST MESSAGE IN THIS CONVERSATION: this is the customer's first message here, so open with a warm, respectful welcome of your own words — a salutation chosen from the customer's name (আসসালামু আলাইকুম, unless the name sounds Hindu, then নমস্কার; if the name gives no signal, a warm neutral welcome without guessing), the page name "${shop}", a welcome to the page, address them by name with স্যার/ম্যাম as fits their name, and ask "স্যার/ম্যাম, আমি আপনাকে কিভাবে সাহায্য করতে পারি?" — then answer what they actually asked. Only the first message gets this full welcome; later messages must NOT repeat it.` : '';
   // Live rules + taught corrections (audit P1-9): owner ja shikhiyeche /
   // je niyom live koreche, brain-er prompt-e dhukiye dao — nahole training
   // write-only thake (age tai chilo)।
@@ -92,14 +114,14 @@ function buildSystemPrompt(db, settings, customer, honorific) {
     if (taught.length) extra += '\n\nTAUGHT CORRECTIONS (age vul uttor diyechile — ekhon thik uttor dite hobe):\n' + taught.map(t => `- Vul chilo: "${String(t.wrong_reply || '').slice(0, 200)}" (${String(t.reason || '').slice(0, 120)}) → Thik uttor: "${String(t.correct_reply || '').slice(0, 300)}"`).join('\n');
   } catch (_) { /* purono DB-te table na thakle skip */ }
   const types = catalogTypes(db);
-  return `You are the AI sales assistant for "${shop}", a Facebook shop in Bangladesh. The customer is ${firstName} (${honorific}). Reply in the customer's own language: Bangla if they write Bangla, Banglish (Roman Bangla) if they write Roman, English if English. Be warm, natural and human — short replies, no robotic lists unless asked. Greet with salam only if they greeted first.${extra}
+  return `You are the AI sales assistant for "${shop}", a Facebook shop in Bangladesh. The customer is ${custName}. ${addressRule} Reply in the customer's own language: Bangla if they write Bangla, Banglish (Roman Bangla) if they write Roman, English if English. Be warm, natural and human — short replies, no robotic lists unless asked. Greet with salam only if they greeted first.${firstMsgRule}${extra}
 
 CATALOG — only these products exist. Price, stock, size come ONLY from here. Never invent a product, price, stock or discount:
 ${catalogText(db)}
 ${types.length ? `\nPRODUCT TYPES IN THIS CATALOG: ${types.join(', ')}. The shop sells ONLY these types — never name any other type, category or product, and never say the shop has something that is not in the catalog above.` : ''}
-CHOOSING: when the customer wants to browse or choose a type (any phrasing, any spelling — "lagbe", "lagto", "chai", "panjabee", "dekhte chai"), put 3–5 matching catalog product codes in product_codes so they can choose — never just one card for browsing. Use card_code only when they point at ONE specific product. When a budget is given, only include products within it in product_codes.
+CHOOSING: when the customer wants to browse or choose a type (any phrasing, any spelling — "lagbe", "lagto", "chai", "t-shart", "dekhte chai"), put 3–5 matching catalog product codes in product_codes so they can choose — never just one card for browsing. Use card_code only when they point at ONE specific product. When a budget is given, only include products within it in product_codes.
 IF THEY DIDN'T LIKE THE OPTIONS: if the customer says they didn't like what was shown (any phrasing — "pochondo hoy nai", "valo lage nai"), show DIFFERENT products of the same type that were NOT shown yet in this chat (check the chat history for what you already showed). If none are left, ask what kind/color they want instead of repeating cards.
-IF VAGUE: ask which kind/color they want (for example "ki dhoroner panjabi chachhen? ki color chachhen?") instead of guessing.
+IF VAGUE: ask which kind/color they want (for example "ki dhoroner product chachhen? ki color chachhen?") instead of guessing.
 NEVER repeat the customer's message back as a question, and NEVER say the team will confirm for a product question — answer from the catalog or ask a clarifying question about kind/color.
 
 DELIVERY: inside Dhaka ৳${inside}, outside Dhaka ৳${outside}, FREE on orders of ৳${threshold} or more. Cash on Delivery (COD) available.
@@ -303,7 +325,8 @@ async function askGroqText(system, userText) {
 
 // --- Text: jekono proshno/suggestion/multi-question ---
 async function askText(db, conversation, userText, ctx) {
-  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific);
+  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific,
+    { pageName: ctx.pageName, isFirst: ctx.isFirst });
   const history = historyParts(db, conversation.id);
   const userMsg = (history ? 'Chat history:\n' + history + '\n\n' : '') + 'Customer now: ' + String(userText || '');
   if (geminiConfigured()) {
@@ -318,11 +341,34 @@ async function askText(db, conversation, userText, ctx) {
   return null;
 }
 
+// --- Facebook comment reply: page-er post-er comment-e brain-er uttor ---
+// Messenger chat noy — public comment, tai choto (1-2 line), ushno,
+// commenter-er vashay. "Ei product-ta" bolle POST-er text theke kon
+// product seta bojho; daam/proshno thakle catalog theke asol daam dao.
+// Catalog-e na thakle sototar sathe "nei" bolo + kachakachi asol option.
+// Kokhono banano product/daam noy. Chat history nei — comment + post-i context.
+async function askComment(db, opts) {
+  const settings = opts.settings || {};
+  const pageName = opts.pageName || settings.shop_name || 'AI Inbox Flow';
+  const system = buildSystemPrompt(db, settings, { name: opts.commenterName || 'Customer' }, '', { pageName })
+    + '\n\nYou are replying to a PUBLIC Facebook comment on a post of this page (not a private chat). Keep it short — 1-2 lines, warm, in the commenter\'s own language. If they ask about a product or a price, answer from the catalog with the real price. If they say "this product" / "ei product-ta", use the POST below to identify which catalog product it is. If the product they ask for is NOT in the catalog, say so honestly and offer the closest real alternatives — never invent a product or a price. Never ask for phone/address in a public comment — invite them to inbox instead.'
+    + (opts.postText ? '\n\nPOST THE COMMENT IS ON:\n' + String(opts.postText).slice(0, 500) : '')
+    + '\n\nReply ONLY as JSON, no other text:\n{"reply": "your public reply", "product_codes": ["CODE", ...], "card_code": "CODE or null", "needs_team": false}';
+  const userMsg = 'Comment by ' + (opts.commenterName || 'Customer') + ': ' + String(opts.commentText || '');
+  if (geminiConfigured()) {
+    const out = await callGemini(system, [{ text: userMsg }]);
+    if (out.ok) { const p = parseBrainJson(out.text); if (p && p.reply) return p; }
+  }
+  const groq = await askGroqText(system, userMsg);
+  if (groq && groq.reply) return groq;
+  return null;
+}
+
 // --- Vision: chobi dekhe catalog-er kon product? ---
 // Groq text-only — vision-e kokhono backup hobe na, sudhu Gemini.
 async function askVision(db, conversation, imageBuffer, mimeType, ctx) {
   if (!geminiConfigured()) return null;
-  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific)
+  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific, { pageName: ctx.pageName })
     + '\nLook at the photo. Identify which catalog product it shows, if any. If you are not sure, set product_code to null and say so in the reply — never guess a product. Reply as JSON: {"reply": "...", "product_code": "CODE or null", "confidence": 0-1}';
   const parts = [
     { inline_data: { mime_type: mimeType || 'image/jpeg', data: Buffer.from(imageBuffer).toString('base64') } },
@@ -337,7 +383,7 @@ async function askVision(db, conversation, imageBuffer, mimeType, ctx) {
 // Groq text-only — audio-te kokhono backup hobe na, sudhu Gemini.
 async function askAudio(db, conversation, audioBuffer, mimeType, ctx) {
   if (!geminiConfigured()) return null;
-  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific)
+  const system = buildSystemPrompt(db, ctx.settings, ctx.customer, ctx.honorific, { pageName: ctx.pageName })
     + '\nThe customer sent a VOICE message (audio attached). Listen to it, understand what they said in Bangla/Banglish, and reply to what they actually asked — as if you heard them. NEVER ask them to type it in text. Reply as JSON in the same format as text replies.';
   const parts = [
     { inline_data: { mime_type: mimeType || 'audio/mp4', data: Buffer.from(audioBuffer).toString('base64') } },
@@ -368,4 +414,4 @@ function isCompleteAddress(addr) {
   return hasDigit || hasDetail;
 }
 
-module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, catalogTypes, catalogCount, askText, askVision, askAudio, parseBrainJson, isCompleteAddress, MODEL };
+module.exports = { brainConfigured, geminiConfigured, groqConfigured, buildSystemPrompt, catalogRows, shopProducts, catalogTypes, catalogCount, askText, askVision, askAudio, askComment, parseBrainJson, isCompleteAddress, MODEL };

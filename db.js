@@ -54,6 +54,12 @@ function initDb() {
     discount INTEGER DEFAULT 0, delivery_charge INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now','localtime')),
     FOREIGN KEY(customer_id) REFERENCES customers(id), FOREIGN KEY(product_id) REFERENCES products(id));
+  CREATE TABLE IF NOT EXISTS courier_connections (
+    provider TEXT PRIMARY KEY, api_key_enc TEXT DEFAULT '', api_secret_enc TEXT DEFAULT '',
+    extra_enc TEXT DEFAULT '', status TEXT DEFAULT 'not-connected',
+    last_tested_at TEXT DEFAULT '', last_error TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime')),
+    updated_at TEXT DEFAULT (datetime('now','localtime')));
   CREATE TABLE IF NOT EXISTS coupons (
     id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, type TEXT, value INTEGER,
     expiry TEXT, min_order INTEGER DEFAULT 0, usage_limit INTEGER DEFAULT 0, used_count INTEGER DEFAULT 0);
@@ -188,6 +194,8 @@ function initDb() {
   // review_requested (ekbar-i pathano hobe).
   try { db.exec(`ALTER TABLE orders ADD COLUMN status_changed_at TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   try { db.exec(`ALTER TABLE orders ADD COLUMN review_requested INTEGER DEFAULT 0`); } catch (e) { /* already exists */ }
+  // Courier connect: consignment/tracking id (Pathao/Steadfast/RedX theke asol).
+  try { db.exec(`ALTER TABLE orders ADD COLUMN courier_ref TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Comments: comment_id (dashboard theke asol Facebook comment-e reply dite lage).
   try { db.exec(`ALTER TABLE comments ADD COLUMN comment_id TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
   // Customers: do_not_contact (follow-up/broadcast-e somman korte hobe).
@@ -227,6 +235,15 @@ function initDb() {
     phone_number_id TEXT DEFAULT '', connected_at TEXT DEFAULT (datetime('now','localtime')))`);
   // Customers: external channel id (Messenger PSID / Instagram scoped id / web visitor id).
   try { db.exec(`ALTER TABLE customers ADD COLUMN external_id TEXT DEFAULT ''`); } catch (e) { /* already exists */ }
+  // Seed fix (1 Dec): 'daam koto' Save Reply-ta demo daam-er list chilo
+  // (Panjabi ৳2,250, Saree ৳2,850...) — asol customer-ke demo daam jeto.
+  // Sudhu HUBHU oi seed text-ta bodlao — owner bodle thakle (onno text)
+  // seta chhoya hobe na.
+  try {
+    db.prepare(`UPDATE saved_replies SET reply_text=? WHERE reply_text=?`).run(
+      'Daam jante kon product-ta bolun — naam-ta bollei daam janiye dicchi.',
+      'Daam jante kon product-ta bolun — Panjabi ৳2,250, Saree ৳2,850, Kurti ৳1,450, T-shirt ৳650, Shirt ৳1,150.');
+  } catch (e) { /* purono DB-te table na thakle skip */ }
   // Seed sudhu tokhon-i jokhon users table khali — file ache kintu khali thakleo
   // (Render restart/redeploy-e file wipe holeo) demo data abar toiri hobe.
   // Seed-ta ekta transaction-e hoy — majhkhane process morle half-seed roll
@@ -423,7 +440,7 @@ function seed(db) {
     ['delivery charge|delivery koto|delivery fee','Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available.','text',1,24,0],
     ['cod|cash on delivery','Ji, Cash on Delivery (COD) available ache. Product hate peye taka diben.','text',1,18,0],
     ['size chart|size gulo','Size chart: Panjabi M, L, XL | T-shirt M, L, XL | Jeans 30, 32, 34 | Kurti S, M, L. Kon product-er size lagbe?','text',1,15,0],
-    ['daam koto|price|dam koto','Daam jante kon product-ta bolun — Panjabi ৳2,250, Saree ৳2,850, Kurti ৳1,450, T-shirt ৳650, Shirt ৳1,150.','text',1,31,0],
+    ['daam koto|price|dam koto','Daam jante kon product-ta bolun — naam-ta bollei daam janiye dicchi.','text',1,31,0],
     ['stock ache|stock-e ache|available','Ji, stock-e ache. Kon product-ta lagbe bolun, stock check kore dicchi.','text',1,12,0],
     ['offer|discount|char ache','Ekhon WELCOME10 code-e 10% char, ar FREEDEL code-e free delivery!','text',1,9,0],
     ['bkash|bikash','bKash number: 01700000000 (Send Money). Taka pathanor por screenshot-ta diben.','text',1,21,0],

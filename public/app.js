@@ -66,6 +66,111 @@ function daysOpen(createdAt) {
   if (isNaN(d)) return 0;
   return Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
 }
+/* Inline SVG icon set (same paths as public/icons.svg — one minimal
+   line-icon set, 24x24, stroke 1.8, currentColor). UI chrome uses these;
+   customer message content keeps what the customer typed. */
+const ICON = {
+  alert: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  alertCircle: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  arrowLeft: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
+  arrowRight: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+  ban: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>',
+  battery: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>',
+  bell: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  bellOff: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+  book: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  box: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+  bulb: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>',
+  calendar: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  camera: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  card: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>',
+  cart: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>',
+  chart: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+  chat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+  check: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  checkCircle: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+  checkDouble: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l4.5 4.5L16 7"/><path d="M8.5 15.5l1.5 1.5L22 5"/></svg>',
+  chevronDown: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  chevronLeft: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+  chevronRight: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  clip: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>',
+  clock: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  copy: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  dashboard: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+  dollar: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
+  dot: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="5"/></svg>',
+  download: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  edit: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>',
+  external: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+  eye: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  file: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>',
+  filter: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+  flag: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+  flask: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6L4.5 18a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 9V3"/><line x1="7.5" y1="14" x2="16.5" y2="14"/></svg>',
+  gift: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>',
+  globe: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  hash: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
+  headphones: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+  heart: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+  help: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  history: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 15"/></svg>',
+  home: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  image: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  inbox: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+  info: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+  instagram: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>',
+  link: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  lock: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  logout: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+  mail: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>',
+  megaphone: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
+  menu: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+  mic: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>',
+  mobile: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2" ry="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>',
+  moon: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  more: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/><circle cx="5" cy="12" r="1.6"/></svg>',
+  phone: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+  pin: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+  play: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
+  plug: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6"/><path d="M7 8h10v4a5 5 0 0 1-10 0V8z"/><line x1="12" y1="17" x2="12" y2="22"/></svg>',
+  plus: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  qr: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="3" height="3" fill="currentColor" stroke="none"/><rect x="18" y="18" width="3" height="3" fill="currentColor" stroke="none"/><path d="M18 14h3v3"/></svg>',
+  receipt: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h14a1 1 0 0 1 1 1v18l-2.3-1.5L15.4 21l-2.3-1.5L10.8 21l-2.3-1.5L6.2 21 4 19.5V3a1 1 0 0 1 1-1z"/><line x1="9" y1="7" x2="15" y2="7"/><line x1="9" y1="11" x2="15" y2="11"/></svg>',
+  refresh: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+  reply: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+  robot: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><circle cx="12" cy="4" r="1.6"/><line x1="12" y1="5.6" x2="12" y2="8"/><line x1="9" y1="13" x2="9.01" y2="13"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>',
+  rocket: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>',
+  save: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>',
+  search: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  send: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+  settings: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  shield: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  shirt: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>',
+  shop: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+  signal: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
+  smile: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
+  sort: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>',
+  sparkle: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>',
+  star: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  starOutline: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  store: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/><path d="M3 9h18"/></svg>',
+  sun: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+  tag: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+  target: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  thumbsDown: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H6.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg>',
+  thumbsUp: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>',
+  ticket: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><line x1="13" y1="5" x2="13" y2="19"/></svg>',
+  trash: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  truck: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>',
+  upload: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  user: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  users: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  video: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>',
+  volume: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
+  wifi: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>',
+  x: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  zap: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>'
+};
 function emptyState(icon, title, text, btnHtml) {
   return '<div class="empty"><div class="empty-icon">' + icon + '</div><h3>' + esc(title) + '</h3>' +
     '<p>' + esc(text) + '</p>' + (btnHtml || '') + '</div>';
@@ -151,7 +256,7 @@ function orderCustomStatuses(step) {
 function trackProductEvent(id, event) {
   api('/api/products/' + id + '/track', { method: 'POST', body: { event }, quiet: true });
 }
-const CHANNEL_ICONS = { Messenger: '💬', Instagram: '📸', WhatsApp: '🟢', Website: '🌐' };
+const CHANNEL_ICONS = { Messenger: ICON.chat, Instagram: ICON.instagram, WhatsApp: ICON.dot, Website: ICON.globe };
 const VIEW_TITLES = {
   overview: 'Overview', inbox: 'Inbox', leads: 'Lead', orders: 'Orders',
   products: 'Products', notifications: 'Notifications', comments: 'Comments',
@@ -341,7 +446,7 @@ $('#hamburger').addEventListener('click', () => {
 
 /* ================= Broadcast ================= */
 $('#helpFab').addEventListener('click', () => {
-  openModal('🎧 সাহায্য ও যোগাযোগ', `
+  openModal('সাহায্য ও যোগাযোগ', `
     <p>প্রশ্ন থাকলে Help page-e ১৪৯টি প্রশ্নের উত্তর আছে, আর লাইভ চ্যাটে জিজ্ঞেস করলে আমাদের AI এজেন্ট সাধারণত এক মিনিটের মধ্যে উত্তর দেয়।</p>
     <div class="btn-row">
       <button class="btn" id="fabHelpBtn">Help page খুলুন</button>
@@ -351,7 +456,7 @@ $('#helpFab').addEventListener('click', () => {
   $('#fabCloseBtn').addEventListener('click', closeModal);
 });
 const _bb = $('#broadcastBtn'); if (_bb) _bb.addEventListener('click', () => {
-  openModal('📣 Broadcast — 12-ghontar free delivery offer', `
+  openModal('Broadcast — 12-ghontar free delivery offer', `
     <p class="muted">Goto 24 ghontay jara message koreche, sobaike ekshathe ei offer pathano hobe. Jara reply dibe, agent nijei bojhe offer-ta kar jonno, kotokkhon-er jonno.</p>
     <form id="broadcastForm">
       <label>Offer message</label>
@@ -436,7 +541,7 @@ async function renderInbox() {
   view.innerHTML = `
     <div class="inbox-head">
       <h1 style="margin:0">Inbox</h1>
-      <button class="btn btn-outline btn-sm" id="inboxAlertsBtn">🔔 Alerts</button>
+      <button class="btn btn-outline btn-sm" id="inboxAlertsBtn">${ICON.bell} Alerts</button>
     </div>
     <div class="inbox-layout">
       <div class="chat-list">
@@ -447,26 +552,26 @@ async function renderInbox() {
           </div>
           <div class="inbox-tabs" id="convTabs"></div>
           <div class="inbox-chips">
-            <button class="filter-chip ${state.convMine ? 'active' : ''}" id="chipMine">👤 Mine</button>
-            <button class="filter-chip ${state.convUnanswered ? 'active' : ''}" id="chipUnanswered">💬 Unanswered</button>
-            <button class="filter-chip" id="chipFilters">⚙️ Filters</button>
+            <button class="filter-chip ${state.convMine ? 'active' : ''}" id="chipMine">${ICON.user} Mine</button>
+            <button class="filter-chip ${state.convUnanswered ? 'active' : ''}" id="chipUnanswered">${ICON.chat} Unanswered</button>
+            <button class="filter-chip" id="chipFilters">${ICON.settings} Filters</button>
           </div>
           <div class="sort-row">
             <span class="small muted" id="convCountLabel"></span>
             <span style="flex:1"></span>
-            <button class="link-btn" id="sortToggle" title="Sort bodlan">${state.convSort === 'newest' ? 'newest first ⇅' : 'oldest first ⇅'}</button>
+            <button class="link-btn" id="sortToggle" title="Sort bodlan">${state.convSort === 'newest' ? 'newest first ' + ICON.sort + '' : 'oldest first ' + ICON.sort + ''}</button>
             <button class="icon-btn" id="inboxMoreBtn" title="New / example / how to use">…</button>
           </div>
         </div>
         <div id="chatListItems"></div>
       </div>
       <div class="chat-panel" id="chatPanel">
-        <div class="empty"><div class="empty-icon">💬</div><h3>The AI can show you how this works — a real chat, replayed.</h3><p>Baam dik theke ekta chat beche nin, ba niche theke example-ta dekhun.</p>
-        <div class="btn-row" style="justify-content:center"><button class="btn btn-sm" id="watchExampleBtn">▶ Watch an example</button>
+        <div class="empty"><div class="empty-icon">${ICON.chat}</div><h3>The AI can show you how this works — a real chat, replayed.</h3><p>Baam dik theke ekta chat beche nin, ba niche theke example-ta dekhun.</p>
+        <div class="btn-row" style="justify-content:center"><button class="btn btn-sm" id="watchExampleBtn">${ICON.play} Watch an example</button>
         <button class="btn btn-outline btn-sm" id="howToUseBtn">⋮ How to use</button></div></div>
       </div>
       <aside class="history-panel" id="historyPanel">
-        <h3>👤 Customer</h3>
+        <h3>${ICON.user} Customer</h3>
         <p class="muted small">Chat khulle ekhane oi customer-er info, team note, AI assistant, lead, follow-up ar booking dekhabe.</p>
       </aside>
     </div>`;
@@ -475,7 +580,7 @@ async function renderInbox() {
   $('#chipMine').addEventListener('click', (e) => { state.convMine = !state.convMine; e.currentTarget.classList.toggle('active', state.convMine); renderChatList(); });
   $('#chipUnanswered').addEventListener('click', (e) => { state.convUnanswered = !state.convUnanswered; e.currentTarget.classList.toggle('active', state.convUnanswered); renderChatList(); });
   $('#chipFilters').addEventListener('click', () => {
-    openModal('⚙️ Chat filters', `
+    openModal('Chat filters', `
       <label>Channel</label>
       <select id="fltChannel"><option value="">Sob channel</option>${['Messenger', 'Instagram', 'WhatsApp', 'Website'].map(ch => `<option ${state.convChannel === ch ? 'selected' : ''}>${ch}</option>`).join('')}</select>
       <label>Status</label>
@@ -494,18 +599,18 @@ async function renderInbox() {
   });
   $('#sortToggle').addEventListener('click', () => {
     state.convSort = state.convSort === 'newest' ? 'oldest' : 'newest';
-    $('#sortToggle').textContent = state.convSort === 'newest' ? 'newest first ⇅' : 'oldest first ⇅';
+    $('#sortToggle').innerHTML = state.convSort === 'newest' ? 'newest first ' + ICON.sort : 'oldest first ' + ICON.sort;
     renderChatList();
   });
   $('#inboxMoreBtn').addEventListener('click', () => {
     openModal('⋮ Inbox menu', `
-      <div class="list-row"><div class="list-row-main"><strong>💬 New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.chat} New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
       <button class="btn btn-sm" id="newChatGo">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>🛒 New sale</strong><p>Ekta order toiri korun.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.cart} New sale</strong><p>Ekta order toiri korun.</p></div>
       <button class="btn btn-sm" id="newSaleGo">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📅 Add booking</strong><p>Appointment book korun.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.calendar} Add booking</strong><p>Appointment book korun.</p></div>
       <button class="btn btn-sm" id="newBookingGo">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>▶ Watch an example</strong><p>Ekta asol chat replay kore dekhun.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.play} Watch an example</strong><p>Ekta asol chat replay kore dekhun.</p></div>
       <button class="btn btn-sm" id="newExampleGo">Dekhun</button></div>
       <div class="list-row"><div class="list-row-main"><strong>⋮ How to use</strong><p>Inbox kivabe chalaben.</p></div>
       <button class="btn btn-sm" id="newHowGo">Khulun</button></div>`);
@@ -531,12 +636,12 @@ document.addEventListener('keydown', (e) => {
   }
 });
 function showExampleChat() {
-  openModal('▶ Example chat — replay', `
+  openModal('' + ICON.play + ' Example chat — replay', `
     <div class="chat-body" style="background:var(--surface-muted);border-radius:10px;min-height:0">
       <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">Assalamu Alaikum, Panjabi-ta ki stock-e ache?<span class="msg-time">10:00 AM</span></div></div>
-      <div class="msg msg-agent-first">Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?<span class="msg-time">10:01 AM ✓✓ Seen</span></div>
+      <div class="msg msg-agent-first">Wa Alaikum Assalam Rahim bhai! Ji, Panjabi stock-e ache. Size M, L, XL — daam ৳2,250. Kon size lagbe apnar?<span class="msg-time">10:01 AM ${ICON.check}${ICON.check} Seen</span></div>
       <div class="msg-row msg-row-customer"><span class="avatar avatar-sm">R</span><div class="msg msg-customer">L size lagbe. Delivery charge koto?<span class="msg-time">10:02 AM</span></div></div>
-      <div class="msg msg-agent-next">Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.<span class="msg-time">10:02 AM ✓✓ Seen</span></div>
+      <div class="msg msg-agent-next">Dhaka-r vitore delivery charge ৳70, Dhakar baire ৳100. COD available. Apnar thikana-ta dile order-ta confirm kore dicchi.<span class="msg-time">10:02 AM ${ICON.check}${ICON.check} Seen</span></div>
     </div>
     <p class="small muted" style="margin-top:10px">AI age seen dey, tarpor typing, tarpor naam dhore salam diye uttor dey — thik manusher moto. Uttor na janle age jiggesh kore, tarpor team-er kache pathay.</p>`);
 }
@@ -544,10 +649,10 @@ function showHowToUse() {
   openModal('⋮ How to use the Inbox', `
     <p><strong>1.</strong> Baam dik theke chat beche nin — dan dike customer-er puro history dekhabe.</p>
     <p><strong>2.</strong> Reply box-e likhun, ba <code>/</code> likhe Save Reply beche nin.</p>
-    <p><strong>3.</strong> Agent reply chaile ✦ Agent reply chap din — se seen → typing → reply dibe.</p>
+    <p><strong>3.</strong> Agent reply chaile ${ICON.sparkle} Agent reply chap din — se seen ${ICON.arrowRight} typing ${ICON.arrowRight} reply dibe.</p>
     <p><strong>4.</strong> Nije uttor dite chaile <code>.</code> likhun — AI chup thakbe. Arekta <code>.</code>-te abar agent.</p>
     <p><strong>5.</strong> Order banate chaile chat-er product card-e "Eti nite chai" chap din.</p>
-    <p><strong>6.</strong> Chat sesh hole ✓ Done chap din — Done tab-e chole jabe.</p>`);
+    <p><strong>6.</strong> Chat sesh hole ${ICON.check} Done chap din — Done tab-e chole jabe.</p>`);
 }
 
 
@@ -627,7 +732,7 @@ function renderChatList() {
   const lbl = $('#convCountLabel');
   if (lbl) lbl.textContent = list.length + (list.length === 1 ? ' chat' : ' chats');
   if (!list.length) {
-    box.innerHTML = emptyState('📭', 'No chats here yet.', state.conversations.length ? 'Search/filter bodle abar dekhun.' : 'Ekhono kono chat ashe ni. Customer message korlei ekhane dekhabe.');
+    box.innerHTML = emptyState('' + ICON.inbox + '', 'No chats here yet.', state.conversations.length ? 'Search/filter bodle abar dekhun.' : 'Ekhono kono chat ashe ni. Customer message korlei ekhane dekhabe.');
     return;
   }
   const pinned = new Set(state.pinnedChats.map(Number));
@@ -642,9 +747,9 @@ function renderChatList() {
         <div class="chat-item-top"><strong>${esc(convName(c))}</strong><span class="chat-time">${fmtRelative(c.updated_at || c.last_message_at)}</span></div>
         <p class="chat-last">${esc(preview)}</p>
         <div class="chat-meta">
-          ${pinned.has(Number(c.id)) ? '<span title="Pinned">📌</span>' : ''}
-          ${labels ? '<span title="Label: ' + esc(labels) + '">🏷️</span>' : ''}
-          ${Number(c.unread) > 0 ? '<span class="unread-badge">' + Number(c.unread) + '</span>' : '<span class="read-tick" title="Read">✓✓</span>'}
+          ${pinned.has(Number(c.id)) ? '<span title="Pinned">' + ICON.pin + '</span>' : ''}
+          ${labels ? '<span title="Label: ' + esc(labels) + '">' + ICON.tag + '</span>' : ''}
+          ${Number(c.unread) > 0 ? '<span class="unread-badge">' + Number(c.unread) + '</span>' : '<span class="read-tick" title="Read">' + ICON.check + '' + ICON.check + '</span>'}
         </div>
       </div>
     </div>`;
@@ -659,7 +764,7 @@ async function openChat(id) {
   state.activeConv = conv || { id };
   renderChatList();
   const panel = $('#chatPanel');
-  panel.innerHTML = '<div class="empty"><div class="empty-icon">⏳</div><p>Chat khulche…</p></div>';
+  panel.innerHTML = '<div class="empty"><div class="empty-icon">' + ICON.history + '</div><p>Chat khulche…</p></div>';
   const data = await api('/api/conversations/' + id, { quiet: true });
   const msgs = asList(data && (data.messages || data));
   const detail = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
@@ -694,20 +799,20 @@ function renderChatPanel(msgs) {
       <span class="avatar">${esc(convName(c).charAt(0) || '?')}</span>
       <div class="chat-head-main">
         <div class="chat-head-name"><strong>${esc(convName(c))}</strong>
-          <span class="verified-tick" title="Verified">✓</span>
+          <span class="verified-tick" title="Verified">${ICON.check}</span>
           <span class="badge-msg">${esc((c.channel || 'Messenger').toUpperCase())}</span>
-          ${aiAnswering ? '<span class="badge-ai">🤖 AI answering</span>' : (c.status === 'Human' ? '<span class="badge-human">👤 Human answering</span>' : '<span class="badge-grey">AI off</span>')}
+          ${aiAnswering ? '<span class="badge-ai">' + ICON.robot + ' AI answering</span>' : (c.status === 'Human' ? '<span class="badge-human">' + ICON.user + ' Human answering</span>' : '<span class="badge-grey">AI off</span>')}
         </div>
-        <span class="small muted">${cust.phone ? esc(cust.phone) + ' • ' : ''}${c.assignee ? 'Assigned: ' + esc(c.assignee) + ' • ' : ''}${done ? '✓ Done' : 'Open'}</span>
+        <span class="small muted">${cust.phone ? esc(cust.phone) + ' • ' : ''}${c.assignee ? 'Assigned: ' + esc(c.assignee) + ' • ' : ''}${done ? '' + ICON.check + ' Done' : 'Open'}</span>
       </div>
       <div class="chat-head-actions">
-        <button class="btn btn-sm" id="doneBtn">${done ? '↩ Reopen' : '✓ Done'}</button>
+        <button class="btn btn-sm" id="doneBtn">${done ? '' + ICON.reply + ' Reopen' : '' + ICON.check + ' Done'}</button>
         <button class="btn btn-outline btn-sm" id="laterBtn">Later…</button>
         <button class="btn btn-outline btn-sm" id="nextBtn" ${nextLeft > 0 ? '' : 'disabled'}>Next ${nextLeft} left ›</button>
         <button class="btn btn-outline btn-sm" id="takeoverBtn">Take over ▾</button>
         <button class="btn btn-outline btn-sm" id="assignBtn">Assign</button>
-        <button class="icon-btn" id="searchInChatBtn" title="Chat-e khujun">🔍</button>
-        <button class="icon-btn" id="pinBtn" title="${isPinned ? 'Unpin' : 'Pin'}">${isPinned ? '📌' : '📍'}</button>
+        <button class="icon-btn" id="searchInChatBtn" title="Chat-e khujun">${ICON.search}</button>
+        <button class="icon-btn" id="pinBtn" title="${isPinned ? 'Unpin' : 'Pin'}">${isPinned ? '' + ICON.pin + '' : '' + ICON.pin + ''}</button>
         <button class="icon-btn" id="moreBtn" title="Aro">…</button>
         <button class="icon-btn" id="closeChatBtn" title="Bondho korun">×</button>
       </div>
@@ -718,20 +823,20 @@ function renderChatPanel(msgs) {
       <div class="suggested" id="suggestedBox" hidden></div>
       <div class="composer">
         <button class="composer-btn" id="plusBtn" title="New / attach">+</button>
-        <button class="composer-btn" id="agentReplyBtn" title="Agent reply">✦</button>
-        <button class="composer-btn" id="attachBtn" title="Photo attach">🖼️</button>
-        <button class="composer-btn" id="emojiBtn" title="Emoji">😊</button>
+        <button class="composer-btn" id="agentReplyBtn" title="Agent reply">${ICON.sparkle}</button>
+        <button class="composer-btn" id="attachBtn" title="Photo attach">${ICON.image}</button>
+        <button class="composer-btn" id="emojiBtn" title="Emoji">${ICON.smile}</button>
         <input id="replyInput" type="text" placeholder="Type a reply…" autocomplete="off">
-        <button class="composer-send" id="sendBtn" title="Send">➤</button>
-        <button class="composer-mic" id="micBtn" title="Voice note">🎙️</button>
+        <button class="composer-send" id="sendBtn" title="Send">${ICON.send}</button>
+        <button class="composer-mic" id="micBtn" title="Voice note">${ICON.mic}</button>
       </div>
       <div class="composer-hint small muted">“.” likhle AI chup thake, arekta “.”-te abar agent.
-        <button class="link-btn" id="simulateBtn">💬 Customer message (simulate)</button>
+        <button class="link-btn" id="simulateBtn">${ICON.chat} Customer message (simulate)</button>
         <span style="float:right">AI ${aiOff ? 'off — ei customer-er jonno' : 'on'}</span></div>
     </div>`;
   const body = $('#chatBody');
   if (!msgs.length) {
-    body.innerHTML = emptyState('💬', 'Ekhono kono message nei', 'Customer message korlei ekhane dekhabe. Niche theke reply pathate parben.');
+    body.innerHTML = emptyState('' + ICON.chat + '', 'Ekhono kono message nei', 'Customer message korlei ekhane dekhabe. Niche theke reply pathate parben.');
   } else {
     let aiCount = 0;
     let lastDay = '';
@@ -755,7 +860,7 @@ function renderChatPanel(msgs) {
     renderChatPanel(state.activeMessages || []);
   });
   $('#laterBtn').addEventListener('click', () => {
-    openModal('⏰ Later…', `
+    openModal('Later…', `
       <p class="muted small">Chat-ta pore abar dekhte chaile reminder bosan — notification-e asbe।</p>
       <div class="btn-row" style="flex-direction:column;align-items:stretch">
         <button class="btn btn-outline" data-remind="1 ghonta por">1 ghonta por</button>
@@ -766,7 +871,7 @@ function renderChatPanel(msgs) {
       const time = b.dataset.remind;
       if (time === 'Pore (custom)') {
         closeModal();
-        openModal('⏰ Chat reminder', `
+        openModal('Chat reminder', `
           <form id="remindForm">
             <label>Kokhon mone korate hobe?</label>
             <input type="datetime-local" id="remindAt" required>
@@ -794,11 +899,11 @@ function renderChatPanel(msgs) {
   });
   $('#takeoverBtn').addEventListener('click', () => {
     const isHuman = c.status === 'Human';
-    openModal('👤 Take over', `
+    openModal('Take over', `
       <p class="muted small">${isHuman ? 'Chat ekhon apnar hate — AI chup ache।' : 'Chat ekhon AI-er hate — se uttor dicche।'}</p>
       <div class="btn-row" style="flex-direction:column;align-items:stretch">
-        ${isHuman ? '<button class="btn" id="toAiBtn">🤖 Agent-er hate firiye din</button>'
-          : '<button class="btn" id="toHumanBtn">👤 Ami nije uttor dibo (AI chup)</button>'}
+        ${isHuman ? '<button class="btn" id="toAiBtn">' + ICON.robot + ' Agent-er hate firiye din</button>'
+          : '<button class="btn" id="toHumanBtn">' + ICON.user + ' Ami nije uttor dibo (AI chup)</button>'}
         <button class="btn btn-outline" id="toCancelBtn">Cancel</button>
       </div>`);
     $('#toCancelBtn').addEventListener('click', closeModal);
@@ -809,7 +914,7 @@ function renderChatPanel(msgs) {
   $('#assignBtn').addEventListener('click', async () => {
     const team = await api('/api/team', { quiet: true });
     const members = asList(team);
-    openModal('👤 Assign', `
+    openModal('Assign', `
       <p class="muted small">Chat-ta kar dayitte thakbe?</p>
       <div class="btn-row" style="flex-direction:column;align-items:stretch">
         ${members.map(m => `<button class="btn btn-outline" data-assign="${esc(m.name || '')}">${esc(m.name || '')} <span class="small muted">(${esc(m.role || '')})</span></button>`).join('')}
@@ -827,7 +932,7 @@ function renderChatPanel(msgs) {
     }));
   });
   $('#searchInChatBtn').addEventListener('click', () => {
-    openModal('🔍 Chat-e khujun', `
+    openModal('Chat-e khujun', `
       <form id="chatSearchForm"><label>Shobdo likhun</label>
       <input id="chatSearchQ" placeholder="jemon: daam">
       <div class="btn-row"><button class="btn" type="submit">Khujun</button></div></form>`);
@@ -859,9 +964,9 @@ function renderChatPanel(msgs) {
   });
   $('#moreBtn').addEventListener('click', () => {
     openModal('⋮ Aro', `
-      <div class="list-row"><div class="list-row-main"><strong>📋 Transcript copy korun</strong><p>Puro chat-er lekha copy hobe.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.file} Transcript copy korun</strong><p>Puro chat-er lekha copy hobe.</p></div>
       <button class="btn btn-sm" id="moreCopy">Copy</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📦 Order dekhun</strong><p>Ei customer-er sob order.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.box} Order dekhun</strong><p>Ei customer-er sob order.</p></div>
       <button class="btn btn-sm" id="moreOrders">Khulun</button></div>
       <div class="list-row"><div class="list-row-main"><strong>⋮ How to use</strong><p>Inbox kivabe chalaben.</p></div>
       <button class="btn btn-sm" id="moreHow">Khulun</button></div>`);
@@ -881,13 +986,13 @@ function renderChatPanel(msgs) {
   });
   $('#plusBtn').addEventListener('click', () => {
     openModal('+ New', `
-      <div class="list-row"><div class="list-row-main"><strong>💬 New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.chat} New chat</strong><p>Number janle WhatsApp-e, na janle page theke message pathan.</p></div>
       <button class="btn btn-sm" id="plusNewChat">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>🛒 New sale</strong><p>Ekta order toiri korun.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.cart} New sale</strong><p>Ekta order toiri korun.</p></div>
       <button class="btn btn-sm" id="plusNewSale">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📅 Add booking</strong><p>Appointment book korun.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.calendar} Add booking</strong><p>Appointment book korun.</p></div>
       <button class="btn btn-sm" id="plusBooking">Khulun</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📎 Product card attach</strong><p>Chat-e product-er card pathan.</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.clip} Product card attach</strong><p>Chat-e product-er card pathan.</p></div>
       <button class="btn btn-sm" id="plusAttach">Khulun</button></div>`);
     $('#plusNewChat').addEventListener('click', () => { closeModal(); openNewChatModal(); });
     $('#plusNewSale').addEventListener('click', async () => { closeModal(); await loadProducts(); openOrderForm(); });
@@ -896,7 +1001,7 @@ function renderChatPanel(msgs) {
   });
   $('#agentReplyBtn').addEventListener('click', () => triggerAgentReply());
   $('#emojiBtn').addEventListener('click', () => {
-    openModal('😊 Emoji', `<div style="font-size:28px;line-height:2;text-align:center">
+    openModal('Emoji', `<div style="font-size:28px;line-height:2;text-align:center">
       ${['😊', '😂', '❤️', '👍', '🙏', '😍', '🎉', '👏', '🙂', '🌸', '✨', '👌'].map(e => `<span class="emoji-pick" data-e="${e}" style="cursor:pointer;padding:4px">${e}</span>`).join('')}
     </div>`);
     $$('.emoji-pick').forEach(el => el.addEventListener('click', () => {
@@ -918,7 +1023,7 @@ function renderChatPanel(msgs) {
   loadSavedReplies();
 }
 function openAttachModal() {
-  openModal('📎 Photo attach', '<p class="muted">Photo attach korte product-er chobi beche nin, ba pore upload korun.</p>' +
+  openModal('Photo attach', '<p class="muted">Photo attach korte product-er chobi beche nin, ba pore upload korun.</p>' +
     '<div class="product-grid">' + state.products.map(p => `<div class="product-card-grid" data-pid="${p.id}"><div class="pc-photo">${photoHtml(p.photo)}</div><div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="pc-price">${fmtMoney(p.price)}</div></div></div>`).join('') + '</div>');
   $$('#modalBody .product-card-grid').forEach(el => el.addEventListener('click', () => {
     closeModal();
@@ -947,7 +1052,7 @@ function renderMessage(m, agentIdx) {
     let b = null;
     try { b = JSON.parse(text); } catch (_) { b = null; }
     if (b && b.order_number) return billCardHtml(b);
-    return `<div class="bill-block"><h4>🧾 Bill</h4>${esc(text)}</div>`;
+    return `<div class="bill-block"><h4>${ICON.receipt} Bill</h4>${esc(text)}</div>`;
   }
   if (type === 'rating') {
     let r = null;
@@ -955,25 +1060,25 @@ function renderMessage(m, agentIdx) {
     const oid = r ? r.order_id : 0;
     const onum = r ? r.order_number : '';
     return `<div class="msg ${sender === 'agent' ? (agentIdx === 0 ? 'msg-agent-first' : 'msg-agent-next') : 'msg-customer'}" data-rating-order="${oid}">
-      <div>আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন 🙏</div>
-      <div class="btn-row" style="margin-top:8px"><button class="btn btn-sm" onclick="window.__ibRate(${oid}, '${esc(onum)}')">⭐ Rate us</button></div>
-      <span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+      <div>আমাদের সেবা কেমন লেগেছে? একটি রেটিং দিন </div>
+      <div class="btn-row" style="margin-top:8px"><button class="btn btn-sm" onclick="window.__ibRate(${oid}, '${esc(onum)}')">${ICON.star} Rate us</button></div>
+      <span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">${ICON.check}${ICON.check} Seen</span></span></div>`;
   }
   // System note (dot takeover, reminder) — majhkhane choto kore
   if (sender === 'system') {
     return `<div class="msg-system">${esc(text)}<span class="msg-time">${fmtTime(m.created_at)}</span></div>`;
   }
-  const tag = type !== 'text' ? '<span class="msg-type-tag">' + esc(type === 'voice' ? '🎤 Voice note' : type === 'photo' ? '🖼️ Photo' : type) + '</span>' : '';
+  const tag = type !== 'text' ? '<span class="msg-type-tag">' + (type === 'voice' ? ICON.mic + ' Voice note' : type === 'photo' ? ICON.image + ' Photo' : esc(type)) + '</span>' : '';
   if (sender === 'customer') {
     const initial = ((state.activeCustomer && state.activeCustomer.name) || '?').charAt(0);
     return `<div class="msg-row msg-row-customer"><span class="avatar avatar-sm">${esc(initial)}</span><div class="msg msg-customer" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)}</span></div></div>`;
   }
   if (sender === 'human') {
-    return `<div class="msg msg-human" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+    return `<div class="msg msg-human" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">${ICON.check}${ICON.check} Seen</span></span></div>`;
   }
   // AI reply — prothom-ta pale yellow/cream, porer-gulo light blue (real inbox)
   const cls = (agentIdx === 0) ? 'msg-agent-first' : 'msg-agent-next';
-  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">✓✓ Seen</span></span></div>`;
+  return `<div class="msg ${cls}" data-sender="${esc(sender)}" data-type="${esc(type)}" data-text="${esc(text)}" data-at="${esc(m.created_at || '')}">${tag}${bodyHtml}<span class="msg-time">${fmtTime(m.created_at)} <span class="msg-seen">${ICON.check}${ICON.check} Seen</span></span></div>`;
 }
 
 // Bill card — chat-er bill message (JSON payload) + public order page-er sathe eki
@@ -1002,11 +1107,11 @@ function billCardHtml(b) {
     <div class="bill-total-box"><div><b>Total</b><small>Cash on delivery</small></div><b>৳${b.total}</b></div>
     <div class="bill-dotted"></div>
     <div class="bill-thanks"><p>Thank you for shopping with ${shop}</p><p class="muted small">Questions? Just reply in this chat.</p><p class="muted small">◆ Powered by ${brand}</p></div>
-    ${b.orderUrl ? `<a class="btn btn-outline btn-sm" href="${esc(b.orderUrl)}" target="_blank" rel="noopener" style="margin-top:10px">Order status dekhun →</a>` : ''}
+    ${b.orderUrl ? `<a class="btn btn-outline btn-sm" href="${esc(b.orderUrl)}" target="_blank" rel="noopener" style="margin-top:10px">Order status dekhun ${ICON.arrowRight}</a>` : ''}
     </div></div>`;
 }
 
-// Rating modal — "Rate us" tap korle: shop logo, 5 star (Poor→Great),
+// Rating modal — "Rate us" tap korle: shop logo, 5 star (Poor›Great),
 // comment (0/400), Submit (star na dile grey), privacy footer.
 window.__ibRate = function (orderId, orderNumber) {
   openRatingModal(orderId, orderNumber);
@@ -1017,18 +1122,18 @@ function openRatingModal(orderId, orderNumber) {
   let stars = 0;
   openModal('', `
     <div style="text-align:center">
-      <div style="font-size:40px">🏪</div>
+      <div class="rate-shop">${ICON.store}</div>
       <h3 style="margin:8px 0 2px">আমাদের সাথে অভিজ্ঞতা কেমন ছিল?</h3>
       <p class="muted small">Order ${esc(orderNumber || '')} · ${esc(shop)}</p>
       <div id="rateStars" style="font-size:34px;letter-spacing:6px;cursor:pointer;margin:10px 0 2px">
-        ${[1, 2, 3, 4, 5].map(n => `<span data-star="${n}" style="color:#D8D5C8">★</span>`).join('')}
+        ${[1, 2, 3, 4, 5].map(n => `<span data-star="${n}" style="color:#D8D5C8">${ICON.star}</span>`).join('')}
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:#6B7280;max-width:280px;margin:0 auto"><span>Poor</span><span>Great</span></div>
       <textarea id="rateComment" rows="3" maxlength="400" placeholder="কিছু বলতে চান?" style="margin-top:14px"></textarea>
       <div style="text-align:right;font-size:12px;color:#6B7280"><span id="rateCount">0</span>/400</div>
       <div class="btn-row" style="justify-content:center;margin-top:10px"><button class="btn" id="rateSubmit" disabled>Submit</button></div>
       <p class="muted small" style="margin-top:14px">Your response will be sent directly to ${esc(shop)} and Facebook. View <a href="/privacy" target="_blank" rel="noopener">${esc(shop)}'s privacy policy</a>.</p>
-      <p class="muted small">⭐ Page review hisebe public page-e dekhano hobe.</p>
+      <p class="muted small">${ICON.star} Page review hisebe public page-e dekhano hobe.</p>
     </div>`);
   const paint = () => {
     $$('#rateStars [data-star]').forEach(s => { s.style.color = Number(s.dataset.star) <= stars ? '#EAB308' : '#D8D5C8'; });
@@ -1041,10 +1146,10 @@ function openRatingModal(orderId, orderNumber) {
     const r = await api('/api/reviews', { method: 'POST', body: { order_id: orderId, stars, text: $('#rateComment').value.trim() } });
     if (r === null) return;
     closeModal();
-    toast(`ধন্যবাদ! ${'★'.repeat(stars)} rating page review hisebe deoa hoyeche.`, 'ok');
+    toast(`ধন্যবাদ! ${stars}-star rating page review hisebe deoa hoyeche.`, 'ok');
     // Chat-e rating message-ta "deoa hoyeche" hisebe chinnito koro
     const el = document.querySelector(`[data-rating-order="${orderId}"]`);
-    if (el) el.innerHTML = `<div>ধন্যবাদ! ${'★'.repeat(stars)} rating deoa hoyeche — page review hisebe dekhano hobe।</div><span class="msg-time">${fmtTime(new Date().toISOString())}</span>`;
+    if (el) el.innerHTML = `<div>ধন্যবাদ! ${ICON.star.repeat(stars)} rating deoa hoyeche — page review hisebe dekhano hobe।</div><span class="msg-time">${fmtTime(new Date().toISOString())}</span>`;
   });
 }
 
@@ -1117,8 +1222,8 @@ async function triggerAgentReply(lastText, opts) {
   if (data.source) toast('Agent reply: ' + data.source + (data.cost === 0 ? ' • khoroch ৳0' : ''), 'ok');
 }
 function simulateCustomerMessage() {
-  openModal('💬 Customer message (simulate)', `
-    <p class="muted">Test korar jonno customer hisebe ekta message likhun — ba chobi pathan — tarpor agent seen → typing → reply dibe.</p>
+  openModal('Customer message (simulate)', `
+    <p class="muted">Test korar jonno customer hisebe ekta message likhun — ba chobi pathan — tarpor agent seen ${ICON.arrowRight} typing ${ICON.arrowRight} reply dibe.</p>
     <form id="simForm">
       <label>Customer message</label>
       <input type="text" id="simText" placeholder="jemon: Daam koto?">
@@ -1145,7 +1250,7 @@ function simulateCustomerMessage() {
     const r = await api('/api/conversations/' + id + '/messages', { method: 'POST', body: { sender: 'customer', type: 'text', text }, quiet: true });
     if (r === null) { toast('Customer message pathano gelo na.', 'err'); return; }
     appendMessage({ sender: 'customer', type: 'text', text, created_at: new Date().toISOString() });
-    // seen → typing → reply (manusher moto)
+    // seen › typing › reply (manusher moto)
     await new Promise(res => setTimeout(res, 600));
     await triggerAgentReply(text);
   });
@@ -1176,7 +1281,7 @@ async function onReplyInput(e) {
 }
 
 function openNewChatModal() {
-  openModal('💬 New chat', `
+  openModal('New chat', `
     <p class="muted small">Number janle WhatsApp-e pathano hobe, na janle page theke message pathano hobe.</p>
     <form id="newChatForm">
       <label>Customer-er naam</label><input id="ncName" required>
@@ -1247,7 +1352,7 @@ async function renderHistoryPanel(customer, convId, detail) {
         </div>
       </div>
       <div class="rp-labels">
-        ${labels.map(l => `<span class="rp-label-chip">🏷️ ${esc(l)}</span>`).join('')}
+        ${labels.map(l => `<span class="rp-label-chip">${ICON.tag} ${esc(l)}</span>`).join('')}
         <button class="btn btn-outline btn-sm" id="addLabelBtn">+ Add a label</button>
       </div>
     </div>
@@ -1258,7 +1363,7 @@ async function renderHistoryPanel(customer, convId, detail) {
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="editNoteBtn">Note bodlan</button></div>
     </div>
     <div class="rp-section assistant-card">
-      <h4>🤖 Assistant</h4>
+      <h4>${ICON.robot} Assistant</h4>
       <div class="asst-block"><span class="asst-label">SUMMARY</span>
         <p class="small" id="asstSummary">No summary yet — press Summarize.</p>
         <button class="btn btn-outline btn-sm" id="asstSummaryBtn">Summarize</button></div>
@@ -1278,7 +1383,7 @@ async function renderHistoryPanel(customer, convId, detail) {
     <div class="rp-section">
       <h4>Follow-ups</h4>
       ${myFollowups.length ? '<ul>' + myFollowups.map(f => `<li>${esc(f.message || '')} <span class="small muted">(${fmtRelative(f.due_at)})</span></li>`).join('') + '</ul>' : '<p class="small muted">Kono follow-up nei.</p>'}
-      <p class="small"><a href="#" id="rpGoFollowups">Follow-ups khulun →</a></p>
+      <p class="small"><a href="#" id="rpGoFollowups">Follow-ups khulun ${ICON.arrowRight}</a></p>
     </div>
     <div class="rp-section">
       <h4>Bookings</h4>
@@ -1287,7 +1392,7 @@ async function renderHistoryPanel(customer, convId, detail) {
     </div>
     <div class="rp-section">
       <h4>AI or person</h4>
-      <p class="small">${conv.status === 'Human' ? '👤 Human answering' : aiOff ? 'AI off — ei customer-er jonno' : '🤖 AI answering'}</p>
+      <p class="small">${conv.status === 'Human' ? '' + ICON.user + ' Human answering' : aiOff ? 'AI off — ei customer-er jonno' : '' + ICON.robot + ' AI answering'}</p>
       <div class="btn-row">
         <button class="btn btn-outline btn-sm" id="rpTakeover">${conv.status === 'Human' ? 'Agent-er hate din' : 'Take over'}</button>
         <button class="btn btn-outline btn-sm" id="rpAiToggle">${aiOff ? 'AI chalu korun' : 'AI off (ei customer)'}</button>
@@ -1295,13 +1400,13 @@ async function renderHistoryPanel(customer, convId, detail) {
     </div>
     ${mineOrders.length ? `<div class="rp-section">
       <h4>Orders</h4>
-      ${returnRisk ? '<div class="risk-box">⚠️ <strong>Return risk:</strong> ager parcel ferot-er record ache — pathanor age phone record check korun.</div>' : ''}
+      ${returnRisk ? '<div class="risk-box">' + ICON.alert + ' <strong>Return risk:</strong> ager parcel ferot-er record ache — pathanor age phone record check korun.</div>' : ''}
       <ul>${mineOrders.map(o => `<li><strong>${esc(o.order_number || '')}</strong> — ${esc(o.status || '')} • ${fmtMoney(o.total)}</li>`).join('')}</ul>
       <p class="small muted">Return / courier record order detail-e ache.</p>
     </div>` : ''}
-    <button class="link-btn ${blocked ? '' : 'danger'}" id="blockBtn">${blocked ? '✅ Unblock this person' : '🚫 Block this person…'}</button>`;
+    <button class="link-btn ${blocked ? '' : 'danger'}" id="blockBtn">${blocked ? '' + ICON.checkCircle + ' Unblock this person' : '' + ICON.ban + ' Block this person…'}</button>`;
   $('#editNoteBtn').addEventListener('click', () => {
-    openModal('📝 Team note', `
+    openModal('Team note', `
       <form id="noteForm">
         <label>Team note (customer dekhbe na)</label>
         <textarea id="noteText">${esc(c.note || '')}</textarea>
@@ -1318,7 +1423,7 @@ async function renderHistoryPanel(customer, convId, detail) {
     });
   });
   $('#addLabelBtn').addEventListener('click', () => {
-    openModal('🏷️ Add a label', `
+    openModal('Add a label', `
       <form id="labelForm">
         <label>Label (comma diye ekadhik)</label>
         <input id="labelText" value="${esc(c.labels || '')}" placeholder="jemon: VIP, Dhaka, Repeat">
@@ -1359,7 +1464,7 @@ async function renderHistoryPanel(customer, convId, detail) {
     ans.textContent = (d && (d.answer || d.text)) || 'Uttor pelam na.';
   });
   $('#rpAddLead').addEventListener('click', () => {
-    openModal('🎯 Add lead', `
+    openModal('Add lead', `
       <form id="leadForm">
         <label>Ki chay? (want)</label><input id="leadWant" required placeholder="jemon: Panjabi L size">
         <div class="btn-row"><button class="btn" type="submit">Lead jog korun</button></div>
@@ -1419,11 +1524,11 @@ async function renderTeam() {
       <button class="btn" id="addMemberBtn">Invite teammate</button>
       <button class="btn btn-outline" id="groupsBtn">Groups</button>
     </div>
-    <div class="card"><h3>👥 Team member</h3><div id="teamList"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>📝 Team note</h3><p class="muted small">Prottek customer-er team note Inbox-er dan diker history panel-e thake — customer kokhono dekhte pay na.</p></div>
-    <div class="card"><h3>🕘 Record of changes</h3><div id="teamChanges"><p class="muted">Load hocche…</p></div></div>`;
+    <div class="card"><h3>${ICON.users} Team member</h3><div id="teamList"><p class="muted">Load hocche…</p></div></div>
+    <div class="card"><h3>${ICON.edit} Team note</h3><p class="muted small">Prottek customer-er team note Inbox-er dan diker history panel-e thake — customer kokhono dekhte pay na.</p></div>
+    <div class="card"><h3>${ICON.clock} Record of changes</h3><div id="teamChanges"><p class="muted">Load hocche…</p></div></div>`;
   $('#addMemberBtn').addEventListener('click', () => {
-    openModal('👥 Invite teammate', `
+    openModal('Invite teammate', `
       <p class="muted small">Invite korle se email-e link pabe, ar nijer password nije beche nibe.</p>
       <form id="memberForm">
         <label>Naam</label><input id="mName" required>
@@ -1440,7 +1545,7 @@ async function renderTeam() {
     });
   });
   $('#groupsBtn').addEventListener('click', () => {
-    openModal('👥 Groups', `
+    openModal('Groups', `
       <p class="muted small">A group says what its people can do — Inbox, Orders, Products, Accounts and your own.</p>
       <div class="list-row"><div class="list-row-main"><strong>Owner</strong><p>Sob kichu — Inbox, Orders, Products, Billing, Team, Settings.</p></div></div>
       <div class="list-row"><div class="list-row-main"><strong>Moderator</strong><p>Inbox, Orders, Products — Billing ar Team dekhte pay na.</p></div></div>
@@ -1451,7 +1556,7 @@ async function renderTeam() {
   const members = asList(data);
   const box = $('#teamList');
   if (box) {
-    if (!members.length) { box.innerHTML = emptyState('👥', 'No teammates yet. Invite someone to share the workload.', 'Uporer button diye prothom teammate invite korun.'); }
+    if (!members.length) { box.innerHTML = emptyState('' + ICON.users + '', 'No teammates yet. Invite someone to share the workload.', 'Uporer button diye prothom teammate invite korun.'); }
     else box.innerHTML = members.map(m => `
     <div class="list-row">
       <span class="avatar">${esc((m.name || '?').charAt(0))}</span>
@@ -1463,7 +1568,7 @@ async function renderTeam() {
     </div>`).join('');
     $$('[data-assign]', box).forEach(b => b.addEventListener('click', () => {
       const m = members.find(x => Number(x.id) === Number(b.dataset.assign));
-      openModal('📌 Assign — ' + (m && m.name), `
+      openModal('Assign — ' + (m && m.name), `
         <form id="assignForm">
           <label>Kake assign korben?</label>
           <select id="assignTarget"><option value="inbox">Inbox — sob chat</option><option value="orders">Orders</option><option value="tickets">Tickets</option><option value="leads">Leads</option></select>
@@ -1489,22 +1594,22 @@ async function renderAssistant() {
   const view = $('#view');
   await loadConversations();
   view.innerHTML = `
-    <div class="banner banner-purple">🤖 Assistant nije theke kichu pathay na — apni pore, bodle, nije pathaben. Summary, proshno-r uttor ar draft — sob ekhane.</div>
+    <div class="banner banner-purple">${ICON.robot} Assistant nije theke kichu pathay na — apni pore, bodle, nije pathaben. Summary, proshno-r uttor ar draft — sob ekhane.</div>
     <div class="card">
-      <h3>💬 Chat beche nin</h3>
+      <h3>${ICON.chat} Chat beche nin</h3>
       <select id="asstConv">${state.conversations.map(c => `<option value="${c.id}">${esc(convName(c))} — ${esc(c.channel || '')}</option>`).join('')}</select>
-      <div class="btn-row"><button class="btn" id="summaryBtn">📋 Ek click-e summary</button></div>
+      <div class="btn-row"><button class="btn" id="summaryBtn">${ICON.file} Ek click-e summary</button></div>
       <div id="summaryOut" style="margin-top:12px"></div>
     </div>
     <div class="card">
-      <h3>❓ Chat niye proshno korun</h3>
+      <h3>${ICON.help} Chat niye proshno korun</h3>
       <p class="muted small">jemon: "daam ki bola hoyechilo?" — assistant chat ghente uttor dibe.</p>
       <form id="askForm"><input id="askQ" placeholder="Proshno likhun…" required>
       <div class="btn-row"><button class="btn" type="submit">Jigges korun</button></div></form>
       <div id="askOut" style="margin-top:12px"></div>
     </div>
     <div class="card">
-      <h3>✍️ Porer reply-r draft</h3>
+      <h3>${ICON.edit} Porer reply-r draft</h3>
       <p class="muted small">Assistant porer reply likhe dibe — apni edit kore pathaben, se nije pathabe na.</p>
       <div class="btn-row"><button class="btn" id="draftBtn">Draft banan</button></div>
       <div id="draftOut" style="margin-top:12px"></div>
@@ -1563,7 +1668,7 @@ async function renderLeads() {
     <div class="page-head"><p class="eyebrow">LEADS</p><h1>Leads</h1>
     <p>Every potential customer — captured by your AI, from chats, or added by hand.</p></div>
     <div class="toolbar">
-      <input type="text" id="leadSearch" class="search-box" placeholder="🔍 Search name, phone, need, notes…">
+      <input type="text" id="leadSearch" class="search-box" placeholder="Search name, phone, need, notes…">
       <select id="leadAnyone" style="max-width:150px"><option value="all">Anyone</option></select>
       <button class="btn btn-outline" id="leadFilters">Filters</button>
       <button class="btn btn-outline" id="leadExport">Export</button>
@@ -1601,16 +1706,16 @@ async function renderLeads() {
     if (q) list = list.filter(l => ((l.customer_name || '') + ' ' + (l.phone || '') + ' ' + (l.want || '')).toLowerCase().includes(q));
     const box = $('#leadList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('🎯', 'Kono lead nei', 'Daam shune chup hoye gele sei customer-i lead hoye joma thake.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.target + '', 'Kono lead nei', 'Daam shune chup hoye gele sei customer-i lead hoye joma thake.'); return; }
     box.innerHTML = list.map(l => {
       const name = l.customer_name || (l.customer && l.customer.name) || l.name || '[bracket]';
       return `<div class="list-row">
       <div class="list-row-main"><strong>${esc(name)}</strong> ${statusBadge(l.status || 'new')}
         <p>${esc(l.want || '')}</p>
-        <p class="small muted">📞 ${esc(l.phone || (l.customer && l.customer.phone) || '[bracket]')} • Follow-up: ${l.followup_date ? fmtDate(l.followup_date) : '[bracket]'}${l.lost_reason ? ' • Harano-r karon: ' + esc(l.lost_reason) : ''}</p>
+        <p class="small muted">${ICON.phone} ${esc(l.phone || (l.customer && l.customer.phone) || '[bracket]')} • Follow-up: ${l.followup_date ? fmtDate(l.followup_date) : '[bracket]'}${l.lost_reason ? ' • Harano-r karon: ' + esc(l.lost_reason) : ''}</p>
       </div>
       <div class="btn-row" style="margin-top:0">
-        <button class="btn btn-success btn-sm" data-followup="${l.id}">✅ Follow-up record</button>
+        <button class="btn btn-success btn-sm" data-followup="${l.id}">${ICON.checkCircle} Follow-up record</button>
         <button class="btn btn-outline btn-sm" data-lost="${l.id}">Lost-sale reason</button>
       </div>
     </div>`;
@@ -1658,7 +1763,7 @@ async function renderLeads() {
     renderLeads();
   });
   $('#addLeadBtn').addEventListener('click', () => {
-    openModal('🎯 Notun lead', `
+    openModal('Notun lead', `
       <form id="leadForm">
         <label>Customer-er naam</label><input id="lName" required>
         <label>Phone</label><input id="lPhone" placeholder="01XXXXXXXXX" required>
@@ -1713,11 +1818,11 @@ async function renderOrders() {
     </div>
     <div id="orderTabBody">
       <div class="toolbar">
-        <input type="text" id="orderSearch" class="search-box" placeholder="🔍 Search name, phone or order number…">
+        <input type="text" id="orderSearch" class="search-box" placeholder="Search name, phone or order number…">
         <select id="orderSource" style="max-width:150px"><option value="all">All sources</option><option>Messenger</option><option>Instagram</option><option>WhatsApp</option><option>Website</option></select>
         <label style="font-weight:400"><input type="checkbox" id="orderShowTest" ${state.showTestOrders ? 'checked' : ''} style="width:auto"> Show test orders</label>
         <button class="btn btn-outline" id="orderFilters">Filters</button>
-        <button class="btn btn-outline" id="orderExport">Export ⌄</button>
+        <button class="btn btn-outline" id="orderExport">Export ${ICON.chevronDown}</button>
         <button class="btn" id="addOrderBtn">+ New order</button>
       </div>
       <div class="pill-tabs" id="orderPills">${pills}</div>
@@ -1757,13 +1862,13 @@ async function renderOrders() {
       const seen = {};
       asList(convs).forEach(cv => { const cu = cv.customer; if (cu && !seen[cu.id]) seen[cu.id] = cu; });
       const custs = Object.values(seen);
-      body.innerHTML = `<div class="card"><h3>👥 Customers (${custs.length})</h3>
+      body.innerHTML = `<div class="card"><h3>${ICON.users} Customers (${custs.length})</h3>
         ${custs.map(cu => `<div class="list-row"><span class="avatar">${esc((cu.name || '?').charAt(0))}</span>
         <div class="list-row-main"><strong>${esc(cu.name || '')}</strong><p>${esc(cu.phone || '')} • ${esc(cu.channel || '')}</p></div></div>`).join('') || '<p class="muted">Kono customer nei.</p>'}</div>`;
       return;
     }
     if (t === 'scan') {
-      body.innerHTML = `<div class="card"><h3>📷 Scan</h3>
+      body.innerHTML = `<div class="card"><h3>${ICON.camera} Scan</h3>
         <p class="muted small">Order number / barcode likhe khujun — parcel scan korar moto kore order-ta khule jabe।</p>
         <div class="toolbar"><input id="scanInput" placeholder="Order number — jemon: IB-1001" style="flex:1;min-width:200px">
         <button class="btn" id="scanGo">Scan korun</button></div>
@@ -1784,7 +1889,7 @@ async function renderOrders() {
         const c = o.courier || 'Courier deoa hoy ni';
         (byCourier[c] = byCourier[c] || []).push(o);
       });
-      body.innerHTML = `<div class="card"><h3>🚚 Courier</h3>
+      body.innerHTML = `<div class="card"><h3>${ICON.truck} Courier</h3>
         <p class="muted small">Kon courier-e koto parcel — dispatch ar tracking Delivery page thekeo kora jay।</p>
         ${Object.keys(byCourier).length ? Object.entries(byCourier).map(([c, list]) => `<h4 style="margin-top:14px">${esc(c)} (${list.length})</h4>` +
           list.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${statusBadge(o.status)} • ${fmtMoney(o.total)}</p></div><button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></div>`).join('')).join('')
@@ -1795,10 +1900,10 @@ async function renderOrders() {
     if (t === 'tochase') {
       const chase = state.orders.filter(o => ['On Hold', 'Pending'].includes(o.status) || o.flagged)
         .sort((a, b) => new Date(String(a.created_at).replace(' ', 'T')) - new Date(String(b.created_at).replace(' ', 'T')));
-      body.innerHTML = `<div class="card"><h3>🏃 To chase</h3>
+      body.innerHTML = `<div class="card"><h3>${ICON.zap} To chase</h3>
         <p class="muted small">Jegulo atke ache — On Hold, Pending, ar Flagged order — egulo age dekhun।</p>
         ${chase.length ? chase.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}
-          <p class="small muted">${o.flagged ? '🚩 Flagged • ' : ''}${o.status} • ${fmtDate(o.created_at)}${o.note ? ' • ' + esc(o.note) : ''}</p></div>
+          <p class="small muted">${o.flagged ? '' + ICON.flag + ' Flagged • ' : ''}${o.status} • ${fmtDate(o.created_at)}${o.note ? ' • ' + esc(o.note) : ''}</p></div>
           <button class="btn btn-outline btn-sm" data-order="${o.id}">Details</button></div>`).join('') : '<p class="muted">Chase korar moto kono order nei — sob egiye jacche।</p>'}</div>`;
       $$('[data-order]', body).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.order))));
       return;
@@ -1852,15 +1957,15 @@ function renderOrderList() {
   const list = visibleOrders();
   if (!list.length) {
     box.innerHTML = state.orders.length
-      ? emptyState('📦', 'Kono order milche na', 'Onno status filter diye dekhun.')
-      : emptyState('📦', 'No orders yet', 'Orders taken by the AI, the site or your team will appear here.');
+      ? emptyState('' + ICON.box + '', 'Kono order milche na', 'Onno status filter diye dekhun.')
+      : emptyState('' + ICON.box + '', 'No orders yet', 'Orders taken by the AI, the site or your team will appear here.');
     return;
   }
   box.innerHTML = `<table class="orders-table"><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>` +
     list.map(o => {
       const p = productById(o.product_id);
       return `<tr>
-        <td data-label="Order"><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' 🚩' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
+        <td data-label="Order"><strong>${esc(o.order_number || ('#' + o.id))}</strong>${o.flagged ? ' ' + ICON.flag + '' : ''}${o.is_test ? ' <span class="badge badge-grey">Test</span>' : ''}</td>
         <td data-label="Customer">${esc(o.customer_name || '')}<br><span class="small muted">${esc(o.phone || '')}</span></td>
         <td data-label="Product">${p ? esc(p.name) : '[bracket]'}${o.size ? ' (size ' + esc(o.size) + ')' : ''} × ${o.quantity || 1}</td>
         <td data-label="Total" class="money">${fmtMoney(o.total)}</td>
@@ -1888,23 +1993,23 @@ function openOrderDetail(id) {
   const p = productById(o.product_id);
   // Tracking link: dispatch-er ageo order-er /o/ short link-i tracking link.
   const trackUrl = o.tracking_link || (o.short_code ? '/o/' + o.short_code : '');
-  openModal('📦 Order ' + (o.order_number || ('#' + o.id)), `
+  openModal('Order ' + (o.order_number || ('#' + o.id)), `
     <dl class="kv">
       <dt>Customer</dt><dd><strong>${esc(o.customer_name || '[bracket]')}</strong></dd>
       <dt>Phone</dt><dd>${esc(o.phone || '[bracket]')}</dd>
       <dt>Thikana</dt><dd>${esc(o.address || '[bracket]')}</dd>
       <dt>Status</dt><dd>${statusBadge(o.status)}${o.custom_status ? ' · ' + esc(o.custom_status) : ''}</dd>
       <dt>Courier</dt><dd>${esc(o.courier || '—')}</dd>
-      <dt>Tracking</dt><dd>${trackUrl ? '<a href="' + esc(trackUrl) + '" target="_blank" rel="noopener">Tracking link khulun ↗</a>' : '—'}</dd>
+      <dt>Tracking</dt><dd>${trackUrl ? '<a href="' + esc(trackUrl) + '" target="_blank" rel="noopener">Tracking link khulun ' + ICON.external + '</a>' : '—'}</dd>
       <dt>Chat</dt><dd>${o.customer_id ? '<button class="btn btn-outline btn-sm" id="odChat">Chat khulun</button>' : '[bracket]'}</dd>
       ${o.note ? '<dt>Note</dt><dd>' + esc(o.note) + '</dd>' : ''}
     </dl>
-    <div class="bill-block" style="max-width:100%;margin-top:14px"><h4>🧾 Bill</h4>${billHtml(o)}</div>
+    <div class="bill-block" style="max-width:100%;margin-top:14px"><h4>${ICON.receipt} Bill</h4>${billHtml(o)}</div>
     <div class="btn-row">
-      <button class="btn btn-outline" id="odEdit">✏️ Edit korun</button>
-      <button class="btn" id="odDispatch">🚚 One-click courier dispatch</button>
-      <button class="btn btn-outline" id="odReview">⭐ Review request</button>
-      <button class="btn btn-outline" id="odFlag">${o.flagged ? '🚩 Flag soran' : '🚩 Flag korun'}</button>
+      <button class="btn btn-outline" id="odEdit">${ICON.edit} Edit korun</button>
+      <button class="btn" id="odDispatch">${ICON.truck} One-click courier dispatch</button>
+      <button class="btn btn-outline" id="odReview">${ICON.star} Review request</button>
+      <button class="btn btn-outline" id="odFlag">${o.flagged ? '' + ICON.flag + ' Flag soran' : '' + ICON.flag + ' Flag korun'}</button>
     </div>
     ${orderCustomStatuses(o.status).length ? `<div class="btn-row" style="margin-top:8px"><span class="small muted">Ei dhap-er status:</span>
       ${orderCustomStatuses(o.status).map(cs => `<button class="btn btn-outline btn-sm" data-od-custom="${esc(cs)}" ${o.custom_status === cs ? 'disabled' : ''}>${esc(cs)}</button>`).join('')}
@@ -1951,7 +2056,7 @@ function openOrderDetail(id) {
 }
 function openOrderForm(existing) {
   const o = existing || {};
-  openModal(existing ? '✏️ Order edit — ' + (o.order_number || '') : '➕ Notun order', `
+  openModal(existing ? 'Order edit — ' + (o.order_number || '') : 'Notun order', `
     <form id="orderForm">
       <div class="form-grid">
         <div><label>Customer-er naam</label><input id="ofName" required value="${esc(o.customer_name || '')}"></div>
@@ -2015,7 +2120,7 @@ async function renderFollowups() {
       <span class="toggle"><input type="checkbox" id="fuSwitch" ${fuOn ? 'checked' : ''}><span class="slider"></span></span></div>
       <button class="btn btn-outline" id="fuToggleBtn">${fuOn ? 'Turn it off' : 'Turn it on'}</button>
     </div>
-    <div class="card"><h3>⚙️ How it works — the exact order</h3>
+    <div class="card"><h3>${ICON.settings} How it works — the exact order</h3>
       <div class="step-list">
         <div class="step"><span class="step-num">১</span><div><strong>First message right away</strong><p>Customer jotoi proshno kore, AI thik moto uttor dey.</p></div></div>
         <div class="step"><span class="step-num">২</span><div><strong>Did not answer within an hour</strong><p>Customer jodi ek ghonta uttor na dey, AI porer dhape jay.</p></div></div>
@@ -2046,12 +2151,12 @@ async function renderFollowups() {
     });
     const box = $('#fuList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('⏰', 'Kono follow-up nei', 'Keu daam shune chup hoye gele ekhane follow-up joma hobe.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.clock + '', 'Kono follow-up nei', 'Keu daam shune chup hoye gele ekhane follow-up joma hobe.'); return; }
     box.innerHTML = list.map(f => `
     <div class="list-row">
       <div class="list-row-main"><strong>${esc(f.customer_name || '[bracket]')}</strong> ${statusBadge(f.sent ? 'Delivered' : 'Pending')}
         <p>${esc(f.message || '')}</p>
-        <p class="small muted">${esc(f.want || '')} • 📞 ${esc(f.phone || '')} • Follow-up: ${f.due_at ? fmtDate(f.due_at) : '[bracket]'}</p></div>
+        <p class="small muted">${esc(f.want || '')} • ${ICON.phone} ${esc(f.phone || '')} • Follow-up: ${f.due_at ? fmtDate(f.due_at) : '[bracket]'}</p></div>
       <button class="btn btn-success btn-sm" data-fu-send="${f.id}" ${f.sent ? 'disabled' : ''}>${f.sent ? 'Pathano hoyeche' : 'Send korun'}</button>
     </div>`).join('');
     $$('[data-fu-send]', box).forEach(b => b.addEventListener('click', async () => {
@@ -2086,14 +2191,14 @@ async function renderBookings() {
   view.innerHTML = `
     ${pageHead('BOOKINGS', 'Bookings', 'Booking requests, appointments, and service bookings — all in one place.')}
     <div class="toolbar">
-      <input type="text" id="bkSearch" class="search-box" placeholder="🔍 Search by name, phone, or service…">
+      <input type="text" id="bkSearch" class="search-box" placeholder="Search by name, phone, or service…">
       <select id="bkFilter" style="max-width:150px"><option value="all">Filters</option><option value="today">Today</option><option value="requested">Requested</option><option value="completed">Completed</option></select>
       <select id="bkPage" style="max-width:150px"><option>All pages</option></select>
       <select id="bkWho" style="max-width:150px"><option>Everyone</option></select>
       <button class="btn btn-outline" id="bkExcel" disabled>Excel</button>
       <button class="btn btn-outline" id="bkPrint" disabled>Print</button>
       <button class="btn btn-outline" id="bkClosed" disabled>Closed days</button>
-      <button class="btn btn-outline" id="bkSettingsBtn">Booking settings →</button>
+      <button class="btn btn-outline" id="bkSettingsBtn">Booking settings ${ICON.arrowRight}</button>
       <button class="btn" id="addBookingBtn">+ Add booking</button>
     </div>
     <div class="pill-tabs" id="bkTabs">
@@ -2136,12 +2241,12 @@ async function renderBookings() {
     $$('#bkTiles .tile').forEach(t => { t.textContent = t.dataset.tile + ' (' + (counts[t.dataset.tile] || 0) + ')'; t.classList.toggle('active', t.dataset.tile === tile); });
     const box = $('#bkList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('📅', 'Kono booking nei', 'Booking request ele ekhane dekhabe.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.calendar + '', 'Kono booking nei', 'Booking request ele ekhane dekhabe.'); return; }
     box.innerHTML = list.map(b => `
     <div class="list-row">
       <div class="list-row-main"><strong>${esc(b.customer_name || '[bracket]')}</strong> ${statusBadge(b.status || 'requested')}
         <p>${esc(b.item || '')}</p>
-        <p class="small muted">📞 ${esc(b.phone || '[bracket]')} • 🕒 ${b.when_text ? fmtDate(b.when_text) : '[bracket]'}${b.time_words ? ' • ' + esc(b.time_words) : ''}${b.price ? ' • ৳' + Number(b.price).toLocaleString('en-IN') : ''}${b.note ? ' • ' + esc(b.note) : ''}</p></div>
+        <p class="small muted">${ICON.phone} ${esc(b.phone || '[bracket]')} • ${ICON.clock} ${b.when_text ? fmtDate(b.when_text) : '[bracket]'}${b.time_words ? ' • ' + esc(b.time_words) : ''}${b.price ? ' • ৳' + Number(b.price).toLocaleString('en-IN') : ''}${b.note ? ' • ' + esc(b.note) : ''}</p></div>
       <div class="btn-row" style="margin-top:0">
         ${(b.status === 'requested' || b.status === 'booked') ? `<button class="btn btn-success btn-sm" data-bk-confirm="${b.id}">Confirm</button>` : ''}
         ${b.status === 'confirmed' ? `<button class="btn btn-success btn-sm" data-bk-done="${b.id}">Complete</button><button class="btn btn-outline btn-sm" data-bk-noshow="${b.id}">No-show</button>` : ''}
@@ -2171,7 +2276,7 @@ async function renderBookings() {
   $('#addBookingBtn').addEventListener('click', () => openBookingForm());
 }
 function openBookingForm() {
-  openModal('📅 Add booking', `
+  openModal('Add booking', `
     <form id="bkForm">
       <label>Keu ki eta bole? <span class="muted small">(notification)</span></label>
       <label style="font-weight:400"><input type="radio" name="bkNotify" value="we-tell" checked style="width:auto"> <strong>We tell them ourselves</strong> — nothing is sent; you get a reminder to call them</label>
@@ -2183,8 +2288,8 @@ function openBookingForm() {
       <label>Price ৳ <span class="muted">(optional)</span></label><input id="bkPrice" type="number" min="0" step="1">
       <label>Time in your words <span class="muted">(optional)</span></label><input id="bkTimeWords" placeholder="e.g. serial 7, ask for Rafi">
       <label>Note for the customer <span class="muted">(optional)</span></label><textarea id="bkNote"></textarea>
-      <div class="btn-row"><button class="btn btn-outline" id="bkMic" type="button">🎤 Speak to type</button>
-      <button class="btn" type="submit">✓ Add booking</button></div>
+      <div class="btn-row"><button class="btn btn-outline" id="bkMic" type="button">${ICON.mic} Speak to type</button>
+      <button class="btn" type="submit">${ICON.check} Add booking</button></div>
     </form>`);
   $('#bkMic').addEventListener('click', () => toast('Speak to type: mic-e bolle lekha hoye jabe — demo-te type kore likhun.'));
   $('#bkForm').addEventListener('submit', async (e) => {
@@ -2216,23 +2321,23 @@ async function renderAiAgent() {
   const instrVal = (k) => { const r = rules.find(r => (r.rule_text || '').startsWith('[' + k + ']')); return r ? r.rule_text.replace('[' + k + '] ', '') : ''; };
   view.innerHTML = `
     ${pageHead('AI AGENT SETTINGS', 'Agent Desk', 'Your AI agent — what it knows, how it talks, and how to test it. Nothing customer-facing changes until you approve it.')}
-    <div class="card"><h3>🌐 Language</h3>
+    <div class="card"><h3>${ICON.globe} Language</h3>
       <div class="pill-tabs" id="agLang">
         <button class="filter-chip ${(s.ai_lang || 'bn') === 'bn' ? 'active' : ''}" data-l="bn">বাংলা</button>
         <button class="filter-chip ${s.ai_lang === 'en' ? 'active' : ''}" data-l="en">English</button>
         <button class="filter-chip ${s.ai_lang === 'both' ? 'active' : ''}" data-l="both">দুটোই — গ্রাহক যে ভাষায় লেখে</button>
       </div></div>
     <div class="card" style="border-left:4px solid var(--amber)">
-      <h3>⚠️ Agent Desk isn't set up for this page yet</h3>
+      <h3>${ICON.alert} Agent Desk isn't set up for this page yet</h3>
       <p class="muted">Niche business-er tottho ar nirdeshona likhun — tahole agent set up hobe, ar apni test kore dekhte parben.</p>
     </div>
-    <div class="card"><h3>🏪 Business</h3>
+    <div class="card"><h3>${ICON.store} Business</h3>
       <div class="form-grid">
         <div><label>Business name</label><input id="agBizName" value="${esc(s.shop_name || '')}"></div>
         <div><label>Opening hours</label><input id="agHours" value="${esc(s.open_hours || 'শনি–বৃহস্পতি, সকাল ১০টা–রাত ৮টা')}"></div>
       </div>
       <div class="btn-row"><button class="btn btn-sm" id="agSaveBiz">সেভ করুন</button></div></div>
-    <div class="card"><h3>🗣️ AI কীভাবে কথা বলবে</h3>
+    <div class="card"><h3>${ICON.chat} AI কীভাবে কথা বলবে</h3>
       <p class="muted small">Business Details-er sathe jukto — ekhane bodlale okhaneo bodle jabe।</p>
       <dl class="kv">
         <dt>উত্তরের ভাষা</dt><dd>${s.ai_lang === 'en' ? 'ইংরেজি' : s.ai_lang === 'both' ? 'দুটোই — গ্রাহক যে ভাষায় লেখে' : 'বাংলা'}</dd>
@@ -2240,8 +2345,8 @@ async function renderAiAgent() {
         <dt>গ্রাহককে কী বলে ডাকবে</dt><dd>${(s.ai_address || 'sir') === 'bhai' ? 'ভাইয়া / আপু' : 'স্যার / ম্যাম'}${String(s.ai_name_address) === '1' ? ' · নামসহ' : ''}</dd>
         <dt>প্রথম মেসেজ</dt><dd>${esc(s.ai_first_message || 'আসসালামু আলাইকুম! কীভাবে সাহায্য করতে পারি?')}</dd>
       </dl>
-      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agGoVoice">Business Details-e bodlan →</button></div></div>
-    <div class="card"><h3>✍️ আপনার নির্দেশনা</h3>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="agGoVoice">Business Details-e bodlan ${ICON.arrowRight}</button></div></div>
+    <div class="card"><h3>${ICON.edit} আপনার নির্দেশনা</h3>
       ${instrCats.map(c => `<div class="instr-cat"><div class="list-row">
         <div class="list-row-main"><strong>${esc(c.title)}</strong><p class="small muted">${esc(c.hint)}</p>
         <p>${esc(instrVal(c.key)) || '<span class="muted">ekhono kichu lekha hoy ni.</span>'}</p></div>
@@ -2249,34 +2354,34 @@ async function renderAiAgent() {
       </div></div>`).join('')}
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="agAddInstr">+ নতুন নির্দেশনা যোগ করুন</button></div></div>
     <div class="grid grid-2">
-      <div class="card"><h3>📊 অবস্থা (Status)</h3>
+      <div class="card"><h3>${ICON.chart} অবস্থা (Status)</h3>
         <dl class="kv">
           <dt>শেষ পরীক্ষার উত্তর</dt><dd>${esc(s.ai_last_test || '—')}</dd>
           <dt>গত ২৪ ঘণ্টায় পরীক্ষা</dt><dd>${esc(s.ai_test_count_24h || '০')}</dd>
           <dt>প্রকাশিত সংস্করণ</dt><dd>${esc(s.ai_published_version || '—')}</dd>
         </dl>
         <div class="btn-row"><button class="btn btn-outline btn-sm" id="agRevert" ${s.ai_published_version ? '' : 'disabled'}>শেষ প্রকাশ ফিরিয়ে নিন</button></div></div>
-      <div class="card"><h3>🧪 পরীক্ষা করে দেখুন</h3>
+      <div class="card"><h3>${ICON.flask} পরীক্ষা করে দেখুন</h3>
         <p class="muted small">Customer hisebe likhun — AI ki uttor dey, age ekhane dekhe nin. Test chat-ti demo chat 1-e joma hoy (customer-ke alada kore kichu jay na).</p>
         <div class="test-chat" id="agTestChat">
-          <div class="chat-bubble bubble-in">👋 Test chat — notun chat. Jekono proshno korun.</div>
+          <div class="chat-bubble bubble-in"> Test chat — notun chat. Jekono proshno korun.</div>
         </div>
         <div class="composer-row">
           <input id="agTestInput" placeholder="গ্রাহক হিসেবে লিখুন…" style="flex:1">
-          <button class="btn btn-outline btn-sm" id="agTestImg">📷</button>
-          <button class="btn btn-outline btn-sm" id="agTestVoice">🎤</button>
+          <button class="btn btn-outline btn-sm" id="agTestImg">${ICON.camera}</button>
+          <button class="btn btn-outline btn-sm" id="agTestVoice">${ICON.mic}</button>
           <button class="btn btn-sm" id="agTestSend">Send</button>
         </div>
         <p class="small muted">Images and voice notes you send are kept for 8 days, then deleted.</p></div>
     </div>
-    <div class="card"><h3>🎯 Practice mode</h3>
+    <div class="card"><h3>${ICON.target} Practice mode</h3>
       <div class="toggle-row" style="border:none;padding:0"><span>Practice mode<small>Chalu thakle AI sudhu practice chat-e uttor dey — asol customer-ke kichu jay na.</small></span>
       <span class="toggle"><input type="checkbox" id="agPractice" ${String(s.practice_mode) === '1' ? 'checked' : ''}><span class="slider"></span></span></div></div>
-    <div class="card"><h3>🎯 Training — niyom ar shikkha</h3>
+    <div class="card"><h3>${ICON.target} Training — niyom ar shikkha</h3>
       <p class="muted">The AI is always learning from your corrections. Niyom nijer bhashay likhun — agent nije test kore, apni ha bolle tobei live hobe.</p>
       <div id="trainingList"></div>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="agAddRule">+ Niyom jog korun</button></div></div>
-    <div class="card"><h3>📚 Knowledge</h3><p class="muted">Fee, rule, delivery charge — AI egulo theke uttor dey.</p>
+    <div class="card"><h3>${ICON.book} Knowledge</h3><p class="muted">Fee, rule, delivery charge — AI egulo theke uttor dey.</p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="agGoKnowledge">Knowledge khulun</button></div></div>`;
   $$('#agLang .filter-chip').forEach(c => c.addEventListener('click', async () => {
     const r = await api('/api/settings', { method: 'PATCH', body: { ai_lang: c.dataset.l } });
@@ -2290,7 +2395,7 @@ async function renderAiAgent() {
     toast('Business tottho save hoyeche.', 'ok');
   });
   async function saveInstr(key, title, existing) {
-    openModal('✍️ ' + title, `
+    openModal('' + title, `
       <form id="instrForm">
         <textarea id="instrText" placeholder="Nirdeshona likhun…">${esc(existing)}</textarea>
         <div class="btn-row"><button class="btn" type="submit">Save korun</button></div>
@@ -2309,7 +2414,7 @@ async function renderAiAgent() {
     saveInstr(cat.key, cat.title, instrVal(cat.key));
   }));
   $('#agAddInstr').addEventListener('click', () => {
-    openModal('✍️ নতুন নির্দেশনা', `
+    openModal('নতুন নির্দেশনা', `
       <form id="instrForm2">
         <label>Shironam</label><input id="instrTitle2" placeholder="jemon: Delivery note">
         <label>Nirdeshona</label><textarea id="instrText2" placeholder="Nirdeshona likhun…"></textarea>
@@ -2358,12 +2463,12 @@ async function renderAiAgent() {
   if (tl) {
     const trained = rules.filter(r => !(r.rule_text || '').startsWith('[instr') && !(r.rule_text || '').startsWith('[custom]') && !(r.rule_text || '').startsWith('Knowledge:'));
     tl.innerHTML = trained.length ? trained.map(r => `<div class="list-row"><div class="list-row-main"><strong>${esc(r.rule_text || '')}</strong>
-      <p class="small muted">${r.live ? '✅ Live' : '⏳ Test pending'} • v${r.version || 1}${r.test_result ? ' • ' + esc(r.test_result.slice(0, 80)) : ''}</p></div>
+      <p class="small muted">${r.live ? '' + ICON.checkCircle + ' Live' : '' + ICON.history + ' Test pending'} • v${r.version || 1}${r.test_result ? ' • ' + esc(r.test_result.slice(0, 80)) : ''}</p></div>
       <div class="btn-row" style="margin-top:0">
         ${r.live ? '' : `<button class="btn btn-outline btn-sm" data-rule-test="${r.id}">Test korun</button>`}
         ${r.test_result && !r.live ? `<button class="btn btn-success btn-sm" data-rule-live="${r.id}">Live korun</button>` : ''}
         ${r.live ? `<button class="btn btn-outline btn-sm" data-rule-rollback="${r.id}">Firiye nin</button>` : ''}
-      </div></div>`).join('') : '<p class="muted small">Ekhono kono training nei — vul uttor-e 👎 dile shekhane theke shekhan.</p>';
+      </div></div>`).join('') : '<p class="muted small">Ekhono kono training nei — vul uttor-e ' + ICON.thumbsDown + ' dile shekhane theke shekhan.</p>';
     $$('[data-rule-test]', tl).forEach(b => b.addEventListener('click', async () => {
       const r = await api('/api/ai/rules/' + b.dataset.ruleTest + '/test', { method: 'POST', body: {} });
       if (r === null) return;
@@ -2381,7 +2486,7 @@ async function renderAiAgent() {
     }));
   }
   $('#agAddRule').addEventListener('click', () => {
-    openModal('🎯 Notun niyom shekhan', `
+    openModal('Notun niyom shekhan', `
       <form id="ruleForm">
         <label>Customer ki bole? (proshno)</label><input id="ruleQ" required placeholder="jemon: delivery charge koto?">
         <label>AI ki uttor dibe?</label><input id="ruleA" required placeholder="jemon: Dhaka-r vitore ৳70, bahire ৳100.">
@@ -2406,8 +2511,8 @@ async function renderSaveReply() {
     ${pageHead('SAVED REPLIES', 'Saved Replies', 'Write once, answer automatically — free, no credit, no AI.')}
     <div class="toolbar">
       <button class="btn" id="srNew">New reply</button>
-      <button class="btn" id="srBuild">⚡ Build automatic replies</button>
-      <input type="text" id="srSearch" class="search-box" placeholder="🔍 Search replies…">
+      <button class="btn" id="srBuild">${ICON.zap} Build automatic replies</button>
+      <input type="text" id="srSearch" class="search-box" placeholder="Search replies…">
       <select id="srAnyone" style="max-width:150px"><option>Anyone</option></select>
       <button class="btn btn-outline" id="srFilters">Filters</button>
     </div>
@@ -2428,10 +2533,10 @@ async function renderSaveReply() {
     if (q) list = list.filter(r => ((r.trigger_text || '') + ' ' + (r.reply_text || '')).toLowerCase().includes(q));
     const box = $('#srList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('⚡', 'Kono saved reply nei', 'Prothom reply-ta banan — eke "Answer Automatically" chalu korlei AI free-te uttor dibe.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.zap + '', 'Kono saved reply nei', 'Prothom reply-ta banan — eke "Answer Automatically" chalu korlei AI free-te uttor dibe.'); return; }
     box.innerHTML = list.map(r => `
     <div class="list-row">
-      <div class="list-row-main"><strong>/${esc(r.trigger_text || '')}</strong> ${r.auto_reply ? '<span class="badge badge-lime">⚡ Auto</span>' : '<span class="badge badge-grey">Manual</span>'}
+      <div class="list-row-main"><strong>/${esc(r.trigger_text || '')}</strong> ${r.auto_reply ? '<span class="badge badge-lime">' + ICON.zap + ' Auto</span>' : '<span class="badge badge-grey">Manual</span>'}
         <p>${esc(r.reply_text || '')}</p>
         <p class="small muted">Used ${r.use_count || 0} times</p></div>
       <div class="btn-row" style="margin-top:0">
@@ -2449,7 +2554,7 @@ async function renderSaveReply() {
     }));
     $$('[data-sr-edit]', box).forEach(b => b.addEventListener('click', () => {
       const item = replies.find(x => Number(x.id) === Number(b.dataset.srEdit));
-      openModal('✏️ Edit reply', `
+      openModal('Edit reply', `
         <form id="srEditForm">
           <label>Trigger (slash command)</label><input id="srETrigger" value="${esc(item.trigger_text || '')}">
           <label>Uttor</label><textarea id="srEAnswer">${esc(item.reply_text || '')}</textarea>
@@ -2479,7 +2584,7 @@ async function renderSaveReply() {
   }));
   $('#srFilters').addEventListener('click', () => toast('Filter: tab diye Manual/Automatic vag korun.'));
   $('#srNew').addEventListener('click', () => {
-    openModal('⚡ Notun saved reply', `
+    openModal('Notun saved reply', `
       <form id="srForm">
         <label>Trigger (slash command) — jemon: delivery</label><input id="srTrigger" required placeholder="delivery">
         <label>Uttor</label><textarea id="srAnswer" required placeholder="Dhaka-r vitore delivery charge ৳70, bahire ৳100."></textarea>
@@ -2520,7 +2625,7 @@ async function renderProducts() {
   state.deletedProducts = deleted;
   const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
   const tab = state.prodTab || 'catalog';
-  const withPhoto = live.filter(x => x.photo && x.photo !== '🛍️').length;
+  const withPhoto = live.filter(x => x.photo && x.photo !== '\u{1F6CD}\uFE0F').length;
   const cards = [
     { n: live.length, l: 'PRODUCTS', s: 'live on this page' },
     { n: withPhoto, l: 'WITH A PHOTO', s: 'every product' },
@@ -2567,7 +2672,7 @@ async function drawProdTab(tab, live, deleted) {
         <span class="small muted" id="prodNothing" hidden>nothing to show</span>
         <button class="btn" id="addProductBtn">+ Add product</button>
       </div>
-      <div class="card"><h3>🔍 Chobi diye product khujun (image match)</h3>
+      <div class="card"><h3>${ICON.search} Chobi diye product khujun (image match)</h3>
         <p class="muted small">Customer-er pathano chobi / live screenshot diye catalogue theke product khuje ber kora hoy — nishchit na hole kachakachi koyta dekhano hoy.</p>
         <form id="matchForm"><input id="matchText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
         <div class="btn-row"><button class="btn" type="submit">Match khujun</button></div></form>
@@ -2585,11 +2690,11 @@ async function drawProdTab(tab, live, deleted) {
       const matched = data.product || data.matched || null;
       const close = asList(data.close_matches || data.matches || data.similar);
       if (matched) {
-        out.innerHTML = '<p><strong>✅ Match peyechi:</strong></p>' + productCardHtml(matched, true);
+        out.innerHTML = '<p><strong>' + ICON.checkCircle + ' Match peyechi:</strong></p>' + productCardHtml(matched, true);
       } else if (close.length) {
         out.innerHTML = '<p><strong>Nishchit na — kachakachi koyta dekhun:</strong></p><div class="product-grid">' + close.map(p => productCardHtml(p, true)).join('') + '</div>';
       } else {
-        out.innerHTML = emptyState('🔍', 'Kono match pelam na', 'Onno vabe bornona diye abar khujun, ba customer-ke jigges korun.');
+        out.innerHTML = emptyState('' + ICON.search + '', 'Kono match pelam na', 'Onno vabe bornona diye abar khujun, ba customer-ke jigges korun.');
       }
       bindProductCards(out);
     });
@@ -2598,13 +2703,13 @@ async function drawProdTab(tab, live, deleted) {
   }
   // ---- Sync: kotha theke product ashe (upload/template/export/history) ----
   if (tab === 'sync') {
-    box.innerHTML = `<div class="card"><h3>🔄 Sync</h3>
+    box.innerHTML = `<div class="card"><h3>${ICON.refresh} Sync</h3>
       <div class="card" style="background:var(--surface-muted);margin-bottom:14px">
-        <h4>🌐 Website Sync — website-er product catalogue-e ano</h4>
+        <h4>${ICON.globe} Website Sync — website-er product catalogue-e ano</h4>
         <p class="muted small">Website-er URL dile Shopify / WooCommerce / CSV-JSON feed theke product sync hobe (source 'website') — AI tokhon oi product-o dekhate/bikri korte parbe। Site-e ja ache sudhu tai asbe, kokhono banano product noy।</p>
         <div class="form-grid"><div><label>Website / Feed URL</label><input id="webSyncUrl" placeholder="https://apnar-website.com"></div>
-        <div><label>Type</label><select id="webSyncKind"><option value="auto">Auto (Shopify → WooCommerce → feed)</option><option value="feed">CSV/JSON feed URL</option><option value="shopify">Shopify</option><option value="woocommerce">WooCommerce</option></select></div></div>
-        <div class="btn-row"><button class="btn" id="webSyncBtn">🔄 Website sync korun</button><button class="btn btn-outline" id="pageSyncBtn">📘 Page-er post theke product anun</button></div>
+        <div><label>Type</label><select id="webSyncKind"><option value="auto">Auto (Shopify ${ICON.arrowRight} WooCommerce ${ICON.arrowRight} feed)</option><option value="feed">CSV/JSON feed URL</option><option value="shopify">Shopify</option><option value="woocommerce">WooCommerce</option></select></div></div>
+        <div class="btn-row"><button class="btn" id="webSyncBtn">${ICON.refresh} Website sync korun</button><button class="btn btn-outline" id="pageSyncBtn">${ICON.book} Page-er post theke product anun</button></div>
         <p class="small muted" id="webSyncStatus">Load hocche…</p>
       </div>
       <p class="muted small">Where the products come from · ${esc((state.brand && state.brand.brandName) || 'AI Inbox Flow')}, last sync: never</p>
@@ -2632,7 +2737,7 @@ async function drawProdTab(tab, live, deleted) {
         <li>Template-e "How to fill" sheet ache — age oita dekhun।</li>
         <li>EXAMPLE- diye shuru row-gulo skip kora hoy।</li>
         <li>Sudhu prothom sheet-ta pora hoy।</li>
-        <li>.xls / Numbers / OpenDocument file age .xlsx ba CSV korte hobe। Code column na thakle naam theke code banano hoy। Bulk edit: Export → bodlan → upload।</li>
+        <li>.xls / Numbers / OpenDocument file age .xlsx ba CSV korte hobe। Code column na thakle naam theke code banano hoy। Bulk edit: Export ${ICON.arrowRight} bodlan ${ICON.arrowRight} upload।</li>
       </ol>
       <details><summary><strong>The optional columns</strong></summary><ul class="small muted">
         <li><strong>regular_price</strong> — ager boro daam (product page-e kete dekhay, chat-e % off hisebe bole; customer ja dibe tai thake)।</li>
@@ -2642,7 +2747,7 @@ async function drawProdTab(tab, live, deleted) {
         <li><strong>details</strong> — Length: 54 inch; Material: Georgette।</li>
         <li><strong>ask_customer</strong> — Body length; Name to print (* = uttor ditei hobe)।</li>
         <li><strong>photo_2</strong> theke <strong>photo_6</strong> porjonto aro chobi।</li>
-      </ul><p class="small muted">Jekono column baad dile — ba sob row-te khali rakhle — save kora kichu bodlay na। Photo link sobai khulte parbe emon hote hobe: Google Drive photo-te Share → Anyone with the link → Viewer।</p></details>
+      </ul><p class="small muted">Jekono column baad dile — ba sob row-te khali rakhle — save kora kichu bodlay na। Photo link sobai khulte parbe emon hote hobe: Google Drive photo-te Share ${ICON.arrowRight} Anyone with the link ${ICON.arrowRight} Viewer।</p></details>
       <div class="form-grid" style="margin-top:14px"><div><label>Currency — Shown next to every price</label><input value="BDT" disabled></div>
       <div><label>&nbsp;</label><button class="btn" id="syncCurrSave" disabled>Save</button></div></div>
       <div class="btn-row"><button class="btn" id="syncNow" disabled>Sync now — preview first</button></div>
@@ -2733,7 +2838,7 @@ async function drawProdTab(tab, live, deleted) {
   }
   // ---- Photos: try-it panel (image-match-er sathe jukto) ----
   if (tab === 'photos') {
-    box.innerHTML = `<div class="card"><h3>🖼️ Photos</h3>
+    box.innerHTML = `<div class="card"><h3>${ICON.image} Photos</h3>
       <p class="muted small">How the AI uses your photos — and how to check whether it can tell your products apart.</p>
       <div class="card" style="background:var(--surface-muted)">
         <h4>Try it: show the AI a photo</h4>
@@ -2744,14 +2849,14 @@ async function drawProdTab(tab, live, deleted) {
           <span class="small muted">or upload any photo</span>
         </div>
         <div class="btn-row" id="photoTryBtns" style="margin-top:8px">
-          ${live.slice(0, 6).map(p => `<button class="btn btn-outline btn-sm" data-try-photo="${esc(p.name)}">${isRealPhoto(p.photo) ? '🖼️' : esc(p.photo || '🛍️')} ${esc(p.name)}</button>`).join('')}
+          ${live.slice(0, 6).map(p => `<button class="btn btn-outline btn-sm" data-try-photo="${esc(p.name)}">${isRealPhoto(p.photo) ? ICON.image : ICON.shop} ${esc(p.name)}</button>`).join('')}
         </div>
         <p class="small muted" style="margin-top:10px">Test on a photo from your catalog — Try with the example photos</p>
         <form id="photoTryForm" style="margin-top:8px"><input id="photoTryText" placeholder="Chobi-r bornona likhun — jemon: laal kurti, haat-e kaj kora" required>
         <div class="btn-row"><button class="btn btn-sm" type="submit">AI-ke dekhun</button></div></form>
         <div id="photoTryOut" style="margin-top:12px"><p class="muted">Pick a photo from the catalog, or upload one — the AI's answer appears here.</p></div>
       </div>
-      <h4 style="margin-top:16px">Catalogue-er chobi (${live.filter(x => x.photo && x.photo !== '🛍️').length} ta)</h4>
+      <h4 style="margin-top:16px">Catalogue-er chobi (${live.filter(x => x.photo && x.photo !== '\u{1F6CD}\uFE0F').length} ta)</h4>
       <div class="product-grid">${live.map(p => `<div class="product-card-grid" data-pid="${p.id}">
         <div class="pc-photo" style="font-size:56px">${photoHtml(p.photo)}</div>
         <div class="pc-body"><div class="pc-name">${esc(p.name)}</div><div class="small muted">${fmtMoney(p.price)}</div></div></div>`).join('') || '<p class="muted">Kono product nei।</p>'}</div></div>`;
@@ -2763,7 +2868,7 @@ async function drawProdTab(tab, live, deleted) {
       const matched = data.product || data.matched || null;
       const close = asList(data.close_matches || data.matches || data.similar);
       out.innerHTML = '<p class="small muted">The answer below shows what the AI would decide.</p>' +
-        (matched ? '<p><strong>✅ AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
+        (matched ? '<p><strong>' + ICON.checkCircle + ' AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
           : close.length ? '<p><strong>Nishchit na — kachakachi koyta:</strong></p><div class="product-grid">' + close.map(p => productCardHtml(p, true)).join('') + '</div>'
           : '<p class="muted">Kono match pelam na।</p>');
       bindProductCards(out);
@@ -2785,7 +2890,7 @@ async function drawProdTab(tab, live, deleted) {
         const matched = data.product || null;
         const close = asList(data.close || []);
         out.innerHTML = prev + '<p class="small muted">The answer below shows what the AI would decide.</p>' +
-          (matched ? '<p><strong>✅ AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
+          (matched ? '<p><strong>' + ICON.checkCircle + ' AI bolche — ei product-ta:</strong></p>' + productCardHtml(matched, true)
             : close.length ? '<p><strong>' + esc(data.message || 'Nishchit na — kachakachi koyta:') + '</strong></p><div class="product-grid">' + close.map(pp => productCardHtml(pp, true)).join('') + '</div>'
             : '<p class="muted">Kono match pelam na।</p>');
         bindProductCards(out);
@@ -2806,7 +2911,7 @@ async function drawProdTab(tab, live, deleted) {
     const withCourier = orders.filter(o => o.status === 'In Transit').reduce((a, o) => a + (Number(o.quantity) || 0), 0);
     const comingBack = orders.filter(o => o.status === 'Returned').reduce((a, o) => a + (Number(o.quantity) || 0), 0);
     const available = Math.max(0, onHand - reserved);
-    box.innerHTML = `<div class="card"><h3>📦 Stock</h3>
+    box.innerHTML = `<div class="card"><h3>${ICON.box} Stock</h3>
       <p class="muted small">${counting ? 'Stock counting is on. A counted product with nothing available is told to customers as unavailable; a product you have not counted is unlimited.' : 'Stock counting is off — sob product unlimited hisebe dekhano hobe।'}</p>
       <div class="btn-row"><button class="btn btn-outline" id="stockToggle">${counting ? 'Switch off' : 'Switch on'}</button></div>
       <div class="grid grid-6" style="margin-top:14px">
@@ -2851,7 +2956,7 @@ async function drawProdTab(tab, live, deleted) {
   // ---- Offers: special offers (product code + period + one line) ----
   if (tab === 'offers') {
     const offers = asList(await api('/api/offers', { quiet: true }));
-    box.innerHTML = `<div class="card"><h3>🎟️ Offers</h3>
+    box.innerHTML = `<div class="card"><h3>${ICON.ticket} Offers</h3>
       <p class="muted small">SPECIAL OFFERS — ${offers.length ? offers.length + ' ta cholche' : 'none'}</p>
       <p class="muted">The AI presents these product codes as today's offers while their period runs, and answers 'any discount right now?' from this list. Set the price in your store or on the Products screen — this list never changes a price.</p>
       <div class="form-grid">
@@ -2859,7 +2964,7 @@ async function drawProdTab(tab, live, deleted) {
         <div><label>Label the AI may use (optional)</label><input id="ofLabel" placeholder="jemon: Eid Offer"></div>
         <div><label>Starts on</label><input id="ofStart" type="date"><p class="small muted">empty = already running</p></div>
         <div><label>Ends on</label><input id="ofEnd" type="date"><p class="small muted">empty = until removed</p></div>
-        <div class="full"><label>One line for the AI (optional)</label><input id="ofLine" placeholder="e.g. buy 2 → delivery free"></div>
+        <div class="full"><label>One line for the AI (optional)</label><input id="ofLine" placeholder="e.g. buy 2 › delivery free"></div>
       </div>
       <div class="btn-row"><button class="btn" id="ofAdd">+ Add offer</button></div>
       <div id="ofList" style="margin-top:14px">
@@ -2889,7 +2994,7 @@ async function drawProdTab(tab, live, deleted) {
     const pageOrders = evs.filter(e => e.event === 'order').length;
     const perProd = {};
     evs.forEach(e => { (perProd[e.product_id] = perProd[e.product_id] || { view: 0, buy: 0, order: 0 })[e.event]++; });
-    box.innerHTML = `<div class="card"><h3>📊 Numbers</h3>
+    box.innerHTML = `<div class="card"><h3>${ICON.chart} Numbers</h3>
       <p class="muted small">How your product pages are doing: how many times a customer opened one, tapped Buy Now, and ordered there. These are orders placed on the product page, not every order of the shop — an order taken in the chat or written by your team is not counted here.</p>
       <div class="pill-tabs">
         <button class="filter-chip ${days === 7 ? 'active' : ''}" data-d="7">7 days</button>
@@ -2913,7 +3018,7 @@ async function drawProdTab(tab, live, deleted) {
 function isRealPhoto(ph) { return typeof ph === 'string' && (/^\//.test(ph) || /^https?:\/\//i.test(ph) || /^data:image\//i.test(ph)); }
 function photoHtml(ph, cls) {
   if (isRealPhoto(ph)) return `<img class="${cls || 'pc-img'}" src="${esc(ph)}" alt="">`;
-  return esc(ph || '🛍️');
+  return ICON.shop;
 }
 function productCardHtml(p, withBtn) {
   const badges = `${p.featured ? ' <span class="badge badge-lime">Featured</span>' : ''}${p.hidden ? ' <span class="badge badge-grey">Hidden</span>' : ''}${p.deleted ? ' <span class="badge badge-red">Deleted</span>' : ''}`;
@@ -2936,7 +3041,7 @@ function renderProductGrid() {
   if (f === 'featured') list = list.filter(p => p.featured);
   if (f === 'hidden') list = list.filter(p => p.hidden);
   if (f === 'out') list = list.filter(p => (Number(p.stock) || 0) <= 0);
-  if (f === 'photo') list = list.filter(p => p.photo && p.photo !== '🛍️');
+  if (f === 'photo') list = list.filter(p => p.photo && p.photo !== '\u{1F6CD}\uFE0F');
   if (q) list = list.filter(p => ((p.name || '') + ' ' + (p.name_bn || '') + ' ' + (p.category || '') + ' ' + p.id).toLowerCase().includes(q));
   const nothing = $('#prodNothing');
   if (nothing) nothing.hidden = state.products.length > 0 && !list.length;
@@ -2948,7 +3053,7 @@ function renderProductGrid() {
     const b = $('#prodEmptyAdd'); if (b) b.addEventListener('click', () => openProductForm(null));
     return;
   }
-  if (!list.length) { grid.innerHTML = emptyState('🛍️', 'Kono product milche na', 'Onno vabe khujun, ba filter bodlan.'); return; }
+  if (!list.length) { grid.innerHTML = emptyState('' + ICON.shop + '', 'Kono product milche na', 'Onno vabe khujun, ba filter bodlan.'); return; }
   grid.innerHTML = list.map(p => productCardHtml(p, !p.deleted)).join('');
   bindProductCards(grid);
   $$('[data-restore]', grid).forEach(b => b.addEventListener('click', async (e) => {
@@ -2969,7 +3074,7 @@ function bindProductCards(root) {
 }
 function openProductForm(existing) {
   const p = existing || {};
-  openModal(existing ? '✏️ Product edit' : '➕ Notun product', `
+  openModal(existing ? 'Product edit' : 'Notun product', `
     <form id="productForm">
       <div class="form-grid">
         <div><label>Naam (English)</label><input id="pfName" required value="${esc(p.name || '')}"></div>
@@ -2981,7 +3086,7 @@ function openProductForm(existing) {
         <div><label>Photo — file upload ba image URL</label>
           <div id="pfPhotoPrev" style="margin:4px 0;max-width:220px">${photoHtml(p.photo)}</div>
           <input type="file" id="pfPhotoFile" accept="image/*">
-          <input id="pfPhoto" value="${esc(p.photo || '')}" placeholder="image URL (https://...) ba emoji 👕" style="margin-top:6px">
+          <input id="pfPhoto" value="${esc(p.photo || '')}" placeholder="image URL (https://...) ba photo" style="margin-top:6px">
           <small class="muted">File dile setai save hobe; na dile URL/emoji use hobe।</small></div>
         <div><label>Delivery din</label><input id="pfDays" value="${esc(p.delivery_days || '2-3 din')}"></div>
       </div>
@@ -3041,7 +3146,7 @@ function openProductPage(id, goBuy) {
   const p = productById(id);
   if (!p) return;
   trackProductEvent(id, 'view'); // Numbers tab-er jonno
-  openModal('🛍️ ' + p.name + (p.name_bn ? ' (' + p.name_bn + ')' : ''), `
+  openModal('' + p.name + (p.name_bn ? ' (' + p.name_bn + ')' : ''), `
     <div class="pc-photo" style="font-size:72px;text-align:center;background:var(--accent-soft);border-radius:12px;padding:18px">${photoHtml(p.photo)}</div>
     <dl class="kv" style="margin-top:14px">
       <dt>Daam</dt><dd class="money">${fmtMoney(p.price)}</dd>
@@ -3050,7 +3155,7 @@ function openProductPage(id, goBuy) {
       <dt>Delivery</dt><dd>${esc(p.delivery_days || '[bracket]')}</dd>
       <dt>Category</dt><dd>${esc(p.category || '[bracket]')}</dd>
       ${p.description ? '<dt>Bistarito</dt><dd>' + esc(p.description) + '</dd>' : ''}
-      ${p.video_link ? '<dt>Video</dt><dd><a href="' + esc(p.video_link) + '" target="_blank" rel="noopener">Video dekhun ↗</a></dd>' : ''}
+      ${p.video_link ? '<dt>Video</dt><dd><a href="' + esc(p.video_link) + '" target="_blank" rel="noopener">Video dekhun ' + ICON.external + '</a></dd>' : ''}
     </dl>
     <div class="btn-row">
       <button class="btn" id="ppBuy">Buy Now</button>
@@ -3100,12 +3205,12 @@ function showBuyForm(p) {
     const serverDelivery = (r && r.delivery_charge != null) ? Number(r.delivery_charge) : delivery;
     const serverDiscount = (r && r.discount != null) ? Number(r.discount) : discount;
     const orderNo = (r && (r.order_number || (r.order && r.order.order_number))) || '[bracket]';
-    out.innerHTML = `<div class="bill-block" style="max-width:100%"><h4>🧾 Bill — ${esc(orderNo)}</h4>
+    out.innerHTML = `<div class="bill-block" style="max-width:100%"><h4>${ICON.receipt} Bill — ${esc(orderNo)}</h4>
       <div class="bill-row"><span>${esc(p.name)} × 1</span><span>${fmtMoney(p.price)}</span></div>
       ${serverDiscount ? `<div class="bill-row"><span>Coupon (${esc(coupon)})</span><span>− ${fmtMoney(serverDiscount)}</span></div>` : ''}
       <div class="bill-row"><span>Delivery</span><span>${serverDelivery === 0 ? '<span class="bill-free">Free</span>' : fmtMoney(serverDelivery)}</span></div>
       <div class="bill-total"><span>Mot</span><span>${fmtMoney(serverTotal)}</span></div>
-      <p class="small muted" style="margin-top:8px">Bill-ta customer-er chat-eo pathano hoyeche. Order status page-e sob somoy update thakbe. <a href="/order/${esc(orderNo)}" target="_blank" rel="noopener">Order status dekhun →</a></p></div>`;
+      <p class="small muted" style="margin-top:8px">Bill-ta customer-er chat-eo pathano hoyeche. Order status page-e sob somoy update thakbe. <a href="/order/${esc(orderNo)}" target="_blank" rel="noopener">Order status dekhun ${ICON.arrowRight}</a></p></div>`;
     state.orders = []; await loadOrders();
     toast('Order confirm hoyeche — bill chat-e gelo.', 'ok');
   });
@@ -3116,12 +3221,12 @@ async function renderCoupons() {
   const view = $('#view');
   view.innerHTML = `
     <div class="toolbar"><button class="btn" id="addCouponBtn">+ Coupon toiri korun</button></div>
-    <div class="card"><h3>🚚 Free delivery threshold</h3>
+    <div class="card"><h3>${ICON.truck} Free delivery threshold</h3>
       <p class="muted small">Order-er product mot ei takar soman/ba beshi hole delivery Free — bill-e "Delivery Free" dekhabe, ar AI-o "ডেলিভারি ফ্রি" bolbe (team confirm korbe na)। Delivery/Payment settings thekeo bodlano jay।</p>
       <div class="form-grid"><div><label>Free delivery koto takar order-e (৳)</label><input id="freeThr" type="number" min="0" value="2000"></div></div>
       <div class="btn-row"><button class="btn" id="freeThrSave">Save korun</button><span class="small muted" id="freeThrSaved"></span></div></div>
-    <div class="card"><h3>🎟️ Coupons</h3><div id="couponList"><p class="muted">Load hocche…</p></div></div>
-    <div class="card"><h3>🧪 Coupon tester</h3>
+    <div class="card"><h3>${ICON.ticket} Coupons</h3><div id="couponList"><p class="muted">Load hocche…</p></div></div>
+    <div class="card"><h3>${ICON.flask} Coupon tester</h3>
       <p class="muted small">Code bosiye dekhun koto char hobe — char-ta order ar bill-e uthe jay.</p>
       <form id="couponTestForm">
         <div class="form-grid">
@@ -3141,11 +3246,11 @@ async function renderCoupons() {
     const v = Number($('#freeThr').value) || 0;
     const r = await api('/api/settings', { method: 'PATCH', body: { delivery_free_threshold: String(v) } });
     if (r === null) return;
-    $('#freeThrSaved').textContent = '✓ Save kora hoyeche — ekhon theke ৳' + v + ' ba tar beshi order-e delivery Free.';
+    $('#freeThrSaved').textContent = 'Save kora hoyeche — ekhon theke ৳' + v + ' ba tar beshi order-e delivery Free.';
     toast('Free-delivery threshold save hoyeche.', 'ok');
   });
   $('#addCouponBtn').addEventListener('click', () => {
-    openModal('🎟️ Notun coupon', `
+    openModal('Notun coupon', `
       <form id="couponForm">
         <label>Code</label><input id="cpCode" required placeholder="jemon: WELCOME10">
         <label>Type</label><select id="cpType"><option value="percent">Percentage char (%)</option><option value="taka">Takay char (৳)</option><option value="free_delivery">Free delivery</option></select>
@@ -3173,7 +3278,7 @@ async function renderCoupons() {
     const data = await api('/api/coupons/apply', { method: 'POST', body: { code: $('#ctCode').value.trim(), amount } });
     if (data === null) { out.innerHTML = ''; return; }
     const discount = Number(data.discount) || 0;
-    out.innerHTML = `<div class="bill-block" style="max-width:100%"><h4>🧾 Coupon result</h4>
+    out.innerHTML = `<div class="bill-block" style="max-width:100%"><h4>${ICON.receipt} Coupon result</h4>
       <div class="bill-row"><span>Order amount</span><span>${fmtMoney(amount)}</span></div>
       <div class="bill-row"><span>Discount (${esc($('#ctCode').value.trim())})</span><span>− ${fmtMoney(discount)}</span></div>
       <div class="bill-total"><span>Pay korte hobe</span><span>${fmtMoney(amount - discount)}</span></div></div>`;
@@ -3182,7 +3287,7 @@ async function renderCoupons() {
   const items = asList(data);
   const box = $('#couponList');
   if (!box) return;
-  if (!items.length) { box.innerHTML = emptyState('🎟️', 'Kono coupon nei', 'Prothom coupon-ta banan — %, takay, ba free delivery.'); return; }
+  if (!items.length) { box.innerHTML = emptyState('' + ICON.ticket + '', 'Kono coupon nei', 'Prothom coupon-ta banan — %, takay, ba free delivery.'); return; }
   const typeLabel = { percent: '% char', taka: '৳ char', free_delivery: 'Free delivery' };
   box.innerHTML = items.map(c => `<div class="list-row">
     <div class="list-row-main"><strong>${esc(c.code)}</strong> ${statusBadge(c.type === 'free_delivery' ? 'Free delivery' : c.type)}
@@ -3233,13 +3338,13 @@ async function renderTickets() {
     if (!body) return;
     if (tab === 'setup') {
       body.innerHTML = `
-      <div class="card"><h3>⚙️ Ticket kinds — koto khon-e uttor, koto khon-e somadhan</h3>
+      <div class="card"><h3>${ICON.settings} Ticket kinds — koto khon-e uttor, koto khon-e somadhan</h3>
         ${kinds.map((k, i) => `<div class="list-row"><div class="list-row-main"><strong>${esc(k.name)} (${esc(k.bn)})</strong>
           <p>First reply: <strong>${k.first} min</strong> • Resolution: <strong>${k.res} hours</strong></p></div>
           <div class="toggle-row" style="border:none;padding:0"><span class="small">Only pass it on</span>
           <span class="toggle"><input type="checkbox" data-kind-pass="${i}" ${k.passOnly ? 'checked' : ''}><span class="slider"></span></span></div></div>`).join('')}
       </div>
-      <div class="card"><h3>🕒 Working hours</h3>
+      <div class="card"><h3>${ICON.clock} Working hours</h3>
         <div class="pill-tabs" id="tkDays">
           ${['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'].map(d => `<button class="filter-chip active" data-d="${d}">${d}</button>`).join('')}
         </div>
@@ -3270,7 +3375,7 @@ async function renderTickets() {
         <div class="stat-card"><div class="stat-num">${tickets.length}</div><div class="stat-label">TOTAL TICKETS</div></div>
         <div class="stat-card"><div class="stat-num">${open}</div><div class="stat-label">OPEN</div></div>
         <div class="stat-card"><div class="stat-num">${closed}</div><div class="stat-label">CLOSED</div></div></div>
-      <div class="card"><h3>📊 Khula ticket — kotodin dhore</h3>
+      <div class="card"><h3>${ICON.chart} Khula ticket — kotodin dhore</h3>
         ${tickets.filter(t => t.state === 'open').map(t => `<div class="list-row"><div class="list-row-main"><strong>${esc(t.reason || '')}</strong>
           <p class="small muted">${esc(t.customer_name || '')} • Owner: ${esc(t.owner || 'Team')}</p></div><strong>${t.days_open || 0} din</strong></div>`).join('') || '<p class="muted small">Kono khula ticket nei.</p>'}
       </div>`;
@@ -3283,7 +3388,7 @@ async function renderTickets() {
       ${['All', 'Open', 'Escalated', 'Overdue', 'Waiting for you', 'Waiting for customer', 'Closed'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
     </div>
     <div class="toolbar">
-      <input type="text" id="tkSearch" class="search-box" placeholder="🔍 Search tickets…">
+      <input type="text" id="tkSearch" class="search-box" placeholder="Search tickets…">
       <select id="tkAnyone" style="max-width:150px"><option>Anyone</option></select>
       <button class="btn btn-outline" id="tkFilters">Filters</button>
     </div>
@@ -3303,7 +3408,7 @@ async function renderTickets() {
       if (q) list = list.filter(t => ((t.reason || '') + ' ' + (t.customer_name || '')).toLowerCase().includes(q));
       const box = $('#tkList');
       if (!box) return;
-      if (!list.length) { box.innerHTML = emptyState('🎫', 'Kono ticket nei', 'Customer-er ovijog ele ekhane ticket hobe — uttorer shomoy ar somadhaner shomoy soho.'); return; }
+      if (!list.length) { box.innerHTML = emptyState('' + ICON.ticket + '', 'Kono ticket nei', 'Customer-er ovijog ele ekhane ticket hobe — uttorer shomoy ar somadhaner shomoy soho.'); return; }
       box.innerHTML = list.map(t => `
       <div class="list-row"><div class="list-row-main"><strong>${esc(t.reason || '')}</strong> ${statusBadge(t.state || 'open')} ${(t.days_open || 0) >= 2 && t.state === 'open' ? '<span class="badge badge-red">Escalated</span>' : ''}
         <p class="small muted">${esc(t.customer_name || '')}${t.phone ? ' • ' + esc(t.phone) : ''} • Owner: ${esc(t.owner || 'Team')} • ${t.days_open || 0} din khula • ${fmtDate(t.created_at)}</p></div>
@@ -3318,7 +3423,7 @@ async function renderTickets() {
       }));
       $$('[data-tk-open]', box).forEach(b => b.addEventListener('click', () => {
         const t = tickets.find(x => Number(x.id) === Number(b.dataset.tkOpen));
-        openModal('🎫 Ticket #' + t.id, `<dl class="kv"><dt>Karon</dt><dd>${esc(t.reason || '')}</dd><dt>State</dt><dd>${esc(t.state || 'open')}</dd><dt>Customer</dt><dd>${esc(t.customer_name || '')}${t.phone ? ' • ' + esc(t.phone) : ''}</dd><dt>Owner</dt><dd>${esc(t.owner || 'Team')}</dd><dt>Khula ache</dt><dd>${t.days_open || 0} din</dd></dl>`);
+        openModal('Ticket #' + t.id, `<dl class="kv"><dt>Karon</dt><dd>${esc(t.reason || '')}</dd><dt>State</dt><dd>${esc(t.state || 'open')}</dd><dt>Customer</dt><dd>${esc(t.customer_name || '')}${t.phone ? ' • ' + esc(t.phone) : ''}</dd><dt>Owner</dt><dd>${esc(t.owner || 'Team')}</dd><dt>Khula ache</dt><dd>${t.days_open || 0} din</dd></dl>`);
       }));
     }
     drawList();
@@ -3332,7 +3437,7 @@ async function renderTickets() {
   }
   drawTk();
   $('#tkNew').addEventListener('click', () => {
-    openModal('🎫 Notun ticket', `
+    openModal('Notun ticket', `
       <form id="tkForm">
         <label>Kind</label><select id="tkKind">${kinds.map(k => `<option value="${esc(k.name)}">${esc(k.name)} (${esc(k.bn)}) — prothom uttor ${k.first} min-e, somadhan ${k.res} ghontay</option>`).join('')}</select>
         <label>Karon / description</label><textarea id="tkDesc" required placeholder="jemon: Customer parcel na peye rege geche"></textarea>
@@ -3365,7 +3470,7 @@ async function renderCallDesk() {
       <button class="btn btn-outline" id="cdAdd" ${cdOn ? '' : 'disabled'}>Add to the list</button>
       <button class="btn" id="cdStart">${cdOn ? 'Call Desk on ache' : 'Start the Call Desk'}</button>
     </div>
-    ${!cdOn ? `<div class="card" style="border-left:4px solid var(--amber)"><h3>⚠️ The Call Desk is off</h3>
+    ${!cdOn ? `<div class="card" style="border-left:4px solid var(--amber)"><h3>${ICON.alert} The Call Desk is off</h3>
       <p class="muted">Set it up once, and the list builds itself every day — ke likheche kintu keneni, tader call list nije thekei toiri hoy. This does not use credit… calling is charged separately.</p></div>` : ''}
     <div class="grid grid-4">
       <div class="stat-card"><div class="stat-num">${toCall}</div><div class="stat-label">Numbers to call</div></div>
@@ -3384,7 +3489,7 @@ async function renderCallDesk() {
     const body = $('#cdBody');
     if (!body) return;
     if (tab === 'settings') {
-      body.innerHTML = `<div class="card"><h3>⚙️ Call Desk settings</h3>
+      body.innerHTML = `<div class="card"><h3>${ICON.settings} Call Desk settings</h3>
         <div class="form-grid">
           <div><label>Add people after they last wrote</label>
             <select id="cdDelay"><option value="2h">2 hours</option><option value="6h">6 hours</option><option value="12h">12 hours</option><option value="1d" ${s.call_desk_delay === '1d' || !s.call_desk_delay ? 'selected' : ''}>1 day</option><option value="2d">2 days</option><option value="3d">3 days</option></select></div>
@@ -3403,12 +3508,12 @@ async function renderCallDesk() {
       return;
     }
     if (!list.length) {
-      body.innerHTML = `<div class="card">${emptyState('📞', 'Call list khali', 'Keu likhe kintu kinlo na — tara ekhane asbe, daily kajer list hisebe.')}</div>`;
+      body.innerHTML = `<div class="card">${emptyState('' + ICON.phone + '', 'Call list khali', 'Keu likhe kintu kinlo na — tara ekhane asbe, daily kajer list hisebe.')}</div>`;
       return;
     }
     body.innerHTML = `<div class="card">${list.map(c => `
       <div class="list-row">
-        <span style="font-size:26px">📞</span>
+        <span class="ic-lg">${ICON.phone}</span>
         <div class="list-row-main"><strong>${esc(c.customer_name || '[bracket]')}</strong> ${statusBadge(c.status === 'pending' ? 'Pending' : c.status === 'done' ? 'Delivered' : 'On Hold')}
           <p>Caller number: ${esc(c.masked_phone || '')}</p>
           <p class="small muted">${c.time_text ? esc(c.time_text) + ' • ' : ''}${c.duration && c.duration !== '—' ? 'Call: ' + esc(c.duration) + ' • ' : ''}${esc(c.note || '')}</p></div>
@@ -3416,11 +3521,11 @@ async function renderCallDesk() {
       </div>`).join('')}</div>`;
     $$('[data-call-record]', body).forEach(b => b.addEventListener('click', () => {
       const item = list.find(x => Number(x.id) === Number(b.dataset.callRecord));
-      openModal('📞 Call record — ' + (item.customer_name || ''), `
+      openModal('Call record — ' + (item.customer_name || ''), `
         <dl class="kv"><dt>Number</dt><dd>${esc(item.masked_phone || '')}</dd><dt>Time</dt><dd>${esc(item.time_text || '[bracket]')}</dd><dt>Call duration</dt><dd>${esc(item.duration || '—')}</dd><dt>Note</dt><dd>${esc(item.note || '')}</dd><dt>Status</dt><dd>${esc(item.status || '')}</dd></dl>
         <div class="btn-row">
-          <button class="btn btn-success" id="cdDone">✅ Done</button>
-          <button class="btn btn-outline" id="cdTicket">🎫 Ticket korun</button>
+          <button class="btn btn-success" id="cdDone">${ICON.checkCircle} Done</button>
+          <button class="btn btn-outline" id="cdTicket">${ICON.ticket} Ticket korun</button>
         </div>`);
       $('#cdDone').addEventListener('click', async () => {
         const r = await api('/api/call-list/' + item.id, { method: 'PATCH', body: { status: 'done' } });
@@ -3443,7 +3548,7 @@ async function renderCallDesk() {
   }));
   $('#cdStart').addEventListener('click', () => {
     if (cdOn) { toast('Call Desk age thekei chalu ache.'); return; }
-    openModal('📞 Start the Call Desk', `
+    openModal('Start the Call Desk', `
       <form id="cdSetupForm">
         <label>Add people after they last wrote</label>
         <select id="cdDelay2"><option value="2h">2 hours</option><option value="6h">6 hours</option><option value="12h">12 hours</option><option value="1d" selected>1 day</option><option value="2d">2 days</option><option value="3d">3 days</option></select>
@@ -3462,7 +3567,7 @@ async function renderCallDesk() {
     });
   });
   $('#cdAdd').addEventListener('click', () => {
-    openModal('📞 Add to the list', `
+    openModal('Add to the list', `
       <form id="cdAddForm">
         <label>Naam</label><input id="cdName" required>
         <label>Phone</label><input id="cdPhone" placeholder="01XXXXXXXXX" required>
@@ -3483,8 +3588,8 @@ function renderPartner() {
   const uid = (state.user && state.user.id) || 'owner';
   const link = location.origin + '/signup?ref=' + encodeURIComponent(uid);
   view.innerHTML = `
-    <div class="banner banner-purple">🤝 <strong>Partner Program — অন্যদের সাহায্য করুন, আর আয় করুন।</strong> আপনার পরিচিত ব্যবসাকে আমাদের কথা বলুন — তারা সাইন আপ করলে আপনি পাবেন তাদের খরচের <strong>২%</strong> — যতদিন তারা ব্যবহার করে।</div>
-    <div class="card"><h3>🔗 আপনার রেফারেল লিংক</h3>
+    <div class="banner banner-purple">${ICON.users} <strong>Partner Program — অন্যদের সাহায্য করুন, আর আয় করুন।</strong> আপনার পরিচিত ব্যবসাকে আমাদের কথা বলুন — তারা সাইন আপ করলে আপনি পাবেন তাদের খরচের <strong>২%</strong> — যতদিন তারা ব্যবহার করে।</div>
+    <div class="card"><h3>${ICON.link} আপনার রেফারেল লিংক</h3>
       <p class="muted small">এই লিংক দিয়ে কেউ সাইন আপ করলেই আপনার কমিশন জমা হবে।</p>
       <div class="toolbar"><input type="text" id="refLink" readonly value="${esc(link)}" style="flex:1">
       <button class="btn" id="copyRefBtn">Copy করুন</button></div>
@@ -3493,15 +3598,15 @@ function renderPartner() {
         <div class="stat-card"><div class="stat-num">0</div><div class="stat-label">রেফার করা ব্যবসা</div></div>
         <div class="stat-card"><div class="stat-num">৳500</div><div class="stat-label">সর্বনিম্ন পেমেন্ট</div></div>
       </div></div>
-    <div class="card"><h3>💰 কত পাবেন</h3>
+    <div class="card"><h3>${ICON.dollar} কত পাবেন</h3>
       <div class="table-wrap"><table><thead><tr><th>তারা খরচ করলে</th><th>আপনি পাবেন</th></tr></thead><tbody>
         <tr><td>৳১,০০০</td><td class="money">৳২০</td></tr>
         <tr><td>৳১০,০০০</td><td class="money">৳২০০</td></tr>
         <tr><td>৳৫০,০০০</td><td class="money">৳১,০০০</td></tr>
       </tbody></table></div>
       <p class="small muted" style="margin-top:10px">পেমেন্ট মাসে একবার, ১০ তারিখের মধ্যে — bKash / Nagad / ব্যাংক। ৳৫০০ না হলে পরের মাসে জমা হয়।</p></div>
-    <div class="card"><h3>📏 নিয়ম</h3>
-      <p class="muted">নিজের ব্যবসার জন্য নয় · ভুয়া সাইন আপ নয় · স্প্যাম নয় · ভুল দাবি নয় · ব্র্যান্ড কিওয়ার্ডে বিড নয়। বিস্তারিত শর্তাবলি: <a href="/partners/terms" target="_blank" rel="noopener">Partner Program terms →</a></p></div>`;
+    <div class="card"><h3>${ICON.file} নিয়ম</h3>
+      <p class="muted">নিজের ব্যবসার জন্য নয় · ভুয়া সাইন আপ নয় · স্প্যাম নয় · ভুল দাবি নয় · ব্র্যান্ড কিওয়ার্ডে বিড নয়। বিস্তারিত শর্তাবলি: <a href="/partners/terms" target="_blank" rel="noopener">Partner Program terms ${ICON.arrowRight}</a></p></div>`;
   $('#copyRefBtn').addEventListener('click', async () => {
     const inp = $('#refLink');
     try { await navigator.clipboard.writeText(inp.value); toast('রেফারেল লিংক copy হয়েছে।', 'ok'); }
@@ -3517,7 +3622,7 @@ async function renderHelp() {
   view.innerHTML = `
     ${pageHead('HELP', brandName + ' এজেন্ট', 'Help — proshno korun, uttor paben.')}
     <div class="card">
-      <div class="video-placeholder" style="margin-bottom:12px"><span>▶️</span>ভিডিও: এজেন্ট কী কী পারে, কী পারে না · ৯ মিনিট<br>
+      <div class="video-placeholder" style="margin-bottom:12px"><span>${ICON.play}</span>ভিডিও: এজেন্ট কী কী পারে, কী পারে না · ৯ মিনিট<br>
       <span class="small" style="font-size:13px">Demo-te video file nei — ekhane video-ta cholbe jokhon asol video jog kora hobe.</span></div>
       <div class="pill-tabs" id="hpLang">
         <button class="filter-chip active" data-l="bn">বাংলা</button>
@@ -3525,15 +3630,15 @@ async function renderHelp() {
       </div>
       <p class="small muted">আমরা এখন আছি — সাধারণত কয়েক ঘণ্টার মধ্যে উত্তর দিই। আপনার প্রশ্নের উত্তর দেবে ${brandName}-এর সাপোর্ট টিম।</p>
       <div class="btn-row"><button class="btn" id="hpNewQ">নতুন প্রশ্ন</button>
-      <button class="btn btn-outline" id="hpFeedbackLink">ফিচার চাইতে চান? মতামত দিন →</button></div>
+      <button class="btn btn-outline" id="hpFeedbackLink">ফিচার চাইতে চান? মতামত দিন ${ICON.arrowRight}</button></div>
     </div>
     <div id="hpFormWrap"></div>
-    <div class="card"><h3>💬 Apnar proshno</h3><div id="hpQList">
+    <div class="card"><h3>${ICON.chat} Apnar proshno</h3><div id="hpQList">
       ${questions.length ? questions.map(q => `<div class="list-row"><div class="list-row-main"><strong>${esc(q.topic || '')}</strong>
         <p>${esc(q.text || '')}</p><p class="small muted">${fmtDate(q.created_at)}</p></div></div>`).join('') : '<p class="muted small">এখনও কোনো প্রশ্ন নেই।</p>'}
     </div></div>
-    <div class="card"><h3>❓ Sadharon proshno (FAQ)</h3>
-      <input type="text" id="helpSearch" class="search-box" placeholder="🔍 Search help…">
+    <div class="card"><h3>${ICON.help} Sadharon proshno (FAQ)</h3>
+      <input type="text" id="helpSearch" class="search-box" placeholder="Search help…">
       <div id="helpTopics" style="margin-top:12px"></div></div>`;
   $('#hpFeedbackLink').addEventListener('click', () => switchView('feedback'));
   $$('#hpLang .filter-chip').forEach(c => c.addEventListener('click', () => {
@@ -3543,16 +3648,16 @@ async function renderHelp() {
   $('#hpNewQ').addEventListener('click', () => {
     const wrap = $('#hpFormWrap');
     if (!wrap) return;
-    wrap.innerHTML = `<div class="card"><h3>✉️ Notun proshno</h3>
+    wrap.innerHTML = `<div class="card"><h3>${ICON.mail} Notun proshno</h3>
       <div class="pill-tabs" id="hpTopics">
         ${['AI উত্তর দিচ্ছে না', 'ভুল বলছে', 'Facebook / WhatsApp কানেক্ট করা', 'রিচার্জ ও ক্রেডিট', 'প্রোডাক্ট', 'অর্ডার', 'সেটআপ', 'অন্য কিছু'].map((t, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-t="${t}">${t}</button>`).join('')}
       </div>
       <label>Ki dorkar?</label>
       <textarea id="hpQText" placeholder="${brandName} এজেন্ট-কে বলুন, কী দরকার — লিখুন, অথবা বাক্সের মাইকে বলুন — বা নিচে ভয়েস মেসেজ পাঠান…"></textarea>
       <div class="btn-row">
-        <button class="btn btn-outline btn-sm" id="hpMic">🎤 Speak to type</button>
-        <button class="btn btn-outline btn-sm" id="hpShot">📷 স্ক্রিনশট</button>
-        <button class="btn btn-outline btn-sm" id="hpVoice">🎤 ভয়েস মেসেজ</button>
+        <button class="btn btn-outline btn-sm" id="hpMic">${ICON.mic} Speak to type</button>
+        <button class="btn btn-outline btn-sm" id="hpShot">${ICON.camera} স্ক্রিনশট</button>
+        <button class="btn btn-outline btn-sm" id="hpVoice">${ICON.mic} ভয়েস মেসেজ</button>
         <button class="btn btn-sm" id="hpSend" disabled>পাঠান</button>
       </div>
       <p class="small muted">স্ক্রিনশট পেস্ট করুন — ছবি কপি করে এখানে Ctrl+V চাপুন…</p></div>`;
@@ -3624,12 +3729,12 @@ function initShellExtras() {
   document.body.dataset.theme = savedTheme;
   const themeBtn = $('#themeToggle');
   if (themeBtn) {
-    themeBtn.textContent = savedTheme === 'dark' ? '🌙 Dark' : '☀️ Light';
+    themeBtn.innerHTML = savedTheme === 'dark' ? ICON.moon + ' Dark' : ICON.sun + ' Light';
     themeBtn.addEventListener('click', () => {
       const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
       document.body.dataset.theme = next;
       localStorage.setItem('ib_theme', next);
-      themeBtn.textContent = next === 'dark' ? '🌙 Dark' : '☀️ Light';
+      themeBtn.innerHTML = next === 'dark' ? ICON.moon + ' Dark' : ICON.sun + ' Light';
     });
   }
   // Video guide button
@@ -3656,7 +3761,7 @@ function initShellExtras() {
       if (localStorage.getItem('ib_' + l.id)) return;
       const div = document.createElement('div');
       div.className = 'announce-line';
-      div.innerHTML = `<span>📣 ${esc(l.text)}</span><span class="announce-actions"><a href="#" class="ann-read">পড়ুন</a><button class="ann-close" aria-label="সরান">×</button></span>`;
+      div.innerHTML = `<span>${ICON.megaphone} ${esc(l.text)}</span><span class="announce-actions"><a href="#" class="ann-read">পড়ুন</a><button class="ann-close" aria-label="সরান">×</button></span>`;
       div.querySelector('.ann-read').addEventListener('click', (e) => { e.preventDefault(); switchView(l.target); });
       div.querySelector('.ann-close').addEventListener('click', () => { localStorage.setItem('ib_' + l.id, '1'); div.remove(); });
       annBox.appendChild(div);
@@ -3684,9 +3789,9 @@ function initShellExtras() {
   const ibSlot = $('#installBannerSlot');
   if (ibSlot && !localStorage.getItem('ib_install_dismissed')) {
     ibSlot.innerHTML = `<div class="install-banner">
-      <span class="install-icon">📲</span>
+      <span class="install-icon">${ICON.mobile}</span>
       <div class="install-main"><strong>Install as an app</strong><p class="small muted">Full-screen, faster, opens from your home screen.</p></div>
-      <button class="btn btn-sm" id="installNowBtn">⬇ Install</button>
+      <button class="btn btn-sm" id="installNowBtn">${ICON.download} Install</button>
       <button class="link-btn" id="installLaterBtn">Don't show again</button>
       <button class="icon-btn" id="installCloseBtn" aria-label="Close">×</button>
     </div>`;
@@ -3713,9 +3818,9 @@ function initShellExtras() {
 }
 function openAgentPill() {
   const brandName = (state.brand && state.brand.brandName) || 'AI Inbox Flow';
-  openModal('🤖 ' + brandName + ' এজেন্ট', `
+  openModal('' + brandName + ' এজেন্ট', `
     <p class="muted small">Agent-ke kichu jiggasha korun — chat-er summary, ager uttor, ba porer reply. Eta customer-ke kichu pathay na.</p>
-    <div class="test-chat" id="pillChat"><div class="chat-bubble bubble-in">👋 Ami ${esc(brandName)} এজেন্ট — ki jante chan?</div></div>
+    <div class="test-chat" id="pillChat"><div class="chat-bubble bubble-in"> Ami ${esc(brandName)} এজেন্ট — ki jante chan?</div></div>
     <div class="composer-row"><input id="pillInput" placeholder="jiggasha korun…" style="flex:1">
     <button class="btn btn-sm" id="pillSend">Send</button></div>`);
   async function askPill() {
@@ -3752,18 +3857,18 @@ async function renderOverview() {
       <h2>আপনার AI চালু করুন — দুইভাবে করতে পারেন</h2>
       <div class="grid grid-2">
         <div><h3>নিজেই করুন — একদম ফ্রি</h3><p class="muted">৫ মিনিটে সেটআপ — ভিডিও দেখে নিজে নিজে করুন।</p>
-        <p><a href="#" id="ovVideoGuide">📹 ভিডিও গাইড দেখুন →</a></p></div>
+        <p><a href="#" id="ovVideoGuide">${ICON.video} ভিডিও গাইড দেখুন ${ICON.arrowRight}</a></p></div>
         <div><h3>ব্যবসা নিয়ে সিরিয়াস হলে</h3><p class="muted">আমাদের টিম পুরোটা করে দেবে — page, product, AI — sob.</p>
         <button class="btn" id="ovSetupSvc">আমাদের টিম সেটআপ করে দিক</button>
         <p class="small" style="margin-top:8px"><a href="#" id="ovHideSetup">এটা লুকান</a></p></div>
       </div>
     </div>
     <div class="card cream-card">
-      <h3>✅ সেটআপ শেষ করুন</h3>
+      <h3>${ICON.checkCircle} সেটআপ শেষ করুন</h3>
       <div class="checklist">
-        <a href="#" data-setup-link="channels">১ Facebook পেজ কানেক্ট করুন →</a>
-        <a href="#" data-setup-link="business">২ আপনার সেবা ও ফি লিখুন →</a>
-        <a href="#" data-setup-link="business">৩ ব্যবসার তথ্য দিন →</a>
+        <a href="#" data-setup-link="channels">১ Facebook পেজ কানেক্ট করুন ${ICON.arrowRight}</a>
+        <a href="#" data-setup-link="business">২ আপনার সেবা ও ফি লিখুন ${ICON.arrowRight}</a>
+        <a href="#" data-setup-link="business">৩ ব্যবসার তথ্য দিন ${ICON.arrowRight}</a>
       </div>
     </div>
     <p class="eyebrow">${greet} · SIGNED IN AS CLIENT ADMIN</p>
@@ -3783,22 +3888,22 @@ async function renderOverview() {
       <div class="stat-card"><div class="stat-label">WAITING ON A HUMAN</div><div class="stat-num">${unread}</div></div>
     </div>
     <div class="grid grid-2">
-      <div class="card"><h3>📄 Your pages</h3>
+      <div class="card"><h3>${ICON.file} Your pages</h3>
         <div class="list-row">
-          <span style="font-size:28px">📘</span>
+          <span class="ic-lg">${ICON.book}</span>
           <div class="list-row-main"><strong>${esc(state.brand ? state.brand.brandName : 'AI Inbox Flow')}</strong>
           <p>${state.conversations.length} chats · facebook · ${state.leads.length} open leads</p>
           <p class="small"><span class="badge badge-grey">Never connected</span> <span class="muted">— demo-te kono asol page connect kora hoy ni.</span></p></div>
-          <button class="btn btn-outline btn-sm" id="ovConnectPage">Connect this page →</button>
+          <button class="btn btn-outline btn-sm" id="ovConnectPage">Connect this page ${ICON.arrowRight}</button>
         </div></div>
-      <div class="card"><h3>💰 Your AI credit</h3>
+      <div class="card"><h3>${ICON.dollar} Your AI credit</h3>
         <p class="muted small">The AI only works when there is credit. When it runs out, it pauses.</p>
         <p><strong>BALANCE ৳0</strong> — Free plan, kono khoroch nei.</p>
-        <div class="btn-row"><button class="btn btn-outline btn-sm" id="ovAddCredit">Add credit →</button></div></div>
+        <div class="btn-row"><button class="btn btn-outline btn-sm" id="ovAddCredit">Add credit ${ICON.arrowRight}</button></div></div>
     </div>
-    <div class="card"><h3>⚡ Live queue: ${waiting ? waiting + ' jon opekkhay' : 'Nobody is waiting'}</h3>
+    <div class="card"><h3>${ICON.zap} Live queue: ${waiting ? waiting + ' jon opekkhay' : 'Nobody is waiting'}</h3>
       <p class="muted">Live activity: ${waiting ? 'Chat cholche' : 'Quiet so far'}</p>
-      <p class="muted">Your team: ${teamCount} jon — <a href="#" id="ovInviteTeam">Invite your team →</a></p>
+      <p class="muted">Your team: ${teamCount} jon — <a href="#" id="ovInviteTeam">Invite your team ${ICON.arrowRight}</a></p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="ovOpenInbox">Inbox khulun</button>
       <button class="btn btn-outline btn-sm" id="ovOpenOrders">Orders (${total})</button></div></div>`;
   $('#ovVideoGuide').addEventListener('click', (e) => { e.preventDefault(); switchView('videoguide'); });
@@ -3826,11 +3931,11 @@ async function updateAlertBanner() {
   if (!st) { slot.innerHTML = ''; return; }
   let html = '';
   if (st.coolingDown) {
-    html += `<div class="banner banner-red">⛔ <strong>Meta temporarily restricted sending</strong> — reply gulo queue-e jomche, nije thekei pathano hobe। Outbox-e dekhte paren।</div>`;
+    html += `<div class="banner banner-red">${ICON.ban} <strong>Meta temporarily restricted sending</strong> — reply gulo queue-e jomche, nije thekei pathano hobe। Outbox-e dekhte paren।</div>`;
   } else if (!st.connected) {
-    html += `<div class="banner banner-amber">⚠️ <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>`;
+    html += `<div class="banner banner-amber">${ICON.alert} <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>`;
   } else if ((st.queued || 0) > 0) {
-    html += `<div class="banner banner-amber">📤 <strong>${st.queued} ta reply queue-e ache</strong> — Outbox-e dekhte paren।</div>`;
+    html += `<div class="banner banner-amber">${ICON.send} <strong>${st.queued} ta reply queue-e ache</strong> — Outbox-e dekhte paren।</div>`;
   }
   slot.innerHTML = html;
   const badge = $('#navOutboxBadge');
@@ -3845,12 +3950,12 @@ async function renderOutbox() {
   const st = await api('/api/outbox/status', { quiet: true }) || {};
   const rows = asList(await api('/api/outbox', { quiet: true }));
   const kindLabel = (k) => ({ text: 'Text', card: 'Product card', carousel: 'Carousel', bill: 'Bill', rating: 'Rating' }[k] || k);
-  view.innerHTML = `<div class="card"><h3>📤 Outbox — pathano hoyni emon reply</h3>
-    <p class="muted small">Meta restriction (1893063) ba page connect na thakle reply ekhane jome — haray na। Cooldown sesh hole / re-connect hole nije thekei pathano hoy। Backoff: 1h → 4h → 12h → 12h (ghonta hisebe, minute noy — bar bar chesta korle Meta-r ban bare); 24h par hole 'dead' — tokhon Retry chapte hoy।</p>
-    ${st.coolingDown ? `<div class="banner banner-red">⛔ <strong>Meta temporarily restricted sending</strong> — ${esc(st.cooldownReason || '')} Reply gulo queue-e jomche, nije thekei pathano hobe। <span class="muted">Cooldown sesh: ${esc(st.cooldownUntil || '')}</span></div>` : ''}
-    ${!st.connected ? `<div class="banner banner-amber">⚠️ <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>` : ''}
+  view.innerHTML = `<div class="card"><h3>${ICON.send} Outbox — pathano hoyni emon reply</h3>
+    <p class="muted small">Meta restriction (1893063) ba page connect na thakle reply ekhane jome — haray na। Cooldown sesh hole / re-connect hole nije thekei pathano hoy। Backoff: 1h ${ICON.arrowRight} 4h ${ICON.arrowRight} 12h ${ICON.arrowRight} 12h (ghonta hisebe, minute noy — bar bar chesta korle Meta-r ban bare); 24h par hole 'dead' — tokhon Retry chapte hoy।</p>
+    ${st.coolingDown ? `<div class="banner banner-red">${ICON.ban} <strong>Meta temporarily restricted sending</strong> — ${esc(st.cooldownReason || '')} Reply gulo queue-e jomche, nije thekei pathano hobe। <span class="muted">Cooldown sesh: ${esc(st.cooldownUntil || '')}</span></div>` : ''}
+    ${!st.connected ? `<div class="banner banner-amber">${ICON.alert} <strong>Facebook page connect nei</strong> — message asle inbox-e jomche kintu reply jacche na। Channels theke page-ta abar connect korun।</div>` : ''}
     <p><span class="badge">Queued: ${st.queued || 0}</span> <span class="badge">Sent: ${st.sent || 0}</span> <span class="badge">Dead: ${st.dead || 0}</span></p>
-    <div class="btn-row"><button class="btn btn-sm" id="obProcessBtn">🔄 Ekhon-i retry korun</button></div>
+    <div class="btn-row"><button class="btn btn-sm" id="obProcessBtn">${ICON.refresh} Ekhon-i retry korun</button></div>
     ${rows.length === 0 ? '<p class="muted">Outbox khali — sob reply pathano hoyeche।</p>' : `<table class="table"><thead><tr><th>#</th><th>Kind</th><th>Status</th><th>Try</th><th>Error</th><th>Time</th><th></th></tr></thead><tbody>
     ${rows.map(r => `<tr><td>${r.id}</td><td>${kindLabel(r.kind)}</td><td><span class="badge">${esc(r.status)}</span></td><td>${r.attempts || 0}</td><td class="small muted">${esc((r.last_error || '').slice(0, 80))}</td><td class="small muted">${esc(r.created_at || '')}</td><td>${r.status !== 'sent' ? `<button class="btn btn-sm" data-retry="${r.id}">Retry</button>` : ''}</td></tr>`).join('')}
     </tbody></table>`}
@@ -3878,7 +3983,7 @@ async function renderNotifications() {
     view.innerHTML = `
       ${pageHead('NOTIFICATIONS', 'Notifications', 'Notifications — the one place for everything needing a person… Nothing is taken down until someone has dealt with it.')}
       <div class="toolbar">
-        <input type="text" id="ntSearch" class="search-box" placeholder="🔍 Search notifications…">
+        <input type="text" id="ntSearch" class="search-box" placeholder="Search notifications…">
         <button class="btn btn-outline" id="ntNew">New</button>
         <button class="btn btn-outline" id="ntReadAll">Mark all read</button>
       </div>
@@ -3891,7 +3996,7 @@ async function renderNotifications() {
         <button class="filter-chip active" data-p="unanswered">Unanswered chat</button>
         <button class="filter-chip" data-p="newmsg">New message · 0</button>
       </div>
-      <div class="card">${emptyState('🔔', 'Kono notification nei', 'Notun chat, order ba ticket ele ekhane notification asbe.')}</div>
+      <div class="card">${emptyState('' + ICON.bell + '', 'Kono notification nei', 'Notun chat, order ba ticket ele ekhane notification asbe.')}</div>
       <div class="toggle-row"><span>Show old notifications<small>Purono notification-o dekhabe.</small></span>
         <span class="toggle"><input type="checkbox" id="ntShowOld" disabled><span class="slider"></span></span></div>`;
     $('#ntReadAll').addEventListener('click', () => toast('Kono notification nei.'));
@@ -3939,10 +4044,10 @@ async function renderNotifications() {
       </span>
     </div>
     <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="card stat-card"><p class="stat-label">⏳ WAITING FOR SOMEONE</p><p class="stat-num">${waiting.length}</p><p class="small muted">nothing closes on its own</p></div>
-      <div class="card stat-card"><p class="stat-label">🕐 PAST ITS TARGET</p><p class="stat-num">${pastTarget.length}</p><p class="small muted">older than the page's response time</p></div>
-      <div class="card stat-card"><p class="stat-label">🔕 NEVER ANSWERED</p><p class="stat-num">${neverAnswered.length}</p><p class="small muted">the chat went back to the AI first</p></div>
-      <div class="card stat-card"><p class="stat-label">✅ DONE · 60D</p><p class="stat-num">${done60.length}</p><p class="small muted">cleared in the last 60 days</p></div>
+      <div class="card stat-card"><p class="stat-label">${ICON.history} WAITING FOR SOMEONE</p><p class="stat-num">${waiting.length}</p><p class="small muted">nothing closes on its own</p></div>
+      <div class="card stat-card"><p class="stat-label">${ICON.clock} PAST ITS TARGET</p><p class="stat-num">${pastTarget.length}</p><p class="small muted">older than the page's response time</p></div>
+      <div class="card stat-card"><p class="stat-label">${ICON.bellOff} NEVER ANSWERED</p><p class="stat-num">${neverAnswered.length}</p><p class="small muted">the chat went back to the AI first</p></div>
+      <div class="card stat-card"><p class="stat-label">${ICON.checkCircle} DONE · 60D</p><p class="stat-num">${done60.length}</p><p class="small muted">cleared in the last 60 days</p></div>
     </div>
     <div class="pill-tabs" id="ntTabs">
       <button class="filter-chip ${tab === 'needs' ? 'active' : ''}" data-t="needs">Needs attention ${waiting.length}</button>
@@ -3966,7 +4071,7 @@ async function renderNotifications() {
     const box = $('#ntList');
     if (!box) return;
     if (!list.length) {
-      box.innerHTML = emptyState('🔔', 'Ei filter-e kichu nei', 'Tab ba chip bodle abar dekhun.');
+      box.innerHTML = emptyState('' + ICON.bell + '', 'Ei filter-e kichu nei', 'Tab ba chip bodle abar dekhun.');
       return;
     }
     box.innerHTML = list.map(n => notifRowHtml(n, {
@@ -4023,7 +4128,7 @@ async function renderNotifications() {
   });
 }
 function openNtNewModal() {
-  openModal('🔔 Notun notification', `
+  openModal('Notun notification', `
     <form id="ntForm">
       <label>Shironam</label><input id="ntTitle" required>
       <label>Body</label><textarea id="ntBody" required></textarea>
@@ -4046,15 +4151,15 @@ async function renderComments() {
   view.innerHTML = `
     ${pageHead('COMMENTS', 'Comments', 'Facebook post comments — the AI answers by name, and sends the product to their inbox.')}
     <div class="toolbar">
-      <input type="text" id="cmSearch" class="search-box" placeholder="🔍 Search comments…">
+      <input type="text" id="cmSearch" class="search-box" placeholder="Search comments…">
       <button class="btn btn-outline" id="cmNew">New</button>
     </div>
     <div class="pill-row">
       ${['All', 'Unanswered', 'New comment', 'Waiting'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
     </div>
-    <div class="card"><h3>🎬 Watch an example</h3>
+    <div class="card"><h3>${ICON.video} Watch an example</h3>
       <p class="muted">The AI can show you how this works — a real comment, replied.</p>
-      <div class="btn-row"><button class="btn btn-outline btn-sm" id="cmExample">▶ Watch an example</button></div></div>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="cmExample">${ICON.play} Watch an example</button></div></div>
     <div class="card"><div id="cmList"></div></div>`;
   let pill = 'All';
   function drawCm() {
@@ -4068,13 +4173,13 @@ async function renderComments() {
     if (q) list = list.filter(c => ((c.commenter || '') + ' ' + (c.text || '')).toLowerCase().includes(q));
     const box = $('#cmList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('💬', 'Kono comment nei', 'Post-e comment ele ekhane asbe — naam dhore uttor, ar inbox-e product card.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.chat + '', 'Kono comment nei', 'Post-e comment ele ekhane asbe — naam dhore uttor, ar inbox-e product card.'); return; }
     box.innerHTML = list.map(c => `
     <div class="list-row">
       <span class="avatar">${esc((c.commenter || '?').charAt(0))}</span>
       <div class="list-row-main"><strong>${esc(c.commenter || '')}</strong> <span class="muted small">on ${esc(c.post || '')}</span> ${statusBadge(c.status || 'new')}
         <p>${esc(c.text || '')}</p>
-        ${c.reply ? `<p class="small" style="color:var(--accent-dark)">↩ ${esc(c.reply)}</p>` : ''}
+        ${c.reply ? `<p class="small" style="color:var(--accent-dark)">${ICON.reply} ${esc(c.reply)}</p>` : ''}
         <p class="small muted">${fmtDate(c.created_at)}</p></div>
       <div class="btn-row" style="margin-top:0">
         ${c.status !== 'replied' ? `<button class="btn btn-success btn-sm" data-cm-reply="${c.id}">Reply korun</button>` : ''}
@@ -4108,13 +4213,13 @@ async function renderComments() {
     drawCm();
   }));
   $('#cmExample').addEventListener('click', () => {
-    openModal('🎬 Comment example', `
+    openModal('Comment example', `
       <div class="chat-bubble bubble-in"><strong>Rafi:</strong> Price koto?</div>
-      <div class="chat-bubble bubble-out">Assalamu Alaikum Rafi bhai! 😊 Jacket-ta ৳2,950. Inbox-e chobi ar size chart pathiye dicchi.</div>
+      <div class="chat-bubble bubble-out">Assalamu Alaikum Rafi bhai! ${ICON.smile} Jacket-ta ৳2,950. Inbox-e chobi ar size chart pathiye dicchi.</div>
       <p class="small muted" style="margin-top:10px">AI naam dhore uttor dey, ar inbox-e product-er carousel pathay. Keu sara na dile, pore oi comment-ei arekbar mone koriye dey.</p>`);
   });
   $('#cmNew').addEventListener('click', () => {
-    openModal('💬 Notun comment', `
+    openModal('Notun comment', `
       <form id="cmForm">
         <label>Post</label><input id="cmPost" placeholder="jemon: Jacket Post — Winter Collection">
         <label>Commenter</label><input id="cmWho" required>
@@ -4150,7 +4255,7 @@ async function renderAnalytics() {
         ${['7d', '14d', '30d', '90d'].map((p, i) => `<button class="filter-chip ${i === 0 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
       </div>
       <select id="anPage" style="max-width:180px"><option>All pages</option></select>
-      <button class="btn btn-outline" id="anPdf">📄 PDF report</button>
+      <button class="btn btn-outline" id="anPdf">${ICON.file} PDF report</button>
     </div>
     <div class="grid grid-4">
       <div class="stat-card"><div class="stat-label">CONVERSATIONS</div><div class="stat-num">${totalConv}</div></div>
@@ -4158,16 +4263,16 @@ async function renderAnalytics() {
       <div class="stat-card"><div class="stat-label">MEDIAN FIRST REPLY</div><div class="stat-num">${aiReplies ? '5 sec' : '—'}</div></div>
       <div class="stat-card"><div class="stat-label">MEDIAN RESOLUTION</div><div class="stat-num">${totalConv ? '2h 15m' : '—'}</div></div>
     </div>
-    <div class="card"><h3>📊 Daily conversations</h3>
+    <div class="card"><h3>${ICON.chart} Daily conversations</h3>
       <div class="bar-chart">
         ${days.map(d => `<div class="bar-col"><div class="bar" style="height:${Math.max(4, Math.min(100, (d.conversations || 0) * 20))}%" title="${d.date}: ${d.conversations} conversations"></div><span>${esc((d.date || '').slice(5))}</span></div>`).join('')}
       </div>
       <p class="small muted">7 din-er hisab — 14d/30d/90d-eo eki 7 din-er data dekhano hocche (demo-te ar purono data nei).</p></div>
-    <div class="card"><h3>🔮 What comes next</h3>
+    <div class="card"><h3>${ICON.sparkle} What comes next</h3>
       <p class="muted">When a page connects, the numbers start coming in.</p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="anOpenBilling">Open billing</button>
       <button class="btn btn-outline btn-sm" id="anOpenOrders">Open orders</button></div></div>
-    <div class="card"><h3>⭐ Page reviews</h3>
+    <div class="card"><h3>${ICON.star} Page reviews</h3>
       <p class="muted small">Customer-ra "Rate us" modal theke je rating dey, seta page review hisebe ekhane + public page-e (landing / product page) dekhano hoy।</p>
       <div id="anReviews"><p class="muted">Load hocche…</p></div></div>`;
   (async () => {
@@ -4175,8 +4280,8 @@ async function renderAnalytics() {
     const box = $('#anReviews'); if (!box) return;
     if (!revs.length) { box.innerHTML = '<p class="muted">Ekono kono review nei.</p>'; return; }
     const avg = (revs.reduce((a, r) => a + (Number(r.stars) || 0), 0) / revs.length).toFixed(1);
-    box.innerHTML = `<p><strong>${avg} ★</strong> · ${revs.length} ta page review</p>` +
-      revs.map(r => `<div class="list-row"><div class="list-row-main"><strong>${'★'.repeat(Number(r.stars) || 0)}${'☆'.repeat(5 - (Number(r.stars) || 0))}</strong> ${esc(r.reviewer || 'Customer')} <span class="badge badge-lime">Page review</span><p>${esc(r.text || '')}</p><p class="small muted">${esc(r.product_name || '')} · Order ${esc(r.order_number || '')} · ${fmtDate(r.created_at)}</p></div></div>`).join('');
+    box.innerHTML = `<p><strong>${avg} ${ICON.star}</strong> · ${revs.length} ta page review</p>` +
+      revs.map(r => `<div class="list-row"><div class="list-row-main"><strong>${ICON.star.repeat(Number(r.stars) || 0)}${ICON.starOutline.repeat(5 - (Number(r.stars) || 0))}</strong> ${esc(r.reviewer || 'Customer')} <span class="badge badge-lime">Page review</span><p>${esc(r.text || '')}</p><p class="small muted">${esc(r.product_name || '')} · Order ${esc(r.order_number || '')} · ${fmtDate(r.created_at)}</p></div></div>`).join('');
   })();
   $$('#anTabs .filter-chip').forEach(c => c.addEventListener('click', () => {
     $$('#anTabs .filter-chip').forEach(x => x.classList.toggle('active', x === c));
@@ -4235,7 +4340,7 @@ async function renderActivity() {
     });
     const box = $('#acList');
     if (!box) return;
-    if (!list.length) { box.innerHTML = emptyState('🕘', 'Kono activity nei', 'Chat, order ba AI kichu korlei ekhane record hobe.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.clock + '', 'Kono activity nei', 'Chat, order ba AI kichu korlei ekhane record hobe.'); return; }
     box.innerHTML = list.map(a => `<div class="list-row"><div class="list-row-main"><strong>${esc(a.action || '')}</strong> <span class="badge badge-grey">${esc(a.source || '')}</span>
       <p>${esc(a.detail || '')}</p><p class="small muted">${esc(a.actor || '')} • ${fmtDate(a.created_at)}</p></div></div>`).join('');
   }
@@ -4261,7 +4366,7 @@ async function renderAnnouncements() {
   view.innerHTML = `
     ${pageHead('ANNOUNCEMENTS', 'Announcements', 'Tell your customers something once — in their inbox, as a pop-up, or at the top of the dashboard…')}
     <div class="toolbar">
-      <input type="text" id="anSearch" class="search-box" placeholder="🔍 Search announcements…">
+      <input type="text" id="anSearch" class="search-box" placeholder="Search announcements…">
       <button class="btn" id="anNew">+ New announcement</button>
     </div>
     <div class="pill-tabs" id="anTabs">
@@ -4297,7 +4402,7 @@ async function renderAnnouncements() {
     if (pill === 'Top lines') list = list.filter(a => a.kind === 'top-line');
     if (pill === 'Pop-ups') list = list.filter(a => a.kind === 'popup');
     if (q) list = list.filter(a => ((a.title || '') + ' ' + (a.body || '')).toLowerCase().includes(q));
-    if (!list.length) { box.innerHTML = emptyState('📣', 'Kono announcement nei', 'Prothom announcement-ta banan — inbox, pop-up, ba dashboard-er top line hisebe.'); return; }
+    if (!list.length) { box.innerHTML = emptyState('' + ICON.megaphone + '', 'Kono announcement nei', 'Prothom announcement-ta banan — inbox, pop-up, ba dashboard-er top line hisebe.'); return; }
     box.innerHTML = list.map(a => `<div class="list-row">
       <div class="list-row-main"><strong>${esc(a.title || '')}</strong> ${statusBadge(a.status === 'live' ? 'Delivered' : a.status === 'draft' ? 'Pending' : 'On Hold')}
         <p>${esc(a.body || '')}</p>
@@ -4331,7 +4436,7 @@ async function renderAnnouncements() {
     drawAn();
   }));
   $('#anNew').addEventListener('click', () => {
-    openModal('📣 New announcement', `
+    openModal('New announcement', `
       <form id="anForm">
         <label>Title</label><input id="anTitle" required placeholder="jemon: Eid offer — 10% char">
         <label>Body</label><textarea id="anBody" placeholder="Customer-der ki janate chan?"></textarea>
@@ -4369,7 +4474,7 @@ async function renderBroadcasts() {
     </div>
     <div class="broadcast-layout">
       <div class="card">
-        <h3>✍️ Composer</h3>
+        <h3>${ICON.edit} Composer</h3>
         <div id="bcComposer">
           <p class="muted small">Prothome niche theke notun broadcast banan — WHO, WHAT, OFFER — tarpor dan diker phone-e live preview dekhun.</p>
           <div class="btn-row"><button class="btn" id="bcComposeBtn">Broadcast banan</button></div>
@@ -4380,7 +4485,7 @@ async function renderBroadcasts() {
             <p class="small muted">${esc(b.audience || '')} • ${b.sent_count || 0} jon-ke • ${fmtDate(b.created_at)}</p></div></div>`).join('') : '<p class="muted small">Ekhono kono broadcast pathano hoy ni.</p>'}
         </div>
       </div>
-      <div class="card"><h3>📱 Preview — the customer's phone</h3>
+      <div class="card"><h3>${ICON.mobile} Preview — the customer's phone</h3>
         <div class="phone-mock"><div class="phone-mock-inner">
           <div class="phone-mock-head"><span class="pm-avatar">${esc(((state.brand && state.brand.brandName) || 'I').charAt(0))}</span>
           <div><strong>Clothing Brand</strong><small>Active now</small></div></div>
@@ -4409,7 +4514,7 @@ async function renderBroadcasts() {
         <label style="font-weight:400"><input type="radio" name="bcWho" value="warm" style="width:auto"> Warm — those who asked and never bought</label>
         <h4 style="margin-top:14px">2 · WHAT THEY SEE — write the message, or let the AI write it</h4>
         <textarea id="bcMsg" required placeholder="jemon: Eid offer! Aj order korlei delivery charge free…">🎁 Offer! 12 ghontar jonno FREE delivery! Aaj order korlei delivery charge ekdom free.</textarea>
-        <div class="btn-row"><button class="btn btn-outline btn-sm" type="button" id="bcAiWrite">✨ AI diye likhan</button></div>
+        <div class="btn-row"><button class="btn btn-outline btn-sm" type="button" id="bcAiWrite">${ICON.sparkle} AI diye likhan</button></div>
         <h4 style="margin-top:14px">3 · THE OFFER — the deal to put on a card</h4>
         <label style="font-weight:400"><input type="radio" name="bcOffer" value="none" checked style="width:auto"> No card</label>
         <label style="font-weight:400"><input type="radio" name="bcOffer" value="card" style="width:auto"> Offer card</label>
@@ -4428,10 +4533,10 @@ async function renderBroadcasts() {
       const offerOn = document.querySelector('input[name="bcOffer"]:checked');
       const cardOn = offerOn && offerOn.value === 'card';
       prev.innerHTML = `<div class="pm-bubble">${esc(msg.value || '')}</div>` +
-        (cardOn ? `<div class="pm-offer"><div class="pm-offer-photo">🎁</div><div class="pm-offer-body">
+        (cardOn ? `<div class="pm-offer"><div class="pm-offer-photo">${ICON.gift}</div><div class="pm-offer-body">
           <strong>${esc($('#bcOfferTitle').value || 'Offer')}</strong><br>
           <span class="pm-offer-price">${esc($('#bcOfferPrice').value || '')}</span><br>
-          <span class="small muted">Tap kore order korun →</span></div></div>` : '');
+          <span class="small muted">Tap kore order korun ${ICON.arrowRight}</span></div></div>` : '');
     }
     msg.addEventListener('input', paintPreview);
     paintPreview();
@@ -4469,16 +4574,16 @@ async function renderKnowledge() {
     <div class="page-head"><h1>Knowledge</h1>
     <p>Put here anything the customer needs to know — the fees, the requirements, the packages, the delivery and return rules. The AI takes its answers from here.</p></div>
     <div class="toolbar"><button class="btn" id="knAddBtn">+ Add</button></div>
-    <div class="card"><h3>❓ Ask a test question — the same door the AI uses</h3>
+    <div class="card"><h3>${ICON.help} Ask a test question — the same door the AI uses</h3>
       <div class="toolbar"><input type="text" id="knAsk" placeholder="e.g. Delivery charge koto?" style="flex:1">
       <button class="btn" id="knAskBtn">Ask</button></div>
       <div id="knAskOut"></div></div>
-    <div class="card"><h3>📚 Knowledge base</h3><div id="knList"><p class="muted">Load hocche…</p></div></div>`;
+    <div class="card"><h3>${ICON.book} Knowledge base</h3><div id="knList"><p class="muted">Load hocche…</p></div></div>`;
   const data = await api('/api/knowledge', { quiet: true });
   const items = asList(data);
   const box = $('#knList');
   if (box) {
-    if (!items.length) box.innerHTML = emptyState('📚', 'Kono knowledge nei', 'Prothom-ta jog korun — fee, delivery, return rule — ja customer-ke janate hoy.');
+    if (!items.length) box.innerHTML = emptyState('' + ICON.book + '', 'Kono knowledge nei', 'Prothom-ta jog korun — fee, delivery, return rule — ja customer-ke janate hoy.');
     else box.innerHTML = items.map(k => `<div class="list-row">
       <div class="list-row-main"><strong>${esc(k.title || '')}</strong><p>${esc(k.body || '')}</p></div>
       <button class="btn btn-danger btn-sm" data-kn-del="${k.id}">Delete</button>
@@ -4491,7 +4596,7 @@ async function renderKnowledge() {
     }));
   }
   $('#knAddBtn').addEventListener('click', () => {
-    openModal('📚 Notun knowledge', `
+    openModal('Notun knowledge', `
       <form id="knForm">
         <label>Title</label><input id="knTitle" required placeholder="jemon: Delivery charge">
         <label>Body — AI ekhan theke uttor nibe</label><textarea id="knBody" required placeholder="jemon: Dhaka-r vitore ৳70, baire ৳100. COD available."></textarea>
@@ -4525,10 +4630,10 @@ async function renderWebsiteChat() {
   const live = String(s.website_chat_live) === '1';
   view.innerHTML = `
     ${pageHead('WEBSITE CHAT', 'Website Chat', 'Put the AI on your own website too…')}
-    ${live ? `<div class="banner banner-green">✅ <strong>Website chat LIVE</strong> — apnar website-er visitor-ra ekhon AI-er uttor pabe.</div>` :
-    `<div class="banner banner-amber">⚠️ <strong>আগে লাইভ করুন</strong> — Your business is still in practice mode, so visitors to your website get no assistant answers until you are live. Press the button below to set the chat up, and it will go live at once.</div>`}
+    ${live ? `<div class="banner banner-green">${ICON.checkCircle} <strong>Website chat LIVE</strong> — apnar website-er visitor-ra ekhon AI-er uttor pabe.</div>` :
+    `<div class="banner banner-amber">${ICON.alert} <strong>আগে লাইভ করুন</strong> — Your business is still in practice mode, so visitors to your website get no assistant answers until you are live. Press the button below to set the chat up, and it will go live at once.</div>`}
     <div class="card">
-      <h3>🌐 Website chat setup</h3>
+      <h3>${ICON.globe} Website chat setup</h3>
       <p class="muted">Apnar website-e ekta choto chat widget bosbe — visitor likhle AI uttor dibe, order-o nibe.</p>
       <div class="btn-row">
         <button class="btn" id="wcSetupBtn">${live ? 'Setup dekhun' : 'Set up website chat'}</button>
@@ -4536,16 +4641,16 @@ async function renderWebsiteChat() {
       </div>
       ${live ? `<div style="margin-top:14px"><label>Embed code (website-e bosan)</label>
         <textarea id="wcSnippet" readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea>
-        <div class="btn-row" style="margin-top:8px"><button class="btn btn-outline btn-sm" id="wcCopyBtn">📋 Copy korun</button></div></div>` : ''}
+        <div class="btn-row" style="margin-top:8px"><button class="btn btn-outline btn-sm" id="wcCopyBtn">${ICON.file} Copy korun</button></div></div>` : ''}
     </div>
-    <div class="card"><h3>🧪 Live test korun</h3>
+    <div class="card"><h3>${ICON.flask} Live test korun</h3>
       <p class="muted small">Website chat live thakle ekhane likhe dekhun — visitor-er moto AI uttor dibe, ar chat-ta Inbox-eo jomte thakbe।</p>
       <div class="toolbar"><input id="wcTestInput" placeholder="sharee lagbe" style="flex:1"><button class="btn btn-sm" id="wcTestSend">Pathan</button></div>
       <div id="wcTestOut" style="margin-top:10px"></div></div>
-    <div class="card"><h3>🎥 Video guide</h3>
-      <div class="video-placeholder"><span>▶️</span>Website chat setup — ১ মিনিট<br><span class="small" style="font-size:13px">ডেমোতে ভিডিও ফাইল নেই — Video Guide-এ তালিকা আছে।</span></div></div>`;
+    <div class="card"><h3>${ICON.video} Video guide</h3>
+      <div class="video-placeholder"><span>${ICON.play}</span>Website chat setup — ১ মিনিট<br><span class="small" style="font-size:13px">ডেমোতে ভিডিও ফাইল নেই — Video Guide-এ তালিকা আছে।</span></div></div>`;
   $('#wcSetupBtn').addEventListener('click', () => {
-    openModal('🌐 Set up website chat', `
+    openModal('Set up website chat', `
       <p class="muted">Niche "Go live" chap dile website chat ekbare live hoye jabe — visitor-ra AI-er uttor pabe.</p>
       <label>Embed code</label>
       <textarea readonly style="font-family:monospace;font-size:13px">&lt;script src="${esc(location.origin)}/widget.js" data-shop="${esc((state.brand && state.brand.brandName) || 'shop')}"&gt;&lt;/script&gt;</textarea>
@@ -4629,44 +4734,44 @@ async function renderChannels() {
             <button class="filter-chip ${chLang === 'bn' ? 'active' : ''}" id="chLangBn">বাংলা</button>
             <button class="filter-chip ${chLang === 'en' ? 'active' : ''}" id="chLangEn">English</button>
           </span>
-          <button class="btn btn-outline btn-sm" id="chGoBusiness">🏪 ব্যবসার তথ্য</button>
+          <button class="btn btn-outline btn-sm" id="chGoBusiness">${ICON.store} ব্যবসার তথ্য</button>
           <button class="btn btn-sm" id="chAddTop">+ চ্যানেল যোগ করুন</button>
         </span>
       </div>
       <p>${chLang === 'bn' ? 'যেখান থেকে গ্রাহক আপনাকে লেখেন, ফেসবুক পেজ (ইনস্টাগ্রাম এর সাথেই উত্তর পায়), হোয়াটসঅ্যাপ নম্বর আর ওয়েবসাইট চ্যাট।' : 'The pages and numbers the AI answers from — connect one, and the AI answers there, too. A Facebook page also brings its Instagram.'}</p>
     </div>
     <button class="btn btn-outline" id="chAddBar" style="width:100%;margin-bottom:14px">+ চ্যানেল যোগ করুন</button>
-    ${(!metaOk && !fbReal) ? `<div class="banner banner-amber">⚠️ <strong>Meta app setup kora hoy ni</strong> — Facebook/Instagram asol-vabe connect korte age Meta app setup korte hobe। Nahole sudhu demo connect kora jabe। <button class="btn btn-sm" id="chMetaGuideBtn" style="margin-left:8px">Setup guide dekhun</button></div>` : ''}
+    ${(!metaOk && !fbReal) ? `<div class="banner banner-amber">${ICON.alert} <strong>Meta app setup kora hoy ni</strong> — Facebook/Instagram asol-vabe connect korte age Meta app setup korte hobe। Nahole sudhu demo connect kora jabe। <button class="btn btn-sm" id="chMetaGuideBtn" style="margin-left:8px">Setup guide dekhun</button></div>` : ''}
     <div class="card" id="chPageCard">
       <div class="list-row" style="padding:0"><span class="avatar">${esc(pageName.charAt(0))}</span>
       <div class="list-row-main"><strong>${esc(pageName)}</strong> <span class="small muted">ফেসবুক পেজ</span>
         ${fbReal ? '<span class="badge badge-green">Real connect</span>' : (connected ? '<span class="badge badge-amber">Demo</span>' : '')}
-        ${fbReal && fbReal.igUsername ? `<p class="small muted">📸 Instagram: @${esc(fbReal.igUsername)} — page-er sathei connected</p>` : ''}
+        ${fbReal && fbReal.igUsername ? `<p class="small muted">${ICON.camera} Instagram: @${esc(fbReal.igUsername)} — page-er sathei connected</p>` : ''}
         ${connected ? `<p class="small muted">${lastLogout ? 'শেষ লগআউট ' + fmtRelative(lastLogout) : connectedAt ? 'কানেক্ট করা হয়েছে ' + fmtRelative(connectedAt) : 'কানেক্ট করা আছে।'}</p>` : '<p><span class="badge badge-amber">Never connected</span></p>'}
-        <p>${connected ? '✅ কানেক্ট করা আছে। ফেসবুকের ঠিকানায় কাজ করছে।' : 'Messenger মেসেজ — এখনো কানেক্ট হয়নি'}</p>
+        <p>${connected ? '' + ICON.checkCircle + ' কানেক্ট করা আছে। ফেসবুকের ঠিকানায় কাজ করছে।' : 'Messenger মেসেজ — এখনো কানেক্ট হয়নি'}</p>
         <p class="small muted">${aiCount}টি AI-এর কাছে • ${teamCount}টি আপনার টিমের কাছে • মোট ${totalChats}টি চ্যাট • ${waitingCount ? waitingCount + ' জন অপেক্ষায়' : 'কেউ অপেক্ষায় নেই'}</p></div>
       ${connected ? '' : '<button class="btn" id="chConnectBtn">কানেক্ট করুন</button>'}
       </div>
       ${connected ? `
-      <div class="toggle-row"><span>💬 মেসেঞ্জার মেসেজ<small>AI উত্তর দিচ্ছে</small></span>
+      <div class="toggle-row"><span>${ICON.chat} মেসেঞ্জার মেসেজ<small>AI উত্তর দিচ্ছে</small></span>
         <span class="toggle"><input type="checkbox" id="chMessenger" ${messengerOn ? 'checked' : ''}><span class="slider"></span></span></div>
-      <div class="toggle-row"><span>💬 ফেসবুক কমেন্ট<small>AI উত্তর দিচ্ছে</small></span>
+      <div class="toggle-row"><span>${ICON.chat} ফেসবুক কমেন্ট<small>AI উত্তর দিচ্ছে</small></span>
         <span class="toggle"><input type="checkbox" id="chComments" ${commentsOn ? 'checked' : ''}><span class="slider"></span></span></div>
       <div class="btn-row">
-        <button class="btn btn-outline btn-sm" id="chSiteBtn">🌐 সাইট করুন</button>
-        <button class="btn btn-outline btn-sm" id="chDisconnectBtn">🔌 ডিসকানেক্ট করুন</button>
+        <button class="btn btn-outline btn-sm" id="chSiteBtn">${ICON.globe} সাইট করুন</button>
+        <button class="btn btn-outline btn-sm" id="chDisconnectBtn">${ICON.plug} ডিসকানেক্ট করুন</button>
       </div>` : ''}
-      <div class="btn-row"><button class="btn btn-outline btn-sm" id="chSettingsLink">সেটিংস →</button></div>
+      <div class="btn-row"><button class="btn btn-outline btn-sm" id="chSettingsLink">সেটিংস ${ICON.arrowRight}</button></div>
     </div>
     <div id="chSettings">
     <div class="card">
       <div class="toggle-row" style="border:none;padding:0"><span><strong>AI-এর উত্তর: ${aiOn ? 'চালু' : 'বন্ধ'}</strong><small>AI এই চ্যানেলে গ্রাহককে উত্তর দেবে।</small></span>
         <span class="toggle"><input type="checkbox" id="chAiOn" ${aiOn ? 'checked' : ''}><span class="slider"></span></span></div>
-      <div class="toggle-row"><span>🔁 AI বন্ধ থাকার সময় কথোপকথন মনে রাখা: ${remember ? 'চালু' : 'বন্ধ'}<small>AI বন্ধ থাকলেও আগের কথা মনে রাখে — আবার চালু করলে সেখান থেকেই ধরতে পারে।</small></span>
+      <div class="toggle-row"><span>${ICON.refresh} AI বন্ধ থাকার সময় কথোপকথন মনে রাখা: ${remember ? 'চালু' : 'বন্ধ'}<small>AI বন্ধ থাকলেও আগের কথা মনে রাখে — আবার চালু করলে সেখান থেকেই ধরতে পারে।</small></span>
         <span class="toggle"><input type="checkbox" id="chRemember" ${remember ? 'checked' : ''}><span class="slider"></span></span></div>
     </div>
     <div class="card">
-      <h3>⏱️ উত্তর দেওয়ার আগে অপেক্ষা</h3>
+      <h3>${ICON.clock} উত্তর দেওয়ার আগে অপেক্ষা</h3>
       <p class="muted small">AI উত্তর দেওয়ার আগে এই কয় সেকেন্ড অপেক্ষা করে — যাতে গ্রাহকের একসাথে আসা কয়েকটা মেসেজ একসাথে পড়ে একটাই উত্তর দিতে পারে।</p>
       <div class="toolbar">
         <label style="margin:0">কত সেকেন্ড অপেক্ষা</label>
@@ -4678,15 +4783,15 @@ async function renderChannels() {
       <div class="btn-row"><button class="btn" id="chWaitSave" disabled>সংরক্ষণ করুন</button></div>
     </div>
     <div class="card">
-      <div class="toggle-row" style="border:none;padding:0"><span><strong>🎯 লিড: ${leadOn ? 'চালু' : 'বন্ধ'}</strong><small>AI লিড লিখে রাখবে — কে কী চেয়েছে, কবে ফলো-আপ দিতে হবে।</small></span>
+      <div class="toggle-row" style="border:none;padding:0"><span><strong>${ICON.target} লিড: ${leadOn ? 'চালু' : 'বন্ধ'}</strong><small>AI লিড লিখে রাখবে — কে কী চেয়েছে, কবে ফলো-আপ দিতে হবে।</small></span>
         <span class="toggle"><input type="checkbox" id="chLead" ${leadOn ? 'checked' : ''}><span class="slider"></span></span></div>
     </div>
     <div class="card">
-      <div class="toggle-row" style="border:none;padding:0"><span><strong>📣 Meta-কে বিক্রির খবর: ${metaOn ? 'চালু' : 'বন্ধ'}</strong><small>অর্ডার কনফার্ম হলে Meta-কে জানানো হয় — বিজ্ঞাপনের হিসাবের জন্য।</small></span>
+      <div class="toggle-row" style="border:none;padding:0"><span><strong>${ICON.megaphone} Meta-কে বিক্রির খবর: ${metaOn ? 'চালু' : 'বন্ধ'}</strong><small>অর্ডার কনফার্ম হলে Meta-কে জানানো হয় — বিজ্ঞাপনের হিসাবের জন্য।</small></span>
         <span class="toggle"><input type="checkbox" id="chMeta" ${metaOn ? 'checked' : ''}><span class="slider"></span></span></div>
     </div>
     </div>
-    <p class="small muted">আপনার একটি বার্তা চালান? সেটি ব্যবসার তথ্য থেকে যোগ করুন। <button class="link-btn" id="chGoBusiness2">ব্যবসার তথ্য →</button></p>`;
+    <p class="small muted">আপনার একটি বার্তা চালান? সেটি ব্যবসার তথ্য থেকে যোগ করুন। <button class="link-btn" id="chGoBusiness2">ব্যবসার তথ্য ${ICON.arrowRight}</button></p>`;
   $('#chLangBn').addEventListener('click', () => { state.chLang = 'bn'; renderChannels(); });
   $('#chLangEn').addEventListener('click', () => { state.chLang = 'en'; renderChannels(); });
   $('#chGoBusiness').addEventListener('click', () => switchView('business'));
@@ -4698,12 +4803,12 @@ async function renderChannels() {
   const _mg = $('#chMetaGuideBtn');
   if (_mg) _mg.addEventListener('click', openMetaGuideModal);
   function openMetaGuideModal() {
-    openModal('🔧 Meta app setup guide', `
+    openModal('Meta app setup guide', `
       <p class="muted">Facebook/Instagram asol-vabe connect korte ei 4 ta step korte hobe — ekbar-i korte hoy।</p>
       <ol class="small">
-        <li><strong>Meta app banan:</strong> <a href="https://developers.facebook.com" target="_blank">developers.facebook.com</a>-e giye "Create App" → Use case: <strong>Other</strong> → Type: <strong>Business</strong>।</li>
-        <li><strong>Messenger product jog korun:</strong> app dashboard-e "Add Product" → <strong>Messenger</strong> → Set up।</li>
-        <li><strong>Webhook bosan:</strong> Messenger settings-e Webhooks → Callback URL: <code>${esc(location.origin)}/webhook/facebook</code> → Verify token: apnar nijer ekta gopon token (ja Render env var <code>FACEBOOK_VERIFY_TOKEN</code>-e bosaben) → Verify and Save → Subscribe: <strong>messages</strong> ar <strong>messaging_postbacks</strong>। Instagram-er jonno Webhooks-e <strong>Instagram</strong> object-eo <strong>messages</strong> subscribe korun।</li>
+        <li><strong>Meta app banan:</strong> <a href="https://developers.facebook.com" target="_blank">developers.facebook.com</a>-e giye "Create App" ${ICON.arrowRight} Use case: <strong>Other</strong> ${ICON.arrowRight} Type: <strong>Business</strong>।</li>
+        <li><strong>Messenger product jog korun:</strong> app dashboard-e "Add Product" ${ICON.arrowRight} <strong>Messenger</strong> ${ICON.arrowRight} Set up।</li>
+        <li><strong>Webhook bosan:</strong> Messenger settings-e Webhooks ${ICON.arrowRight} Callback URL: <code>${esc(location.origin)}/webhook/facebook</code> ${ICON.arrowRight} Verify token: apnar nijer ekta gopon token (ja Render env var <code>FACEBOOK_VERIFY_TOKEN</code>-e bosaben) ${ICON.arrowRight} Verify and Save ${ICON.arrowRight} Subscribe: <strong>messages</strong> ar <strong>messaging_postbacks</strong>। Instagram-er jonno Webhooks-e <strong>Instagram</strong> object-eo <strong>messages</strong> subscribe korun।</li>
         <li><strong>Render env var bosan:</strong> <code>FACEBOOK_APP_ID</code>, <code>FACEBOOK_APP_SECRET</code>, <code>FACEBOOK_VERIFY_TOKEN</code> — tarpor redeploy korun।</li>
       </ol>
       <p class="small muted">Puro guide repo-r <code>META_SETUP.md</code> file-e ache। App ID/Secret kokhono chat-e ba code-e bosaben na — sudhu Render env var-e।</p>
@@ -4756,13 +4861,13 @@ async function renderChannels() {
   });
   function openAddChannelModal() {
     openModal('+ চ্যানেল যোগ করুন', `
-      <div class="list-row"><div class="list-row-main"><strong>📘 Facebook পেজ</strong><p>Messenger + Instagram — একসাথে আসবে।</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.book} Facebook পেজ</strong><p>Messenger + Instagram — একসাথে আসবে।</p></div>
       <button class="btn btn-sm" id="acFb">কানেক্ট করুন</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>📸 Instagram</strong><p>${igInfo.connected ? '@' + esc(igInfo.username) + ' — page-er sathei connected।' : 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe — alada kore lage na।'}</p></div>
-      <button class="btn ${igInfo.connected ? 'btn-outline' : 'btn-outline'} btn-sm" id="acIg" ${igInfo.connected ? 'disabled' : ''}>${igInfo.connected ? '✅ Connected' : 'জানুন'}</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>🟢 WhatsApp</strong><p>${waInfo.configured ? 'WhatsApp Business connected।' : 'WhatsApp Business number lage — ekhono setup kora hoy ni।'}</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.camera} Instagram</strong><p>${igInfo.connected ? '@' + esc(igInfo.username) + ' — page-er sathei connected।' : 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe — alada kore lage na।'}</p></div>
+      <button class="btn ${igInfo.connected ? 'btn-outline' : 'btn-outline'} btn-sm" id="acIg" ${igInfo.connected ? 'disabled' : ''}>${igInfo.connected ? '' + ICON.checkCircle + ' Connected' : 'জানুন'}</button></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.dot} WhatsApp</strong><p>${waInfo.configured ? 'WhatsApp Business connected।' : 'WhatsApp Business number lage — ekhono setup kora hoy ni।'}</p></div>
       <button class="btn btn-outline btn-sm" id="acWa">${waInfo.configured ? 'Connected' : 'Setup dekhun'}</button></div>
-      <div class="list-row"><div class="list-row-main"><strong>🌐 Website chat</strong><p>Apnar website-e chat widget bosan।</p></div>
+      <div class="list-row"><div class="list-row-main"><strong>${ICON.globe} Website chat</strong><p>Apnar website-e chat widget bosan।</p></div>
       <button class="btn btn-outline btn-sm" id="acWeb">সেটআপ করুন</button></div>`);
     $('#acFb').addEventListener('click', () => { closeModal(); openConnectModal(); });
     $('#acIg').addEventListener('click', () => { closeModal(); toast(igInfo.connected ? ('Instagram @' + igInfo.username + ' connected — page-er sathei asche.') : 'Facebook পেজ কানেক্ট করলেই Instagram-o asbe.'); });
@@ -4771,7 +4876,7 @@ async function renderChannels() {
   }
   function openWhatsAppModal() {
     if (waInfo.configured) { toast('WhatsApp Business connected।', 'ok'); return; }
-    openModal('🟢 WhatsApp connect', `
+    openModal('WhatsApp connect', `
       <p class="muted">WhatsApp connect korte WhatsApp Business number lage — ekhono setup kora hoy ni, tai ekhane kono fake "connect" button nei।</p>
       <ol class="small">
         <li><strong>WABA banan:</strong> <a href="https://business.facebook.com" target="_blank">business.facebook.com</a>-e WhatsApp Business Account (WABA) banan।</li>
@@ -4786,7 +4891,7 @@ async function renderChannels() {
   }
   function openConnectModal() {
     if (connected) { toast(fbReal ? 'Page-ta agei real connect kora ache.' : 'Page-ta agei connect kora ache (demo).'); return; }
-    openModal('🔗 Facebook পেজ কানেক্ট করুন', `
+    openModal('Facebook পেজ কানেক্ট করুন', `
       <p class="muted">Official Meta API diye connect hoy — Facebook password kokhono chawa hoy na, store-o kora hoy na.</p>
       <ol class="small">
         <li>Facebook-e apnar page-er admin hisebe login korun.</li>
@@ -4794,7 +4899,7 @@ async function renderChannels() {
         <li>Permission din — sudhu message porar ar uttor deoar jonno.</li>
       </ol>
       ${metaOk ? `<div class="btn-row"><button class="btn" id="chRealConnect">Facebook diye connect korun</button></div>` :
-        `<p class="small muted">⚠️ Asol connect-er jonno Meta app setup korte hobe — ekhono setup kora hoy ni। <a href="#" id="chMetaGuideLink">Setup guide dekhun</a></p>`}
+        `<p class="small muted">${ICON.alert} Asol connect-er jonno Meta app setup korte hobe — ekhono setup kora hoy ni। <a href="#" id="chMetaGuideLink">Setup guide dekhun</a></p>`}
       <label>Facebook page link (optional)</label>
       <input id="chPageUrl" placeholder="https://www.facebook.com/apnar-page">
       <div class="btn-row"><button class="btn" id="chDemoConnect">Demo hisebe connect korun</button>
@@ -4825,7 +4930,7 @@ async function renderChannels() {
   });
   const _disc = $('#chDisconnectBtn');
   if (_disc) _disc.addEventListener('click', () => {
-    openModal('🔌 ডিসকানেক্ট করুন', '<p class="muted">Facebook page disconnect korle AI ar ei page-er message-er uttor dibe na। Chat history theke jabe।</p><div class="btn-row"><button class="btn btn-danger" id="chDiscYes">ডিসকানেক্ট করুন</button><button class="btn btn-outline" id="chDiscNo">Cancel</button></div>');
+    openModal('ডিসকানেক্ট করুন', '<p class="muted">Facebook page disconnect korle AI ar ei page-er message-er uttor dibe na। Chat history theke jabe।</p><div class="btn-row"><button class="btn btn-danger" id="chDiscYes">ডিসকানেক্ট করুন</button><button class="btn btn-outline" id="chDiscNo">Cancel</button></div>');
     $('#chDiscNo').addEventListener('click', closeModal);
     $('#chDiscYes').addEventListener('click', async () => {
       if (fbReal) {
@@ -4879,7 +4984,7 @@ async function renderBusinessDetails() {
   const cur = TABS.find(x => x.k === tab);
   view.innerHTML = `
     ${pageHead('YOUR BUSINESS', 'Business Details', 'What your business is, what it sells, when it is open and how customers pay — set once; every channel answers from it.')}
-    <div class="banner banner-cream" style="margin-bottom:14px">🏪 <strong>আলাদা আরেকটি দোকান বা ব্র্যান্ড চালান?</strong> প্রতিটির নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম — একই লগইনে।
+    <div class="banner banner-cream" style="margin-bottom:14px">${ICON.store} <strong>আলাদা আরেকটি দোকান বা ব্র্যান্ড চালান?</strong> প্রতিটির নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম — একই লগইনে।
       <button class="btn btn-sm" id="bdAddBiz" style="margin-left:10px">আরেকটি ব্যবসা যোগ করুন</button></div>
     <div class="toolbar" style="justify-content:space-between">
       <p class="small muted" style="margin:0">আপনার ব্যবসার সব চ্যানেলের AI এই তথ্য দিয়ে উত্তর দেয়: <strong>${esc(brandName)}</strong> (Facebook page)।</p>
@@ -4888,10 +4993,10 @@ async function renderBusinessDetails() {
           <button class="filter-chip ${bdLang === 'bn' ? 'active' : ''}" id="bdLangBn">বাংলা</button>
           <button class="filter-chip ${bdLang === 'en' ? 'active' : ''}" id="bdLangEn">EN</button>
         </span>
-        <button class="btn btn-outline btn-sm" id="bdGoProducts">🛍️ প্রোডাক্ট</button>
-        <button class="btn btn-outline btn-sm" id="bdGoDelivery">🚚 ডেলিভারি</button>
-        <button class="btn btn-outline btn-sm" id="bdGoKnowledge">📚 নলেজ</button>
-        <button class="btn btn-outline btn-sm" id="bdGoChannels">🔗 চ্যানেল</button>
+        <button class="btn btn-outline btn-sm" id="bdGoProducts">${ICON.shop} প্রোডাক্ট</button>
+        <button class="btn btn-outline btn-sm" id="bdGoDelivery">${ICON.truck} ডেলিভারি</button>
+        <button class="btn btn-outline btn-sm" id="bdGoKnowledge">${ICON.book} নলেজ</button>
+        <button class="btn btn-outline btn-sm" id="bdGoChannels">${ICON.link} চ্যানেল</button>
       </span>
     </div>
     <div class="settings-layout" style="margin-top:16px">
@@ -4902,7 +5007,7 @@ async function renderBusinessDetails() {
       <div id="bdBody"></div>
     </div>`;
   $('#bdAddBiz').addEventListener('click', () => {
-    openModal('🏪 আরেকটি ব্যবসা যোগ করুন', '<p class="muted">একই লগইনে আরেকটি দোকান বা ব্র্যান্ড চালানো যায় — প্রতিটার নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম থাকে।</p><p class="muted">Demo-te ekta business-i thake — arekta jog korte chaile Help-e "নতুন প্রশ্ন" diye janaben.</p><div class="btn-row"><button class="btn" id="bdAddOk">ঠিক আছে</button></div>');
+    openModal('আরেকটি ব্যবসা যোগ করুন', '<p class="muted">একই লগইনে আরেকটি দোকান বা ব্র্যান্ড চালানো যায় — প্রতিটার নিজের নির্দেশনা, প্রোডাক্ট, ইনবক্স আর টিম থাকে।</p><p class="muted">Demo-te ekta business-i thake — arekta jog korte chaile Help-e "নতুন প্রশ্ন" diye janaben.</p><div class="btn-row"><button class="btn" id="bdAddOk">ঠিক আছে</button></div>');
     $('#bdAddOk').addEventListener('click', closeModal);
   });
   $('#bdLangBn').addEventListener('click', () => { state.bdLang = 'bn'; renderBusinessDetails(); });
@@ -4986,20 +5091,20 @@ async function renderBusinessDetails() {
       body.innerHTML = `<div class="card">
         <h3>পেমেন্ট ও ফেরত</h3>
         <p class="muted small">গ্রাহক কীভাবে টাকা দেন, ফেরতের নিয়ম</p>
-        <div class="banner banner-cream" style="margin-bottom:14px">🚚 <strong>ডেলিভারি চার্জ, সময় আর গ্রাহককে মেসেজ — এগুলো এখন এক জায়গায় — ডেলিভারি মেনুতে।</strong> এখানে চাপলে সেখানে যাবেন।
-          <button class="btn btn-sm" id="bdGoDelivery2" style="margin-left:10px">ডেলিভারি মেনু →</button></div>
+        <div class="banner banner-cream" style="margin-bottom:14px">${ICON.truck} <strong>ডেলিভারি চার্জ, সময় আর গ্রাহককে মেসেজ — এগুলো এখন এক জায়গায় — ডেলিভারি মেনুতে।</strong> এখানে চাপলে সেখানে যাবেন।
+          <button class="btn btn-sm" id="bdGoDelivery2" style="margin-left:10px">ডেলিভারি মেনু ${ICON.arrowRight}</button></div>
         <label>ডেলিভারি নিয়ে আর কিছু বলার আছে? (না লিখলেও চলে)</label>
         <textarea id="payDelNotes" placeholder="jemon: ৳1000-er upore free delivery">${esc(s.pay_delivery_notes || '')}</textarea>
         <p class="small muted">Number diye ja bojhano jay na — free-delivery limit, Dhaka-r baire advance, ojon onujayi charge — AI customer-ke egulo number-er sathei bole।</p>
-        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payDelNotes">🎤 Speak to type</button></div>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payDelNotes">${ICON.mic} Speak to type</button></div>
         <label>গ্রাহক কীভাবে টাকা দেবে</label>
         <textarea id="payHowPay" placeholder="jemon: COD, bKash, Nagad">${esc(s.pay_how_pay || 'Cash on Delivery (COD) available।')}</textarea>
         <p class="small muted">Jeivabe customer-ke bolen sevabei likhun — COD kina, bKash/Nagad number (personal na merchant), advance lage kina — AI thik eitai bolbe।</p>
-        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payHowPay">🎤 Speak to type</button></div>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payHowPay">${ICON.mic} Speak to type</button></div>
         <label>ফেরত ও বদলের নিয়ম (যদি থাকে)</label>
         <textarea id="payReturnRules" placeholder="jemon: 7 din-er moddhe defect thakle exchange">${esc(s.pay_return_rules || 'Defect/damage thakle 7 din-er moddhe exchange — tag soho, unused obosthay।')}</textarea>
         <p class="small muted">Koto din + ki shorto — khali rakhle emon proshno team-er kache jabe।</p>
-        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payReturnRules">🎤 Speak to type</button></div>
+        <div class="btn-row" style="margin-top:0"><button class="btn btn-outline btn-sm" data-mic="payReturnRules">${ICON.mic} Speak to type</button></div>
         <div class="btn-row"><button class="btn" id="bdSavePay">সেভ করুন</button></div>
         <p class="small muted">Demo content — asol payment/return niyom ekhane boshan।</p>
       </div>`;
@@ -5091,7 +5196,7 @@ async function renderBusinessDetails() {
         const r = await api('/api/settings', { method: 'PATCH', body: patch, quiet: true });
         if (r === null) return;
         Object.assign(s, patch);
-        const note = $('#bkSavedNote'); if (note) note.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString());
+        const note = $('#bkSavedNote'); if (note) note.textContent = 'Saved ' + fmtTime(new Date().toISOString());
       }
       ['bkWhat', 'bkBefore', 'bkAfter', 'bkCommon', 'bkPlaces', 'bkPay'].forEach(id => {
         const el = $('#' + id); if (!el) return;
@@ -5135,7 +5240,7 @@ async function renderBusinessDetails() {
       body.innerHTML = `<div class="card">
         <h3>সাপোর্ট অ্যাক্সেস</h3>
         <p class="muted small">Support team apnar chat, lead, order, booking, call ar report dekhte parbe ki na — apnar pochondo।</p>
-        <p><strong>${on ? '🟢 চালু' + untilTxt : '🔴 বন্ধ — আমরা আপনার গ্রাহকের ডাটা দেখতে পারি না।'}</strong></p>
+        <p><strong>${on ? '<span style="color:var(--green)">' + ICON.dot + '</span> চালু' + untilTxt : '<span style="color:var(--red)">' + ICON.dot + '</span> বন্ধ — আমরা আপনার গ্রাহকের ডাটা দেখতে পারি না।'}</strong></p>
         <div class="btn-row">
           <button class="btn" data-acc="24h">২৪ ঘণ্টার জন্য দিন</button>
           <button class="btn btn-outline" data-acc="7d">৭ দিন</button>
@@ -5212,8 +5317,8 @@ async function renderBilling() {
     const box = $('#blBody');
     if (!box) return;
     if (tab === 'add') {
-      box.innerHTML = `<div class="card"><h3>➕ Add credit</h3>
-        <div class="banner banner-green">✅ <strong>Ei build-e billing free — kono top-up lage na.</strong><br>
+      box.innerHTML = `<div class="card"><h3>${ICON.plus} Add credit</h3>
+        <div class="banner banner-green">${ICON.checkCircle} <strong>Ei build-e billing free — kono top-up lage na.</strong><br>
         AI holo free local rule-based engine — kono paid API khoroch nei. Save Reply-te reply ekdom free. User-ra apnake (Siam) pay korbe; system-er khoroch sudhu domain + hosting.</div>
         <dl class="kv">
           <dt>AI credit balance</dt><dd><strong>৳0 — Free</strong></dd>
@@ -5225,7 +5330,7 @@ async function renderBilling() {
       return;
     }
     if (tab === 'history') {
-      box.innerHTML = `<div class="card"><h3>🕘 History</h3><p class="muted">Load hocche…</p></div>`;
+      box.innerHTML = `<div class="card"><h3>${ICON.clock} History</h3><p class="muted">Load hocche…</p></div>`;
       const req = await loadAgentRequests();
       const now = new Date();
       const months = [];
@@ -5252,7 +5357,7 @@ async function renderBilling() {
         box.innerHTML = `
         <div class="card" style="border-left:4px solid var(--accent-dark)">
           <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
-            <div><h3 style="margin:0">💰 AI credit — ৳0</h3>
+            <div><h3 style="margin:0">${ICON.dollar} AI credit — ৳0</h3>
             <p class="muted small" style="margin:4px 0 0">Free plan · <span class="badge badge-green">Healthy</span> · Free local AI — prottek reply-r khoroch ৳0, kono credit lage na।</p></div>
             <span class="btn-row" style="margin:0"><button class="btn btn-sm" id="blHistAdd">Add credit</button>
             <button class="btn btn-outline btn-sm" id="blHistHow">How credit works</button></span>
@@ -5261,7 +5366,7 @@ async function renderBilling() {
         </div>
         <div class="card">
           <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap">
-            <h3 style="margin:0">📊 What AI has been doing — ${esc(label)}</h3>
+            <h3 style="margin:0">${ICON.chart} What AI has been doing — ${esc(label)}</h3>
             <select id="blHistPeriod" style="width:auto">${months.map(m => `<option value="${m.v}" ${m.v === period ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
           </div>
           <p class="muted small">SPENT — ৳0 · ${esc(label)}</p>
@@ -5271,7 +5376,7 @@ async function renderBilling() {
           ${inPeriod.length ? '' : '<p class="muted small">No AI spending yet — every reply is free.</p>'}
         </div>
         <div class="card">
-          <h3>🧾 Your statement — ${stmtLines} line${stmtLines === 1 ? '' : 's'}</h3>
+          <h3>${ICON.receipt} Your statement — ${stmtLines} line${stmtLines === 1 ? '' : 's'}</h3>
           ${inPeriod.length ? `<details open>
             <summary><strong>AI usage · ${inPeriod.length} answers to ${custCount} customer${custCount === 1 ? '' : 's'} · ${esc(label)}</strong> — ৳0</summary>
             <dl class="kv" style="margin-top:10px">
@@ -5285,7 +5390,7 @@ async function renderBilling() {
           </details>` : '<p class="muted">No statement lines yet — no AI usage this month.</p>'}
         </div>
         <div class="card">
-          <h3>📋 Every request, newest first — Showing ${Math.min(inPeriod.length, 10)}</h3>
+          <h3>${ICON.file} Every request, newest first — Showing ${Math.min(inPeriod.length, 10)}</h3>
           ${inPeriod.length ? `<div class="table-wrap"><table><thead><tr><th>WHEN</th><th>WHAT IT WAS FOR</th><th>CUSTOMER</th><th>COST</th></tr></thead><tbody>
             ${inPeriod.slice(0, 10).map(r => `<tr><td class="small">${fmtDate(r.at)}</td><td>Customer reply</td><td>${esc(custShort(r))}</td><td class="money">৳0</td></tr>`).join('')}
           </tbody></table></div>
@@ -5298,12 +5403,12 @@ async function renderBilling() {
           drawBl();
         });
         $('#blHistHow').addEventListener('click', () => {
-          openModal('💡 How credit works', '<p class="muted">Ei build-e billing free — kono credit, top-up ba masik fee nei। AI holo free local rule-based engine; Save Reply-te reply ekdom free। User-ra apnake (Siam) pay korbe; system-er khoroch sudhu domain + hosting।</p><div class="btn-row"><button class="btn" id="blHowOk">ঠিক আছে</button></div>');
+          openModal('How credit works', '<p class="muted">Ei build-e billing free — kono credit, top-up ba masik fee nei। AI holo free local rule-based engine; Save Reply-te reply ekdom free। User-ra apnake (Siam) pay korbe; system-er khoroch sudhu domain + hosting।</p><div class="btn-row"><button class="btn" id="blHowOk">ঠিক আছে</button></div>');
           $('#blHowOk').addEventListener('click', closeModal);
         });
         $('#blHistWarn').addEventListener('click', (e) => {
           e.preventDefault();
-          openModal('🔔 Low balance warning', '<p class="muted small">Balance kom hole age theke janano hobe — AI theme jaoar agei janben। Free plan-e balance kokhono sesh hoy na।</p><div class="btn-row"><button class="btn" id="blWarnOk2">ঠিক আছে</button></div>');
+          openModal('Low balance warning', '<p class="muted small">Balance kom hole age theke janano hobe — AI theme jaoar agei janben। Free plan-e balance kokhono sesh hoy na।</p><div class="btn-row"><button class="btn" id="blWarnOk2">ঠিক আছে</button></div>');
           $('#blWarnOk2').addEventListener('click', closeModal);
         });
       }
@@ -5312,25 +5417,25 @@ async function renderBilling() {
     }
     box.innerHTML = `
     <div class="card" style="border-left:4px solid var(--accent-dark)">
-      <h3>💰 Your AI credit</h3>
+      <h3>${ICON.dollar} Your AI credit</h3>
       <p class="muted small">Your credit is what the AI spends. When it runs out, it pauses.</p>
       <p><strong>No credit yet</strong></p>
       <div class="stat-num" style="font-size:26px;font-weight:800">BALANCE ৳0</div>
       <div class="btn-row"><button class="btn btn-sm" id="blAddCredit">Add credit</button>
       <span class="small muted">Free plan — kono khoroch nei, kono top-up lage na.</span></div>
     </div>
-    <div class="card"><h3>🔔 Low balance warning</h3>
+    <div class="card"><h3>${ICON.bell} Low balance warning</h3>
       <p class="muted small">Balance sesh howar age janano hobe — jate AI hothat theme na jay.</p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="blWarnChange">Change</button></div></div>
-    <div class="card"><h3>💸 Where your money went</h3>
+    <div class="card"><h3>${ICON.dollar} Where your money went</h3>
       <div class="pill-tabs" id="blPeriod">
         ${['Today', 'Yesterday', '7 days', '30 days', 'This month', 'Last month', 'Pick dates'].map((p, i) => `<button class="filter-chip ${i === 4 ? 'active' : ''}" data-p="${p}">${p}</button>`).join('')}
       </div>
       <div id="blSpend"><p class="muted">Adding up your spending…</p></div>
-      <p class="small"><a href="#" id="blSeeAll">See every AI request — what, when, for which customer, and its price →</a></p>
+      <p class="small"><a href="#" id="blSeeAll">See every AI request — what, when, for which customer, and its price ${ICON.arrowRight}</a></p>
       <div id="blRequests"></div>
     </div>
-    <div class="card"><h3>🛠️ Setup service</h3>
+    <div class="card"><h3>${ICON.settings} Setup service</h3>
       <p class="muted">Ask for the setup service — Would you rather have it done for you? Our team will set up your business, page and AI exactly as you want it — and test it.</p>
       <div class="btn-row"><button class="btn btn-sm" id="blSetupSvc">Ask for the setup service</button>
       <button class="btn btn-outline btn-sm" id="blSetupVideo">Video guide</button></div></div>`;
@@ -5340,7 +5445,7 @@ async function renderBilling() {
       drawBl();
     });
     $('#blWarnChange').addEventListener('click', () => {
-      openModal('🔔 Low balance warning', `
+      openModal('Low balance warning', `
         <p class="muted small">Balance kom hole age theke janano hobe — AI theme jaoar agei janben.</p>
         <form id="blWarnForm">
           <div class="toggle-row"><span>Low balance warning chalu rakhun</span>
@@ -5384,7 +5489,7 @@ async function renderBilling() {
         <p class="small muted">Prottek AI request-er khoroch ৳0 — free local AI.</p>` : '<p class="muted small">Ekhono kono AI request nei.</p>';
     });
     $('#blSetupSvc').addEventListener('click', () => {
-      openModal('🛠️ Setup service', '<p class="muted">Amader team apnar business, page ar AI — sob setup kore dibe, ar test kore dibe. Help page-e "নতুন প্রশ্ন" diye janale team jogajog korbe.</p><div class="btn-row"><button class="btn" id="blSvcOk">ঠিক আছে</button></div>');
+      openModal('Setup service', '<p class="muted">Amader team apnar business, page ar AI — sob setup kore dibe, ar test kore dibe. Help page-e "নতুন প্রশ্ন" diye janale team jogajog korbe.</p><div class="btn-row"><button class="btn" id="blSvcOk">ঠিক আছে</button></div>');
       $('#blSvcOk').addEventListener('click', closeModal);
     });
     $('#blSetupVideo').addEventListener('click', () => switchView('videoguide'));
@@ -5461,7 +5566,7 @@ function renderVideoGuide() {
     <div class="page-head"><h1>Video Guide</h1>
     <p>প্রতিটি স্ক্রিনের ছোট ভিডিও, সব এক জায়গায়। যেটা দরকার সেটায় চাপুন — ভিডিও কোণে চলবে, আপনি কাজ চালিয়ে যেতে পারবেন।</p></div>
     <div class="toolbar">
-      <input type="text" id="vgSearch" class="search-box" placeholder="🔍 ভিডিও খুঁজুন — যেমন অর্ডার, ইনবক্স">
+      <input type="text" id="vgSearch" class="search-box" placeholder="ভিডিও খুঁজুন — যেমন অর্ডার, ইনবক্স">
       <span class="small muted" id="vgCount">${watched.length} / ${total} দেখা হয়েছে</span>
     </div>
     <div id="vgGroups"></div>`;
@@ -5473,11 +5578,11 @@ function renderVideoGuide() {
         .filter(v => !q || v.t.toLowerCase().includes(q) || g.group.toLowerCase().includes(q));
       if (!list.length) return '';
       return `<div class="card"><h3>${esc(g.group)} <span class="muted small">(${list.length})</span></h3>
-        ${list.map(v => `<div class="list-row"><span style="font-size:20px">${watched.includes(v.id) ? '✅' : '▶️'}</span>
+        ${list.map(v => `<div class="list-row"><span style="font-size:20px">${watched.includes(v.id) ? '' + ICON.checkCircle + '' : '' + ICON.play + ''}</span>
           <div class="list-row-main"><strong>${esc(v.t)}</strong><p class="small muted">${esc(v.d)}${watched.includes(v.id) ? ' • দেখা হয়েছে' : ''}</p></div>
           <button class="btn btn-outline btn-sm" data-vg="${esc(v.id)}" data-title="${esc(v.t)}" data-dur="${esc(v.d)}">দেখুন</button>
         </div>`).join('')}</div>`;
-    }).join('') || emptyState('🎥', 'Kono video pelam na', 'Onno vabe khujun — jemon "order" ba "inbox".');
+    }).join('') || emptyState('' + ICON.video + '', 'Kono video pelam na', 'Onno vabe khujun — jemon "order" ba "inbox".');
     $$('[data-vg]', box).forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.vg;
       if (!watched.includes(id)) {
@@ -5486,8 +5591,8 @@ function renderVideoGuide() {
         $('#vgCount').textContent = watched.length + ' / ' + total + ' দেখা হয়েছে';
         drawVg();
       }
-      openModal('🎥 ' + b.dataset.title, `
-        <div class="video-placeholder"><span>▶️</span>${esc(b.dataset.title)} · ${esc(b.dataset.dur)}<br>
+      openModal('' + b.dataset.title, `
+        <div class="video-placeholder"><span>${ICON.play}</span>${esc(b.dataset.title)} · ${esc(b.dataset.dur)}<br>
         <span class="small" style="font-size:13px">Demo-te video file nei — ekhane video-ta cholbe jokhon asol video jog kora hobe.</span></div>
         <p class="small muted" style="margin-top:10px">Video-ta dekha hoyeche hisebe mark kora hoyeche.</p>`);
     }));
@@ -5504,7 +5609,7 @@ async function renderFeedback() {
   view.innerHTML = `
     ${pageHead('FEEDBACK', 'মতামত', 'আপনার মতামতই ' + brandName + '-কে এগিয়ে নেয়…')}
     <div class="card">
-      <h3>✍️ Motamot din</h3>
+      <h3>${ICON.edit} Motamot din</h3>
       <div class="pill-tabs" id="fbTypes">
         <button class="filter-chip active" data-t="feature">নতুন ফিচার</button>
         <button class="filter-chip" data-t="hard">ব্যবহার করা কঠিন</button>
@@ -5513,15 +5618,15 @@ async function renderFeedback() {
       <label>Apnar motamot</label>
       <textarea id="fbText" placeholder="এখানে লিখুন, অথবা মাইকে চেপে বলুন…"></textarea>
       <div class="btn-row">
-        <button class="btn btn-outline btn-sm" id="fbMic">🎤 Speak to type</button>
-        <button class="btn btn-outline btn-sm" id="fbShot">📷 স্ক্রিনশট যোগ করুন <span class="small muted">(max 4 images)</span></button>
-        <button class="btn btn-outline btn-sm" id="fbVoice">🎤 ভয়েস মেসেজ</button>
+        <button class="btn btn-outline btn-sm" id="fbMic">${ICON.mic} Speak to type</button>
+        <button class="btn btn-outline btn-sm" id="fbShot">${ICON.camera} স্ক্রিনশট যোগ করুন <span class="small muted">(max 4 images)</span></button>
+        <button class="btn btn-outline btn-sm" id="fbVoice">${ICON.mic} ভয়েস মেসেজ</button>
         <button class="btn btn-sm" id="fbSend" disabled>পাঠান</button>
       </div>
       <input type="file" id="fbFile" accept="image/*" multiple hidden>
       <p class="small muted" id="fbShotNames"></p>
     </div>
-    <div class="card"><h3>📨 আপনার ব্যবসার পাঠানো মতামত</h3>
+    <div class="card"><h3>${ICON.send} আপনার ব্যবসার পাঠানো মতামত</h3>
       ${sent.length ? sent.map(f => `<div class="list-row"><div class="list-row-main"><strong>${esc(f.type || '')}</strong>
         <p>${esc(f.text || '')}</p><p class="small muted">${fmtDate(f.created_at)}</p></div></div>`).join('') : '<p class="muted small">এখনও কিছু পাঠানো হয়নি।</p>'}
     </div>`;
@@ -5564,19 +5669,19 @@ async function renderDevice() {
     <p class="eyebrow">THIS DEVICE</p>
     <div class="page-head"><h1>This device</h1>
     <p>What this phone or computer does when a customer needs you. Change anything here, whatever you answered before — nothing on this page ever pops up by itself.</p></div>
-    <div class="card"><h3>🔔 Notifications — ${notify ? 'ON' : 'OFF'}</h3>
+    <div class="card"><h3>${ICON.bell} Notifications — ${notify ? 'ON' : 'OFF'}</h3>
       <p class="muted">${notify ? 'Ei device-e notification asbe — notun chat ele janano hobe.' : 'This device gets no notifications…'}</p>
       <div class="btn-row"><button class="btn btn-sm" id="dvNotifyBtn">${notify ? 'Turn off' : 'Turn on'}</button></div></div>
-    <div class="card"><h3>🔊 Sound on the Inbox — ${sound ? 'ON' : 'OFF'}</h3>
+    <div class="card"><h3>${ICON.volume} Sound on the Inbox — ${sound ? 'ON' : 'OFF'}</h3>
       <p class="muted">A short ping (and a buzz on a phone) when a new chat starts waiting, while the Inbox is open on this device.</p>
       <div class="btn-row"><button class="btn btn-sm" id="dvSoundBtn">${sound ? 'Turn the sound off' : 'Turn the sound on'}</button></div></div>
-    <div class="card"><h3>📱 The app <span class="badge badge-grey">IN THE BROWSER</span></h3>
+    <div class="card"><h3>${ICON.mobile} The app <span class="badge badge-grey">IN THE BROWSER</span></h3>
       <p class="muted">Open your browser's menu and choose Install app (or Add to Home screen).</p></div>
     <p class="small muted" style="margin-bottom:16px">These settings are remembered on this device only — your other phone or computer keeps its own.</p>
-    <div class="card"><h3>🔐 Two-step sign-in — ${twoStep ? 'ON' : 'OFF'}</h3>
+    <div class="card"><h3>${ICON.lock} Two-step sign-in — ${twoStep ? 'ON' : 'OFF'}</h3>
       <p class="muted">Password-er por authenticator app theke 6-digit code dite hobe.</p>
       <div class="btn-row"><button class="btn btn-sm" id="dvTwoStepBtn">${twoStep ? 'Two-step off korun' : 'Set up two-step sign-in'}</button></div></div>
-    <div class="card" style="border-left:4px solid var(--red)"><h3>🚪 Sign out of every device</h3>
+    <div class="card" style="border-left:4px solid var(--red)"><h3>${ICON.logout} Sign out of every device</h3>
       <p class="muted">Sob phone/computer theke ekbare logout hobe.</p>
       <div class="btn-row"><button class="btn btn-danger btn-sm" id="dvSignOutAll">Sign out everywhere</button></div></div>`;
   $('#dvNotifyBtn').addEventListener('click', async () => {
@@ -5596,9 +5701,9 @@ async function renderDevice() {
       toast('Two-step sign-in off hoyeche.', 'ok'); renderDevice();
       return;
     }
-    openModal('🔐 Set up two-step sign-in', `
+    openModal('Set up two-step sign-in', `
       <p class="muted">Authenticator app (Google Authenticator / Authy) khule QR-ta scan korun, tarpor 6-digit code bosan.</p>
-      <div class="video-placeholder" style="padding:24px"><span>🔳</span>QR code ekhane asbe<br><span class="small" style="font-size:13px">Demo-te asol QR nei — setup-ta demo hisebe chalu kora jabe.</span></div>
+      <div class="video-placeholder" style="padding:24px"><span>${ICON.qr}</span>QR code ekhane asbe<br><span class="small" style="font-size:13px">Demo-te asol QR nei — setup-ta demo hisebe chalu kora jabe.</span></div>
       <div class="btn-row"><button class="btn" id="dvTwoOn">Demo hisebe chalu korun</button>
       <button class="btn btn-outline" id="dvTwoCancel">Cancel</button></div>`);
     $('#dvTwoCancel').addEventListener('click', closeModal);
@@ -5691,7 +5796,7 @@ async function renderDelivery() {
   // ---- 1. ডেলিভারি চার্জ ও সময় ----
   if (sub === 'charges') {
     body.innerHTML = `<div class="card">
-      <h3>🚚 ডেলিভারি চার্জ ও সময়</h3>
+      <h3>${ICON.truck} ডেলিভারি চার্জ ও সময়</h3>
       <p class="muted small">চার্জ, কত দিনে পৌঁছায়, কয়েক দিন</p>
       <p class="muted">অ্যাসিস্ট্যান্ট গ্রাহককে ডেলিভারি চার্জ বলে দেয় — প্রোডাক্ট পেজ, অর্ডার ফর্ম আর AI অর্ডার থেকে। চার্জ দেওয়া না থাকলে সে আন্দাজে বলে না, জিজ্ঞেস করে।</p>
       <label>কোথায় বিক্রি করেন</label>
@@ -5710,7 +5815,7 @@ async function renderDelivery() {
         <div><label>সবচেয়ে দেরি (দিন)</label><input id="dvOutSlow" type="number" min="0" value="${D.outsideSlow}"></div>
       </div>
       <p class="small muted">দিন গোনা হয় পার্সেল কুরিয়ারে দেওয়ার দিন থেকে।</p>
-      <p class="small muted">Free delivery-r limit <a href="#" id="dvGoDiscounts">Orders → Discounts</a>-e boshan — আপনার দাম আর AI-er discount soho।</p>
+      <p class="small muted">Free delivery-r limit <a href="#" id="dvGoDiscounts">Orders ${ICON.arrowRight} Discounts</a>-e boshan — আপনার দাম আর AI-er discount soho।</p>
       <label>এই সময়ের আগে অর্ডার সেদিনই কুরিয়ারে যাবে (২৪ ঘণ্টার ঘড়ি, যেমন ১৭ = বিকেল ৫টা)</label>
       <input id="dvCutoff" type="number" min="0" max="23" value="${D.cutoff}" style="max-width:120px">
       <p class="small muted">ঢাকায় থাকলে প্রতিটি অর্ডার যেদিন আসে সেদিন থেকেই গোনা হয়।</p>
@@ -5738,7 +5843,7 @@ async function renderDelivery() {
         delivery_cutoff: String(Number($('#dvCutoff').value) || 0),
         delivery_off_days: [...offSet].sort((a, b) => a - b).join(','),
       }, 'Delivery setting save hoyeche — ekhon theke notun order-e ei charge-i bosbe.');
-      if (ok) { const n = $('#dvSavedNote'); if (n) n.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString()); }
+      if (ok) { const n = $('#dvSavedNote'); if (n) n.textContent = 'Saved ' + fmtTime(new Date().toISOString()); }
     });
     return;
   }
@@ -5755,7 +5860,7 @@ async function renderDelivery() {
       { k: 'msg_step_cancelled', t: 'বাতিল', n: 'team-cancelled only — never duplicate/fake/test/wrong orders', d: '1' },
     ];
     body.innerHTML = `<div class="card">
-      <h3>💬 গ্রাহককে মেসেজ</h3>
+      <h3>${ICON.chat} গ্রাহককে মেসেজ</h3>
       <p class="muted small">অর্ডার এগোলে গ্রাহক কী জানবেন</p>
       <p class="muted">অর্ডারের প্রতিটা ধাপে গ্রাহককে মেসেজ যায় — chat khola thakle (24 ghonta), ekbar kore। Chat na thakle kono message jay na। Sentence-gulo sob business-er jonno eki — apni sudhu kon dhap-e pathabe seta bachun।</p>
       ${STEPS.map(st => { const on = String(s[st.k] ?? st.d) === '1'; return `<div class="list-row">
@@ -5767,7 +5872,7 @@ async function renderDelivery() {
       const r = await api('/api/settings', { method: 'PATCH', body: { [cb.dataset.k]: cb.checked ? '1' : '0' }, quiet: true });
       if (r === null) return;
       Object.assign(s, { [cb.dataset.k]: cb.checked ? '1' : '0' });
-      const n = $('#dvMsgNote'); if (n) n.textContent = 'Saved ✓ ' + fmtTime(new Date().toISOString());
+      const n = $('#dvMsgNote'); if (n) n.textContent = 'Saved ' + fmtTime(new Date().toISOString());
     }));
     $('#dvSaveMsg').addEventListener('click', () => toast('সেভ করা আছে।', 'ok'));
     return;
@@ -5776,7 +5881,7 @@ async function renderDelivery() {
   if (sub === 'courier') {
     const COURIERS = ['Pathao', 'Steadfast', 'RedX', 'Paperfly', 'CarryBee', 'eCourier'];
     const sel = D.courier || 'self';
-    body.innerHTML = `<div class="card"><h3>🚚 কুরিয়ার</h3>
+    body.innerHTML = `<div class="card"><h3>${ICON.truck} কুরিয়ার</h3>
       <p class="muted small">কোন কুরিয়ারে পার্সেল যাবে</p>
       <div class="pill-tabs" id="dvCourierTabs">
         <button class="filter-chip ${sel === 'self' ? 'active' : ''}" data-c="self">আমি নিজেই পার্সেল বুক করি</button>
@@ -5803,15 +5908,15 @@ async function renderDelivery() {
         <div class="stat-card"><div class="stat-num">${delivered.length}</div><div class="stat-label">Delivered</div></div>
         <div class="stat-card"><div class="stat-num">${toShip.length}</div><div class="stat-label">Pathanor baki</div></div>
       </div>
-      <div class="card"><h3>📦 In Transit — tracking</h3>
+      <div class="card"><h3>${ICON.box} In Transit — tracking</h3>
         ${inTransit.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Courier</th><th>Tracking</th><th></th></tr></thead><tbody>
           ${inTransit.map(o => `<tr><td><strong>${esc(o.order_number || '')}</strong></td><td>${esc(o.customer_name || '')}</td>
           <td>${esc(o.courier || 'Steadfast')}</td>
-          <td>${o.tracking_link ? `<a href="${esc(o.tracking_link)}" target="_blank" rel="noopener">Tracking ↗</a>` : '—'}</td>
+          <td>${o.tracking_link ? `<a href="${esc(o.tracking_link)}" target="_blank" rel="noopener">Tracking ${ICON.external}</a>` : '—'}</td>
           <td><button class="btn btn-outline btn-sm" data-dv-order="${o.id}">Details</button></td></tr>`).join('')}</tbody></table></div>`
           : '<p class="muted">Ekhon kono parcel In Transit-e nei.</p>'}
       </div>
-      <div class="card"><h3>✅ Delivered</h3>
+      <div class="card"><h3>${ICON.checkCircle} Delivered</h3>
         ${delivered.length ? delivered.map(o => `<div class="list-row"><div class="list-row-main"><strong>${esc(o.order_number || '')}</strong> — ${esc(o.customer_name || '')}<p class="small muted">${fmtDate(o.created_at)} • ${esc(o.courier || '')}</p></div><button class="btn btn-outline btn-sm" data-dv-review="${o.id}">Review request</button></div>`).join('') : '<p class="muted">Ekhono kono delivery hoy ni.</p>'}
       </div>`;
       $$('[data-dv-order]', cbody).forEach(b => b.addEventListener('click', () => openOrderDetail(Number(b.dataset.dvOrder))));
@@ -5845,7 +5950,7 @@ async function renderDelivery() {
     const prefix = String(s.delivery_order_prefix || 'IB-');
     const nextN = Math.max(maxN + 1, Number(D.orderStart) || 1001, 1001);
     body.innerHTML = `<div class="card">
-      <h3>#️⃣ অর্ডার নাম্বার</h3>
+      <h3>${ICON.hash} অর্ডার নাম্বার</h3>
       <p class="muted small">অর্ডার নাম্বার কোথা থেকে শুরু</p>
       <p class="muted">Notun order number kotha theke shuru hobe — sathe chaile choto ekta letter prefix-o dite paren। Dutoi optional।</p>
       <label>পরের অর্ডার নাম্বার</label>
@@ -5878,7 +5983,7 @@ async function renderDelivery() {
     const labelOf = (c) => (statusNames[c] || extraNames[c] || c);
     const customs = (step) => Array.isArray(customStatuses[step]) ? customStatuses[step] : [];
     body.innerHTML = `<div class="card">
-      <h3>📋 অর্ডার স্ট্যাটাস</h3>
+      <h3>${ICON.file} অর্ডার স্ট্যাটাস</h3>
       <p class="muted small">নিজের ধাপ, ধাপের নিজের নাম</p>
       <p class="muted">Amader dhap-gulo (Pending, Approved, Processing…) fixed thake — AI, courier ar report eguloi pore। Prottek dhap-er vitore apnar nijer status jog korte paren ("দর্জির কাছে", "অ্যাডভান্সের অপেক্ষায়"), ar dhap-er naam-o bodlano jay।</p>
       ${MAIN.map(st => `<div class="card" style="background:var(--surface-muted);margin-top:10px">
@@ -5943,20 +6048,20 @@ async function renderPosts() {
     </div>
     <div class="card">
       ${posts.length ? posts.map(([post, list]) => `<div class="list-row">
-        <span style="font-size:26px">📰</span>
+        <span class="ic-lg">${ICON.file}</span>
         <div class="list-row-main"><strong>${esc(post)}</strong>
           <p>${list.length} ta comment • Sesh: ${esc((list[list.length - 1].commenter || '') + ': ' + (list[list.length - 1].text || ''))}</p>
           <p class="small muted">${list.filter(c => c.status === 'new').length} ta uttor baki</p></div>
         <button class="btn btn-outline btn-sm" data-ps-comments>Comments dekhun</button>
-      </div>`).join('') : emptyState('📰', 'Kono post-e comment nei', 'Post-e comment ele ekhane dekhabe — naam dhore uttor, carousel, ar mone korano.')}
+      </div>`).join('') : emptyState('' + ICON.file + '', 'Kono post-e comment nei', 'Post-e comment ele ekhane dekhabe — naam dhore uttor, carousel, ar mone korano.')}
     </div>
-    <div class="card"><h3>💡 Kivabe kaj kore</h3>
+    <div class="card"><h3>${ICON.bulb} Kivabe kaj kore</h3>
       <p class="muted small">Post-e keu "price?" likhle agent comment-e naam dhore uttor dey, ar inbox-e product carousel pathay. Keu sara na dile, pore oi comment-ei arekbar mone koriye dey.</p>
       <div class="btn-row"><button class="btn btn-outline btn-sm" id="psGoComments">Comments khulun</button></div></div>`;
   $$('[data-ps-comments]').forEach(b => b.addEventListener('click', () => switchView('comments')));
   $('#psGoComments').addEventListener('click', () => switchView('comments'));
   $('#psNew').addEventListener('click', () => {
-    openModal('📰 Notun post', '<p class="muted">Post Facebook page-e banate hoy — ekhane theke post banano jay na. Page-e post dile, comment ele ekhane dekhabe.</p><div class="btn-row"><button class="btn" id="psOk">ঠিক আছে</button></div>');
+    openModal('Notun post', '<p class="muted">Post Facebook page-e banate hoy — ekhane theke post banano jay na. Page-e post dile, comment ele ekhane dekhabe.</p><div class="btn-row"><button class="btn" id="psOk">ঠিক আছে</button></div>');
     $('#psOk').addEventListener('click', closeModal);
   });
 }

@@ -350,6 +350,8 @@ async function graphFetch(url, opts = {}) {
       { id: 'post_1', message: 'Red Handloom Panjabi\nPremium handloom — daam ৳1873', attachments: { data: [{ type: 'photo', media: { image: { src: 'https://example.com/red.jpg' } }, url: 'https://www.facebook.com/post_1' }] }, created_time: '2026-11-30T10:00:00+0000' },
       { id: 'post_2', message: 'Shuvo sokal bondhura! Ajker offer dekhe nin.', created_time: '2026-11-30T09:00:00+0000' },
     ] }) };
+    // Test fixture: ekta post-er message (comment handler-er post context).
+    if (String(url).includes('/post_1?fields=message')) return { ok: true, json: async () => ({ id: 'post_1', message: 'Red Handloom Embroidered Cotton Panjabi\nPremium handloom — daam ৳1873' }) };
     return { ok: true, json: async () => ({ ok: true }) };
   }
   try {
@@ -1182,15 +1184,22 @@ async function handleFeedChange(pageId, change, req) {
   let replyText = '';
   let product = null;
   if (!isSpam) {
-    const prods = ai.findProducts(db, text);
-    if (prods.length) {
-      product = prods[0];
-      replyText = `${commenterName}, ${product.name} — দাম ৳${product.price}। Order korte chaile inbox-e message korun, details janiye dicchi 🙏`;
-    } else {
-      const sr = ai.findSaveReplies(db, text).filter(r => String(r.reply_text || '').length <= 200);
-      if (sr.length) replyText = `${commenterName}, ${sr[0].reply_text} Inbox-e message korle aro details janiye dicchi 🙏`;
-      else replyText = `Dhonnobad ${commenterName}! Inbox-e message korun, details janiye dicchi 🙏`;
-    }
+    // Brain age (catalog + post context): "ei panjabi-ta"-r daam janle
+    // brain post-er text theke kon product seta bojhe. Post-er text
+    // best-effort (Graph fail hole khali — brain comment + catalog
+    // diyei uttor debe). Rule fallback commentReply-er vitorei.
+    let postText = '';
+    try {
+      const postId = String(value.post_id || '');
+      if (postId) {
+        const pr = await graphFetch(`https://graph.facebook.com/${FB_VERSION}/${encodeURIComponent(postId)}?fields=message&access_token=${page.page_token}`);
+        const pj = await pr.json().catch(() => ({}));
+        if (pr.ok && pj && pj.message) postText = String(pj.message);
+      }
+    } catch (_) {}
+    const cr = await ai.commentReply(db, { commenterName, text, postText, pageName: page.page_name || '' });
+    replyText = cr.reply;
+    product = cr.product;
   }
   // Dashboard Comments view-e rakho (spam holeo — owner dekhbe).
   try {
@@ -2413,6 +2422,43 @@ app.post('/api/orders/:id/dispatch', async (req, res) => {
     results.push({ id, ok: true, order_number: o.order_number, status: 'In Transit', tracking, delivery });
   }
   res.json({ results });
+});
+// ---------- Courier connect (Pathao / Steadfast / RedX) ----------
+// Provider-gulo age sudhu LISTED chilo — ekhon REAL connect flow:
+// Connect (credentials, encrypted save) -> Test connection (asol API) ->
+// Connected/Error. "Connected" sudhu asol API check pass korle.
+const courier = require('./courier');
+app.get('/api/couriers', (req, res) => { res.json(courier.listConnections(db)); });
+app.post('/api/couriers/:provider/connect', (req, res) => {
+  const r = courier.saveConnection(db, req.params.provider, req.body || {});
+  if (!r.ok) return res.status(400).json(r);
+  res.json(r);
+});
+app.post('/api/couriers/:provider/test', async (req, res) => {
+  if (!courier.PROVIDERS[req.params.provider]) return res.status(400).json({ ok: false, error: 'Ochena courier provider.' });
+  const r = await courier.testConnection(db, req.params.provider);
+  res.json(r);
+});
+app.delete('/api/couriers/:provider', (req, res) => {
+  courier.deleteConnection(db, req.params.provider);
+  res.json({ ok: true });
+});
+// Order-ke connected courier-e pathano: asol consignment + tracking id ashe,
+// order 'In Transit' hoy, tracking link amader /o/ page-i (kokhono fake noy).
+app.post('/api/orders/:id/send-to-courier', async (req, res) => {
+  const provider = req.body && req.body.provider;
+  if (!courier.PROVIDERS[provider]) return res.status(400).json({ ok: false, error: 'Courier provider beche nin (Pathao / Steadfast / RedX).' });
+  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
+  if (!o) return res.status(404).json({ ok: false, error: 'Order pawa jay ni.' });
+  const r = await courier.sendOrder(db, provider, o);
+  if (!r.ok) return res.status(400).json(r);
+  const tracking = o.tracking_link && !o.tracking_link.includes('track.example')
+    ? o.tracking_link : `${publicHost(req)}/o/${o.short_code || o.order_number}`;
+  db.prepare("UPDATE orders SET status='In Transit', courier=?, courier_ref=?, tracking_link=?, status_changed_at=? WHERE id=?")
+    .run(courier.PROVIDERS[provider].name, r.consignment_id, tracking, nowLocal(), o.id);
+  res.json({ ok: true, order_number: o.order_number, status: 'In Transit',
+    courier: courier.PROVIDERS[provider].name, consignment_id: r.consignment_id,
+    tracking_code: r.tracking_code, tracking });
 });
 app.get('/api/orders/:id/track', (req, res) => {
   const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);

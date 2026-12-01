@@ -224,7 +224,7 @@ textarea{min-height:84px;resize:vertical}
 .auth-left .auth-sub{color:var(--muted);font-size:17px;max-width:420px}
 .auth-left .auth-bullets{margin:26px 0;list-style:none;padding:0}
 .auth-left .auth-bullets li{padding:7px 0;font-size:15.5px;font-weight:600}
-.auth-left .auth-bullets li::before{content:"✓";color:var(--lime);font-weight:800;margin-right:10px}
+.auth-left .auth-bullets li::before{content:"";display:inline-block;width:16px;height:16px;margin-right:10px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C3F53C' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");background-size:contain;background-repeat:no-repeat;vertical-align:-3px}
 .auth-left .phone-wrap{margin-top:auto;padding-top:30px}
 .auth-right{background:var(--cream);color:var(--cream-text);padding:40px 44px;display:flex;align-items:center;justify-content:center}
 .auth-card{width:100%;max-width:440px}
@@ -337,3 +337,61 @@ textarea{min-height:84px;resize:vertical}
   .phone-float.f3{left:0}
   .help-fab{width:48px;height:48px;font-size:22px;right:14px;bottom:14px}
 }
+
+/* ================================================================
+   Premium minimal redesign (Dec 2026) — glass, spacing, type.
+   Palette hexes above are UNCHANGED. Glass comes only from
+   translucency of the same colours (color-mix) + backdrop blur +
+   hairline borders + soft shadows. Solid surfaces stay solid
+   wherever text sits over a busy background (chat bubbles,
+   receipt/product cards, auth inputs).
+   ================================================================ */
+:root{
+  --glass-bg:color-mix(in srgb, var(--panel) 72%, transparent);
+  --glass-bg-strong:color-mix(in srgb, var(--panel) 86%, transparent);
+  --glass-border:color-mix(in srgb, var(--border2) 70%, transparent);
+  --glass-blur:blur(14px) saturate(1.2);
+  --glass-shadow:0 12px 32px rgba(0,0,0,.35);
+  --glass-shadow-lg:0 24px 60px rgba(0,0,0,.5);
+}
+
+/* ---------- Icons (one line set, see public/icons.svg) ---------- */
+.ic{width:20px;height:20px;flex:none;vertical-align:-4px}
+.ic-xs{width:14px;height:14px}
+.ic-sm{width:16px;height:16px}
+.ic-lg{width:28px;height:28px}
+.hamburger .ic{width:18px;height:18px}
+.help-fab .ic{width:26px;height:26px}
+.help-panel-head button{display:inline-flex;align-items:center;justify-content:center}
+.help-panel-head button .ic{width:16px;height:16px}
+.pw-eye{display:inline-flex;align-items:center;justify-content:center}
+.pw-eye .ic{width:17px;height:17px}
+.auth-ok .ic{width:15px;height:15px;vertical-align:-3px}
+.btn .ic,.auth-link .ic{width:15px;height:15px;vertical-align:-3px}
+.dm-msg .ic{width:15px;height:15px;vertical-align:-3px}
+.cmp-table .ic{width:15px;height:15px;vertical-align:-3px}
+.timeline .t-time .ic{width:14px;height:14px}
+.section h3 .ic{width:20px;height:20px;vertical-align:-3px}
+.feature-card .f-icon .ic{width:28px;height:28px;color:var(--lime)}
+.channel-card h3 .ic{width:20px;height:20px;vertical-align:-3px;color:var(--lime)}
+.phone-status-icons{display:inline-flex;gap:6px;align-items:center}
+.ph-icons span{display:inline-flex;align-items:center}
+.ph-icons .ic{width:19px;height:19px}
+.phone-composer>span:not(.composer-field){display:inline-flex;align-items:center}
+.phone-composer .ic{width:19px;height:19px}
+.mp-photo .ic{width:52px;height:52px;color:#9AA0A6}
+
+/* ---------- Glass surfaces (calm backgrounds only) ---------- */
+.site-header{background:color-mix(in srgb, var(--bg) 78%, transparent);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-bottom:1px solid var(--glass-border)}
+.card,.feature-card,.channel-card,.price-card,.faq-item,.dash-mock{background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-color:var(--glass-border);box-shadow:var(--glass-shadow)}
+.chip{background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-color:var(--glass-border)}
+.help-panel{background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-color:var(--glass-border);box-shadow:var(--glass-shadow-lg)}
+.phone-float{background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border-color:var(--glass-border)}
+
+/* ---------- Type, spacing, breathing room ---------- */
+body{line-height:1.65}
+.card{padding:24px}
+.feature-card{padding:24px}
+.channel-card{padding:26px}
+.section{padding:88px 0}
+.feature-card .f-icon{margin-bottom:12px}

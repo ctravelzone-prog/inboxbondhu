@@ -22,17 +22,17 @@
     <div class="phone-wrap">
       <div class="phone" style="width:280px">
         <div class="phone-screen" style="height:420px">
-          <div class="phone-status"><span>5:24</span><span>📶 📡 🔋</span></div>
+          <div class="phone-status"><span>5:24</span><span class="phone-status-icons"><svg class="ic ic-xs"><use href="icons.svg#signal"/></svg> <svg class="ic ic-xs"><use href="icons.svg#wifi"/></svg> <svg class="ic ic-xs"><use href="icons.svg#battery"/></svg></span></div>
           <div class="phone-notch"></div>
           <div class="phone-head">
             <span class="ph-avatar">CB</span>
             <div><div class="ph-name">Clothing Brand</div><div class="ph-active">● Active now</div></div>
-            <div class="ph-icons"><span>📞</span><span>📹</span></div>
+            <div class="ph-icons"><span><svg class="ic"><use href="icons.svg#phone"/></svg></span><span><svg class="ic"><use href="icons.svg#video"/></svg></span></div>
           </div>
           <div class="phone-body">
             <div class="msg-bubble left">আমার কাছে সাইজ ৪২ হবে?</div>
             <div class="mini-product">
-              <div class="mp-photo">👘</div>
+              <div class="mp-photo"><svg class="ic"><use href="icons.svg#shirt"/></svg></div>
               <div class="mp-body">
                 <div class="mp-name">Ivory Embroidered Panjabi</div>
                 <div class="mp-meta">Code PJ2210 · Size 42</div>
@@ -41,7 +41,7 @@
               </div>
             </div>
           </div>
-          <div class="phone-composer"><span>＋</span><span>📷</span><span>🖼️</span><span class="composer-field">Aa</span><span>😊</span><span>👍</span></div>
+          <div class="phone-composer"><span>＋</span><span><svg class="ic"><use href="icons.svg#camera"/></svg></span><span><svg class="ic"><use href="icons.svg#image"/></svg></span><span class="composer-field">Aa</span><span><svg class="ic"><use href="icons.svg#smile"/></svg></span><span><svg class="ic"><use href="icons.svg#thumbsUp"/></svg></span></div>
         </div>
       </div>
     </div>
@@ -66,18 +66,18 @@
           <label>পাসওয়ার্ড</label>
           <div class="pw-wrap">
             <input type="password" id="suPass" required minlength="6">
-            <button type="button" class="pw-eye" data-eye="suPass" aria-label="Show password">👁️</button>
+            <button type="button" class="pw-eye" data-eye="suPass" aria-label="Show password"><svg class="ic"><use href="icons.svg#eye"/></svg></button>
           </div>
           <label>পাসওয়ার্ড নিশ্চিত করুন</label>
           <div class="pw-wrap">
             <input type="password" id="suPass2" required minlength="6">
-            <button type="button" class="pw-eye" data-eye="suPass2" aria-label="Show password">👁️</button>
+            <button type="button" class="pw-eye" data-eye="suPass2" aria-label="Show password"><svg class="ic"><use href="icons.svg#eye"/></svg></button>
           </div>
           <label class="check-row"><input type="checkbox" id="suTerms" required> <span>আমি <a class="auth-link" href="/terms">শর্তাবলি</a> ও <a class="auth-link" href="/privacy">গোপনীয়তা নীতিতে</a> সম্মত</span></label>
           <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit">অ্যাকাউন্ট খুলুন</button></div>
           <p class="auth-error" id="suError1" hidden></p>
         </form>
-        <p class="auth-foot">ইতিমধ্যে অ্যাকাউন্ট আছে? <a class="auth-link" href="/login">লগইন করুন →</a></p>
+        <p class="auth-foot">ইতিমধ্যে অ্যাকাউন্ট আছে? <a class="auth-link" href="/login">লগইন করুন <svg class="ic"><use href="icons.svg#arrowRight"/></svg></a></p>
       </div>
       <!-- STEP 2 -->
       <div id="step2" hidden>
@@ -88,14 +88,14 @@
           <label>Facebook পেজের নাম</label>
           <input type="text" id="suPage" placeholder="jemon: Clothing Brand" required>
           <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit" id="connectBtn">Facebook দিয়ে কানেক্ট করুন</button></div>
-          <p class="auth-ok" id="connectOk" hidden>✓ পেজ যুক্ত হয়েছে — <b id="connectedPageName"></b></p>
+          <p class="auth-ok" id="connectOk" hidden><svg class="ic"><use href="icons.svg#check"/></svg> পেজ যুক্ত হয়েছে — <b id="connectedPageName"></b></p>
           <p class="auth-error" id="suError2" hidden></p>
         </form>
         <div class="btn-row" style="margin-top:14px">
-          <button class="btn btn-outline" type="button" id="toStep3" style="border-color:#D8D4C9;color:#191820" disabled>পরের ধাপ →</button>
+          <button class="btn btn-outline" type="button" id="toStep3" style="border-color:#D8D4C9;color:#191820" disabled>পরের ধাপ <svg class="ic"><use href="icons.svg#arrowRight"/></svg></button>
           <button class="btn btn-outline" type="button" id="skipStep2" style="border-color:#D8D4C9;color:#191820">পরে করব</button>
         </div>
-        <p class="auth-foot"><button type="button" id="backTo1" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer">← আগের ধাপ</button></p>
+        <p class="auth-foot"><button type="button" id="backTo1" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer"><svg class="ic"><use href="icons.svg#arrowLeft"/></svg> আগের ধাপ</button></p>
       </div>
       <!-- STEP 3 -->
       <div id="step3" hidden>
@@ -109,20 +109,20 @@
           <input type="number" id="suPrice" min="0" placeholder="jemon: 2250" required>
           <label>AI-কে একটা নিয়ম শেখান (নিজের ভাষায়)</label>
           <input type="text" id="suRule" placeholder="jemon: শুক্রবার আমরা বন্ধ" required>
-          <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit" id="liveBtn">🚀 লাইভ করুন</button></div>
+          <div class="btn-row" style="margin-top:18px"><button class="btn" type="submit" id="liveBtn"><svg class="ic"><use href="icons.svg#rocket"/></svg> লাইভ করুন</button></div>
           <p class="auth-error" id="suError3" hidden></p>
           <p class="auth-ok" id="suOk3" hidden></p>
         </form>
-        <p class="auth-foot"><button type="button" id="backTo2" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer">← আগের ধাপ</button></p>
+        <p class="auth-foot"><button type="button" id="backTo2" style="background:none;border:none;color:#191820;font-weight:700;cursor:pointer"><svg class="ic"><use href="icons.svg#arrowLeft"/></svg> আগের ধাপ</button></p>
       </div>
       <p class="auth-foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></p>
     </div>
   </div>
 </div>
 
-<button class="help-fab" id="helpFab" aria-label="সাহায্য ও যোগাযোগ">🎧</button>
+<button class="help-fab" id="helpFab" aria-label="সাহায্য ও যোগাযোগ"><svg class="ic"><use href="icons.svg#headphones"/></svg></button>
 <div class="help-panel" id="helpPanel" hidden>
-  <div class="help-panel-head"><span>সাহায্য ও যোগাযোগ</span><button id="helpPanelClose" aria-label="Close">✕</button></div>
+  <div class="help-panel-head"><span>সাহায্য ও যোগাযোগ</span><button id="helpPanelClose" aria-label="Close"><svg class="ic"><use href="icons.svg#x"/></svg></button></div>
   <div class="help-panel-body">
     <p>প্রশ্ন থাকলে Help page-e ১৪৯টি প্রশ্নের উত্তর আছে, আর লাইভ চ্যাটে জিজ্ঞেস করলে আমাদের AI এজেন্ট সাধারণত এক মিনিটের মধ্যে উত্তর দেয়।</p>
     <a class="btn" href="/help">Help page খুলুন</a>
@@ -160,7 +160,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('connectedPageName').textContent = data.page;
       document.getElementById('connectOk').hidden = false;
       document.getElementById('toStep3').disabled = false;
-      btn.textContent = '✓ Connected';
+      btn.textContent = 'Connected';
     }, 900);
   });
   document.getElementById('toStep3').addEventListener('click', () => show(3));
@@ -192,13 +192,13 @@ document.addEventListener('DOMContentLoaded', () => {
       resp = await r.json().catch(() => ({}));
     } catch (e2) { /* offline */ }
     if (!rOk || !resp || !resp.token) {
-      btn.disabled = false; btn.textContent = '🚀 লাইভ করুন';
+      btn.disabled = false; btn.textContent = 'লাইভ করুন';
       err.textContent = (resp && resp.error) || 'অ্যাকাউন্ট খোলা যায়নি — backend চলছে কিনা দেখুন।';
       err.hidden = false;
       return;
     }
     localStorage.setItem('ib_token', resp.token);
-    ok.textContent = '✓ অ্যাকাউন্ট তৈরি হয়েছে — AI লাইভ! ড্যাশবোর্ডে যাচ্ছি…';
+    ok.textContent = 'অ্যাকাউন্ট তৈরি হয়েছে — AI লাইভ! ড্যাশবোর্ডে যাচ্ছি…';
     ok.hidden = false;
     setTimeout(() => { location.href = '/app'; }, 900);
   });

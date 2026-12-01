@@ -728,9 +728,15 @@ async function agentReply(db, conversation, text, opts = {}) {
       // khule order-collect-e niye jeto, ar porer "lal chai"-o oi draft-e
       // atke jeto). Kintu phone ba puro thikana thakle seta order-i —
       // tokhon draft kholo, joto card-i dekhano hok.
+      // EKOI trap ekta card-er khetreo: pinpoint-e ekta card dekhano
+      // holeo "pochondo hoy nai" order noy — onno option dekhate hobe.
+      // parseOrderDetails "pochondo hoy nai"-keo naam/thikana dhore fele,
+      // tai opochondo-r kotha thakle ei fallback-ta bondho (brain-e jabe).
+      const nn0 = normalize(text);
+      const dislike = /pochondo (hoy nai|hoyni|hocche na|na|nai)|valo lag(e|lo)? (nai|na)|onno (kichu|ta|product|panjabi|rokom)|ar kichu (dekhan|dekhun|chai)|onno kichu/i.test(nn0);
       const choosing = lastCardGroupSize(db, conversation.id) > 1;
       const strong = !!(det0.phone || (det0.address && brain.isCompleteAddress(det0.address)));
-      if (pending && (!choosing || strong)) {
+      if (pending && (!choosing || strong) && !dislike) {
         const out = draftCollectResult(db, conversation, pending, text);
         if (out) return out;
       }

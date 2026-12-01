@@ -3473,9 +3473,29 @@ async function runScheduledJobs() {
       if (!lead) continue;
       const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(lead.customer_id);
       if (!conv || !windowOpenForConversation(conv.id, 24 * 7)) continue;
-      addMessage(conv.id, 'agent', 'text', f.message);
+      // Follow-up sudhu Messenger-e pathano jay (Graph me/messages + external_id).
+      // WhatsApp/Website/Instagram chat-er kono Messenger route nei — ekhane
+      // pathanor chesta korlei 'skipped' hoy, sent=0-i thake, ar proti 5 min-e
+      // abar local message lekhe (Karim loop, 1 Dec: eki jacket follow-up
+      // 23 bar, 04:55–06:44). Tai route na thakle agei terminal mark koro,
+      // kono local message na likhe.
+      const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(lead.customer_id);
+      if (!cust || !cust.external_id) {
+        db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+        console.log('[scheduler] follow-up skipped — no Messenger route (channel:', conv.channel, ') id:', f.id);
+        continue;
+      }
       const out = await sendThreadMessage(conv, f.message, 'HUMAN_AGENT');
-      if (out.status === 'sent' || out.status === 'queued') db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+      if (out.status === 'sent' || out.status === 'queued') {
+        addMessage(conv.id, 'agent', 'text', f.message);
+        db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+      } else {
+        // 'skipped' (page nei) — fail holeo terminal mark, nahole proti 5 min-e
+        // abar chesta kore local message jome (spam loop). Page fire ele owner
+        // lead theke notun follow-up baniye abar pathate parbe.
+        db.prepare('UPDATE followups SET sent=1 WHERE id=?').run(f.id);
+        console.log('[scheduler] follow-up skipped —', out.reason || 'send hoy ni', 'id:', f.id);
+      }
       await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
     }
     if (due.length) console.log('[scheduler] follow-ups due:', due.length);
@@ -3488,9 +3508,22 @@ async function runScheduledJobs() {
       const conv = db.prepare('SELECT * FROM conversations WHERE customer_id=? ORDER BY id DESC LIMIT 1').get(o.customer_id);
       if (!conv || !windowOpenForConversation(conv.id, 24 * 7)) continue;
       const text = `Order ${o.order_number} deliver hoyeche 1 din holo — kemon laglo? 1 theke 5 star-e rating dile khushi hobo ⭐`;
-      addMessage(conv.id, 'agent', 'text', text);
+      // Follow-up-er motoi: Messenger route na thakle pathano jay na — agei
+      // terminal mark, local message likhe loop banio na (upore dekho).
+      const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(o.customer_id);
+      if (!cust || !cust.external_id) {
+        db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+        console.log('[scheduler] review request skipped — no Messenger route (channel:', conv.channel, ') order:', o.order_number);
+        continue;
+      }
       const out = await sendThreadMessage(conv, text, 'POST_PURCHASE_UPDATE');
-      if (out.status === 'sent' || out.status === 'queued') db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+      if (out.status === 'sent' || out.status === 'queued') {
+        addMessage(conv.id, 'agent', 'text', text);
+        db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+      } else {
+        db.prepare('UPDATE orders SET review_requested=1 WHERE id=?').run(o.id);
+        console.log('[scheduler] review request skipped —', out.reason || 'send hoy ni', 'order:', o.order_number);
+      }
       await new Promise(r => setTimeout(r, process.env.IB_TEST_MODE ? 50 : 1000));
     }
     if (orders.length) console.log('[scheduler] review requests due:', orders.length);

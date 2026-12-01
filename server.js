@@ -386,6 +386,7 @@ async function graphFetch(url, opts = {}) {
     // Test fixture: OAuth token exchange + page list (asol Meta login chara
     // callback flow-ta end-to-end test korar jonno).
     if (String(url).includes('/oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'TEST_USER_TOKEN', token_type: 'bearer' }) };
+    if (String(url).includes('/subscribed_apps')) return { ok: true, json: async () => ({ data: [{ id: '1526157972739526', name: 'AI Inbox Flow', subscribed_fields: ['messages', 'messaging_postbacks', 'messaging_feedback', 'feed'] }] }) };
     if (String(url).includes('/me/accounts')) return { ok: true, json: async () => ({ data: [{ id: '111222333', name: 'Test Shop Page', access_token: 'TEST_PAGE_TOKEN', instagram_business_account: { id: '444555666', username: 'testshop' } }] }) };
     // Test fixture: page posts (sync-page / import-preview) — panjabi +
     // saree + shoes (daam-soho product post), 1 ta daam-chara product post,
@@ -2951,13 +2952,14 @@ app.post('/api/ai/training', (req, res) => {
 });
 app.get('/api/ai/assistant/summary', (req, res) => {
   const id = req.query.conversation;
-  if (!id) return res.status(400).json({ error: 'Conversation id dite hobe.' });
-  res.json(ai.summarizeChat(db, Number(id)));
+  const n = Number(id);
+  if (!id || !Number.isFinite(n)) return res.status(400).json({ error: 'Conversation id dite hobe.' });
+  res.json(ai.summarizeChat(db, n));
 });
 app.post('/api/ai/assistant/ask', (req, res) => {
   const { conversationId, question } = req.body || {};
-  if (!conversationId || !question) return res.status(400).json({ error: 'Conversation ar proshno dite hobe.' });
-  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id').all(conversationId);
+  if (!Number.isFinite(Number(conversationId)) || !question) return res.status(400).json({ error: 'Conversation ar proshno dite hobe.' });
+  const msgs = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY id').all(Number(conversationId));
   const qWords = ai.normalize(question).split(' ').filter(w => w.length > 2);
   const hit = msgs.find(m => qWords.some(w => ai.normalize(m.text).includes(w)));
   res.json({ answer: hit ? `Chat-e pawa geche: "${hit.text}"` : 'Chat-e ei bisoye kichu pawa jay ni — "jene janacchi" bolte hobe, team-ke janano hoyeche.',
@@ -2965,9 +2967,11 @@ app.post('/api/ai/assistant/ask', (req, res) => {
 });
 app.post('/api/ai/assistant/draft', async (req, res) => {
   const { conversationId } = req.body || {};
-  const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
+  const cid = Number(conversationId);
+  if (!Number.isFinite(cid)) return res.status(400).json({ error: 'Conversation id dite hobe.' });
+  const c = db.prepare('SELECT * FROM conversations WHERE id=?').get(cid);
   if (!c) return res.status(404).json({ error: 'Chat pawa jay ni.' });
-  const last = db.prepare("SELECT * FROM messages WHERE conversation_id=? AND sender='customer' ORDER BY id DESC LIMIT 1").get(conversationId);
+  const last = db.prepare("SELECT * FROM messages WHERE conversation_id=? AND sender='customer' ORDER BY id DESC LIMIT 1").get(cid);
   if (!last) return res.json({ draft: 'Ekono customer-er kono message nei.', note: 'Agent nije theke kichu pathay na — tumi pore, bodle, nije pathabe.' });
   const result = await ai.agentReply(db, c, last.text);
   res.json({ draft: result.reply || '(agent ekhon uttor dibe na — practice mode / AI off / human takeover)', source: result.source,
@@ -3389,6 +3393,16 @@ app.get('/signup', (req, res) => res.sendFile(path.join(__dirname, 'public', 'si
 ['/about', '/help', '/careers', '/partners', '/partners/terms', '/privacy', '/security', '/terms', '/refund-policy', '/data-deletion', '/partner']
   .forEach(p => app.get(p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'pages.html'))));
 
+// Safety net (1 Dec full-site audit, P0): kono handler-e vul input ba
+// unexpected error-e server jeno kokhono na more — async handler-er
+// uncaught error 500 hoye log hobe, process choltei thakbe. Validation
+// fix (draft/ask/summary) asol somadhan; eta sesh vorosha.
+process.on('unhandledRejection', (err) => { console.error('[unhandledRejection]', err && err.stack || err); });
+process.on('uncaughtException', (err) => { console.error('[uncaughtException]', err && err.stack || err); });
+app.use((err, req, res, next) => {
+  console.error('[api-error]', err && err.stack || err);
+  if (!res.headersSent) res.status(500).json({ error: 'Server-e ekta somossa hoyeche — abar chesta korun.' });
+});
 app.listen(PORT, () => console.log(`AI Inbox Flow cholche: http://localhost:${PORT}`));
 
 // Boot auto-restore: Render Free-te restart/redeploy-e SQLite file muche jay —

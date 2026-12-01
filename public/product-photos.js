@@ -9,16 +9,21 @@
   else root.ProductPhotos = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   function photosOf(p) {
+    // Chobi MANE asol chobi (URL ba /uploads/ path). '🛍️' sudhu display
+    // placeholder — notun product-er photo field-e default hisebe thake,
+    // kintu chobi-r list-e dhukle cover emoji hoye jeto ar reorder-e
+    // length mismatch-e 400 dito (1 Dec full-site audit, P1).
+    const isPhoto = (s) => /^\/|^https?:\/\//i.test(String(s || '').trim());
     if (!p) return [];
     try {
       const arr = JSON.parse(String(p.photos || ''));
       if (Array.isArray(arr)) {
-        const list = arr.map(s => String(s || '').trim()).filter(Boolean);
+        const list = arr.map(s => String(s || '').trim()).filter(s => s && isPhoto(s));
         if (list.length) return list;
       }
     } catch (_) {}
     const single = String((p && p.photo) || '').trim();
-    return single ? [single] : [];
+    return single && isPhoto(single) ? [single] : [];
   }
   function coverPhoto(p) {
     const list = photosOf(p);
